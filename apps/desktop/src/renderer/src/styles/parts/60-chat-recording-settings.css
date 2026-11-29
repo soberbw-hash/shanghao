@@ -248,20 +248,12 @@
   white-space: nowrap;
 }
 
-.audio-control-mic-test-countdown[data-active="false"] {
-  visibility: hidden;
-}
-
-.audio-control-section-heading small {
+.audio-control-mic-test-description {
   min-width: 0;
-  overflow: hidden;
-  color: #708198;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--room-ui-ink, #53667f);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .audio-control-speaking-mode > div {
@@ -285,7 +277,7 @@
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e9eef5;
+  background: color-mix(in srgb, var(--room-ui-border, #c4d2e4), transparent 28%);
 }
 
 .audio-control-mic-test-meter > span {
@@ -296,10 +288,6 @@
   border-radius: inherit;
   background: #4da3ff;
   transition: transform 120ms linear;
-}
-
-.audio-control-mic-test-meter[data-active="false"] > span {
-  visibility: hidden;
 }
 
 .audio-control-mic-test-meter > span.is-clipping {

@@ -20,9 +20,10 @@ export function registerBackgroundAudioIpc(
   window: () => BrowserWindow | null,
   settings: SettingsStore,
   ports?: {
-    executable: string;
-    backend: NativeChatMixBackend;
+    executable?: string;
+    backend?: NativeChatMixBackend;
     ownProcesses?: () => ReadonlySet<number>;
+    onFault?: (stage: "startup" | "restore" | "adjust", reason: string) => void;
   },
 ): { dispose(): Promise<void> } {
   const executable =
@@ -33,6 +34,21 @@ export function registerBackgroundAudioIpc(
       "ShangHao.ChatMix.exe",
     );
   const backend = ports?.backend ?? new NativeChatMixBackend(executable);
+  const lastFault = new Map<string, number>();
+  const reportFault = (stage: "startup" | "restore" | "adjust", error: unknown) => {
+    const code = (error as NodeJS.ErrnoException | undefined)?.code;
+    const message = error instanceof Error ? error.message : "";
+    const reason = /^chat_mix_[a-z_]+$/.test(message)
+      ? message
+      : typeof code === "string" && /^E[A-Z][A-Z0-9]{1,15}$/.test(code)
+        ? code
+        : "chat_mix_operation_failed";
+    const key = `${stage}:${reason}`;
+    const now = performance.now();
+    if (now - (lastFault.get(key) ?? -Infinity) < 30_000) return;
+    lastFault.set(key, now);
+    ports?.onFault?.(stage, reason);
+  };
   let controller: ChatMixController | undefined, starting: Promise<void> | undefined;
   let available = false,
     stopped = false,
@@ -87,15 +103,18 @@ export function registerBackgroundAudioIpc(
         list: () => backend.list(),
         attenuate: (...args) => leases.attenuate(...args),
         restore: () => leases.restore(),
+        onFault: reportFault,
         ownProcesses:
           ports?.ownProcesses ??
           (() => new Set([process.pid, ...app.getAppMetrics().map((metric) => metric.pid)])),
       });
       available = true;
       await controller.tick();
-    })().finally(() => {
-      starting = undefined;
-    });
+    })()
+      .catch((error) => reportFault("startup", error))
+      .finally(() => {
+        starting = undefined;
+      });
     return starting;
   };
   const notify = () => {
@@ -133,7 +152,7 @@ export function registerBackgroundAudioIpc(
   ): Promise<BackgroundAudioState> => {
     const operation = configureQueue.then(async () => {
       if (stopped) throw Error("background_audio_closed");
-      await ensure().catch(() => undefined);
+      await ensure();
       if (stopped) throw Error("background_audio_closed");
       const enabled = toggle
         ? !settings.getSnapshot().isBackgroundAudioBalanceEnabled
@@ -196,7 +215,7 @@ export function registerBackgroundAudioIpc(
       return state();
     }
     lastPulse = now;
-    await ensure().catch(() => undefined);
+    await ensure();
     check(event);
     bindShortcut("");
     controller?.update({
@@ -216,7 +235,7 @@ export function registerBackgroundAudioIpc(
       void controller.tick();
   }, 100);
   timer.unref();
-  void ensure().catch(() => undefined);
+  void ensure();
   const dispose = async () => {
     stopped = true;
     clearInterval(timer);

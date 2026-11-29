@@ -451,7 +451,18 @@ const bootstrap = async (): Promise<void> => {
     builtInAi,
   );
   registerCloudAiAdminIpc(() => mainWindow, builtInAi);
-  registerBackgroundAudioIpc(() => mainWindow, settingsStore);
+  registerBackgroundAudioIpc(() => mainWindow, settingsStore, {
+    onFault: (stage, reason) => {
+      void diagnostics
+        ?.writeLog({
+          category: "audio",
+          level: "warn",
+          message: "Background audio balance operation failed",
+          context: { stage, reason },
+        })
+        .catch(() => undefined);
+    },
+  });
   const huggingFaceAccess = new HuggingFaceAccessStore(
     app.getPath("userData"),
     (payload) => diagnostics?.writeLog(payload) ?? Promise.resolve(),

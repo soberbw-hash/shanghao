@@ -5,13 +5,29 @@ export function intervalPeerAudioStats(
   current: PeerAudioStats,
   previous?: PeerAudioStats,
 ): PeerAudioStats {
+  const sameOutbound = previous && current.outboundStreamId === previous.outboundStreamId;
+  const outbound = {
+    outboundPacketsSentDelta:
+      sameOutbound &&
+      current.outboundPacketsSent !== undefined &&
+      previous.outboundPacketsSent !== undefined &&
+      current.outboundPacketsSent >= previous.outboundPacketsSent
+        ? current.outboundPacketsSent - previous.outboundPacketsSent
+        : undefined,
+    outboundLossReportIsNew:
+      sameOutbound &&
+      current.outboundLossReportAtMs !== undefined &&
+      previous.outboundLossReportAtMs !== undefined
+        ? current.outboundLossReportAtMs !== previous.outboundLossReportAtMs
+        : undefined,
+  };
   if (
     !previous ||
     current.inboundStreamId !== previous.inboundStreamId ||
     (current.packetsReceived ?? 0) < (previous.packetsReceived ?? 0) ||
     (current.totalSamplesReceived ?? 0) < (previous.totalSamplesReceived ?? 0)
   )
-    return { ...current };
+    return { ...current, ...outbound };
   const delta = (key: keyof PeerAudioStats): number | undefined => {
     const now = current[key],
       before = previous[key];
@@ -28,8 +44,8 @@ export function intervalPeerAudioStats(
   const targetDelay = delta("jitterBufferTargetDelayMs");
   return {
     ...current,
+    ...outbound,
     receivedSamplesDelta: samples,
-    outboundPacketsSentDelta: delta("outboundPacketsSent"),
     packetLossPercent:
       received !== undefined && lost !== undefined
         ? received + lost
@@ -58,8 +74,12 @@ export const evaluatePeerOutboundQuality = (
   stats: PeerAudioStats,
   previous: PeerPlayoutState | undefined,
   speaking: boolean,
-): PeerPlayoutState =>
-  evaluatePeerPlayoutQuality(
+): PeerPlayoutState => {
+  // getStats() may return the same remote Receiver Report across many polls.
+  // Count fresh loss evidence only. A stalled local sender is independent of those reports.
+  if (speaking && stats.outboundLossReportIsNew === false && stats.outboundPacketsSentDelta !== 0)
+    return previous ?? { bad: 0, good: 0, stalled: false };
+  return evaluatePeerPlayoutQuality(
     {
       concealmentPercent: stats.outboundPacketLossPercent,
       receivedSamplesDelta: stats.outboundPacketsSentDelta === 0 ? 0 : undefined,
@@ -71,6 +91,7 @@ export const evaluatePeerOutboundQuality = (
       packetsProgressing: stats.outboundPacketsSentDelta !== undefined,
     },
   );
+};
 /** Active speech can be unusable even while RTP counters keep advancing. */
 export function evaluatePeerPlayoutQuality(
   stats: PeerAudioStats,

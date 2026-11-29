@@ -21,6 +21,32 @@ export const isPeerAudioPathReady = (evidence: PeerAudioPathEvidence): boolean =
 export const shouldUseAudioRelay = (evidence: PeerAudioPathEvidence): boolean =>
   !isPeerAudioPathReady(evidence);
 
+/** Keep failed announcements retryable without allowing an older failure to erase a newer send. */
+export async function sendAudioPathAnnouncement(
+  peerId: string,
+  needsRelay: boolean,
+  sent: Map<string, boolean>,
+  pending: Map<string, object>,
+  send: () => Promise<boolean>,
+  force = false,
+): Promise<void> {
+  if (!force && sent.get(peerId) === needsRelay) return;
+  const attempt = {};
+  sent.set(peerId, needsRelay);
+  pending.set(peerId, attempt);
+  let delivered = false;
+  try {
+    delivered = await send();
+  } catch {
+    // A failed signaling send should be retried on the next path evaluation.
+  } finally {
+    if (pending.get(peerId) === attempt) {
+      pending.delete(peerId);
+      if (!delivered) sent.delete(peerId);
+    }
+  }
+}
+
 export interface PeerAudioRelayDecision {
   evidence: PeerAudioPathEvidence;
   isRelayRequested: boolean;

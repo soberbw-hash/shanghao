@@ -55,7 +55,11 @@ import { PeerOperationQueue } from "./PeerOperationQueue";
 import { PeerRecoveryCoordinator } from "./PeerRecoveryCoordinator";
 import { SignalingBridge } from "./SignalingBridge";
 import { buildRoomDiagnosticsFromSources } from "./RoomDiagnostics";
-import { collectAudioRelayTargets, isPeerAudioPathReady } from "./peerAudioPath";
+import {
+  collectAudioRelayTargets,
+  isPeerAudioPathReady,
+  sendAudioPathAnnouncement,
+} from "./peerAudioPath";
 import { PresenceCoordinator } from "./PresenceCoordinator";
 import { RoomMemberEventCoordinator } from "./RoomMemberEventCoordinator";
 import { decodeMemberAvailability } from "./memberAvailability";
@@ -131,6 +135,7 @@ export class RoomClient {
   private readonly webrtcScreenPeerIds = new Set<string>();
   private readonly relayRequestedByPeerIds = new Set<string>();
   private readonly advertisedRelayNeeds = new Map<string, boolean>();
+  private readonly pendingAudioPathAnnouncements = new Map<string, object>();
   private readonly peerRecovery: PeerRecoveryCoordinator;
   private readonly peerOperationQueue = new PeerOperationQueue();
   private readonly pendingIceCandidates = new Map<string, IceCandidateMessage["candidate"][]>();
@@ -1375,18 +1380,22 @@ export class RoomClient {
     force = false,
   ): void {
     if (!this.isSignalingConnected || !this.remotePeerIds.has(targetPeerId)) return;
-    if (!force && this.advertisedRelayNeeds.get(targetPeerId) === needsRelay) return;
-    this.advertisedRelayNeeds.set(targetPeerId, needsRelay);
-    void this.safeSend({
-      type: "audio_path_state",
-      roomId: this.options.roomId,
-      peerId: this.options.peerId,
+    void sendAudioPathAnnouncement(
       targetPeerId,
       needsRelay,
-      reason,
-    }).catch(() => {
-      this.advertisedRelayNeeds.delete(targetPeerId);
-    });
+      this.advertisedRelayNeeds,
+      this.pendingAudioPathAnnouncements,
+      () =>
+        this.safeSend({
+          type: "audio_path_state",
+          roomId: this.options.roomId,
+          peerId: this.options.peerId,
+          targetPeerId,
+          needsRelay,
+          reason,
+        }),
+      force,
+    );
   }
 
   private async send(payload: SignalEnvelope): Promise<void> {

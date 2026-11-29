@@ -6,6 +6,7 @@ import {
   type RoomRuntimeHotState,
 } from "../src/renderer/src/features/room/roomRuntimeHotState";
 import { RoomSessionOwnership } from "../src/renderer/src/features/room/sessionOwnership";
+import { RoomInputSwitchQueue } from "../src/renderer/src/features/audio/RoomInputSwitchQueue";
 import { publishRoomScreenShare } from "../src/renderer/src/features/screen-share/publishRoomScreenShare";
 import { screenShareErrorMessage } from "../src/renderer/src/features/screen-share/screenShareErrorMessage";
 
@@ -16,7 +17,7 @@ test("hot updates retain the live runtime at disposal without closing resources"
       dispose = callback;
     },
   } as Parameters<typeof retainRoomRuntime>[0];
-  const queue = Promise.resolve();
+  const queue = new RoomInputSwitchQueue();
   const state: RoomRuntimeHotState = {
     activeClient: null,
     activeJoinPromise: null,

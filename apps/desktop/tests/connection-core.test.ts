@@ -24,7 +24,7 @@ test("webrtc voice and screen transport adapt to weak networks", () => {
 
   assert.equal(peer.includes("useinbandfec=1"), true);
   assert.equal(peer.includes("usedtx=1"), true);
-  assert.equal(peer.includes("maxplaybackrate=32000"), true);
+  assert.equal(peer.includes("maxplaybackrate=48000"), true);
   assert.equal(peer.includes("maxaveragebitrate=24000"), true);
   assert.equal(peer.includes("NetworkAdaptationTier"), true);
   assert.equal(peer.includes("scaleResolutionDownBy"), true);

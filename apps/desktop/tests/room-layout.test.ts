@@ -182,8 +182,14 @@ test("room page uses the V5 island, light responses, and voice dock", () => {
   );
   assert.equal(audioPopoverSource.includes("MIC_TEST_DURATION_SECONDS"), true);
   assert.equal(audioPopoverSource.includes("audio-control-mic-test-countdown tabular-nums"), true);
-  assert.equal(audioPopoverSource.includes("还剩 {microphoneTest.remainingSeconds} 秒"), true);
-  assert.equal(audioPopoverSource.includes("data-active={isRecordingMicTest}"), true);
+  assert.match(
+    audioPopoverSource,
+    /还剩 \{microphoneTest\.remainingSeconds \?\? MIC_TEST_DURATION_SECONDS\} 秒/,
+  );
+  assert.match(
+    audioPopoverSource,
+    /\{isRecordingMicTest \? \(\s*<div\s+className="audio-control-mic-test-meter"/,
+  );
   assert.equal(audioPopoverSource.includes("听原声"), true);
   assert.equal(audioPopoverSource.includes("听处理后"), true);
   assert.equal(micTestSource.includes("MIC_TEST_DURATION_SECONDS = 3"), true);

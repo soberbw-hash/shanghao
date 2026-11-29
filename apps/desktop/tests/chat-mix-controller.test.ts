@@ -142,6 +142,38 @@ test("speech received before the first worker tick survives startup recovery", a
   await controller.stop();
 });
 
+test("sustained speech ducks on the Main clock before the next renderer heartbeat", async () => {
+  const f = await fixture();
+  await f.tick(0, true);
+  await f.tick(200);
+  assert.equal(f.game.volume, 0.8);
+  await f.tick(300);
+  assert(f.game.volume < 0.8);
+  assert.equal(f.own.volume, 0.9);
+  const ducked = f.game.volume;
+  await f.tick(900);
+  assert(f.game.volume > ducked, "the Main clock cannot extend a stale speech pulse");
+  await f.controller.stop();
+  assert.equal(f.game.volume, 0.8);
+});
+
+test("disabling, leaving the room, or losing activity restores volume on the next tick", async () => {
+  for (const end of ["disabled", "left", "expired"]) {
+    const f = await fixture();
+    await f.tick(0, true);
+    await f.tick(300, true);
+    assert(f.game.volume < 0.8);
+    if (end !== "expired") {
+      f.controller.update({ enabled: end !== "disabled", inRoom: end !== "left", speaking: false });
+    }
+    await f.tick(end === "expired" ? 3_000 : 400);
+    assert.equal(f.game.volume, 0.8, end);
+    assert.equal(f.controller.getPhase(), "off");
+    assert.deepEqual(f.journal, []);
+    await f.controller.stop();
+  }
+});
+
 test("renderer loss expires the activity lease and restores without another renderer message", async () => {
   const f = await fixture();
   await f.tick(0, true);

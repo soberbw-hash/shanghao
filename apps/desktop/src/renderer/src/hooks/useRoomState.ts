@@ -30,6 +30,7 @@ import type { ProcessedMicrophoneStream } from "../features/audio/microphoneProc
 import { createRoomMicrophoneProcessor } from "../features/audio/roomMicrophoneProcessor";
 import { acquireAudioSource, releaseAcquiredAudioSource } from "../features/audio/audioSource";
 import { createListenOnlyMicrophone } from "../features/audio/listenOnlyMicrophone";
+import { RoomInputSwitchQueue } from "../features/audio/RoomInputSwitchQueue";
 import { createAudioRuntimeSnapshot } from "../features/audio/audioRuntimeSnapshot";
 import { getRemoteAudioMixer, REMOTE_AUDIO_LEVEL_EVENT } from "../features/audio/RemoteAudioMixer";
 import { setAudioSendEnabled } from "../features/audio/audioSendGate";
@@ -106,8 +107,11 @@ let activeSpeakingDetector = previousRuntime?.activeSpeakingDetector ?? null;
 let activeProcessedMicrophone: ProcessedMicrophoneStream | null =
   previousRuntime?.activeProcessedMicrophone ?? null;
 let activeInputSourceId = previousRuntime?.activeInputSourceId;
-let inputDeviceSwitchQueue: Promise<unknown> =
-  previousRuntime?.inputDeviceSwitchQueue ?? Promise.resolve();
+const previousInputQueue = previousRuntime?.inputDeviceSwitchQueue;
+const inputDeviceSwitchQueue =
+  previousInputQueue && typeof previousInputQueue.enqueue === "function"
+    ? previousInputQueue
+    : new RoomInputSwitchQueue();
 let activeLeavePromise = previousRuntime?.activeLeavePromise;
 let accountLossLeave: (() => Promise<void>) | undefined;
 const closeRoomAudio = (): void => {
@@ -919,7 +923,7 @@ export const useRoomState = () => {
       activeClientRef.current === client &&
       roomSessionOwnership.owns(generation) &&
       useRoomStore.getState().room.lifecycleState === RoomLifecycleState.Open;
-    const operation = inputDeviceSwitchQueue.then(async () => {
+    const operation = inputDeviceSwitchQueue.enqueue(generation, async () => {
       const currentSettings = useSettingsStore.getState().settings;
       if (!client || !ownsSwitch() || !currentSettings) {
         return false;
@@ -1047,7 +1051,6 @@ export const useRoomState = () => {
         else if (pendingSource) releaseAcquiredAudioSource(pendingSource);
       }
     });
-    inputDeviceSwitchQueue = operation.catch(() => undefined);
     return operation;
   };
 
