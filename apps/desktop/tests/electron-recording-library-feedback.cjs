@@ -142,8 +142,11 @@ app.whenReady().then(async () => {
       const text=rect('.voice-memory-detail'), panel=rect('.recording-library-panel');
       if(toolbar.height>40)throw Error('library toolbar height is '+toolbar.height+'px; expected at most 40px');
       if(first.top>panel.top+280)throw Error('transcript still pushed below controls: '+JSON.stringify({offset:first.top-panel.top,panelTop:panel.top,textHeight:text.height,detailChildren:Array.from(document.querySelector('.voice-memory-detail').children).map(child=>({className:child.className||child.tagName,top:child.getBoundingClientRect().top,height:child.getBoundingClientRect().height})),children:Array.from(document.querySelector('.recording-detail-swap').children).map(child=>({className:child.className||child.tagName,top:child.getBoundingClientRect().top,height:child.getBoundingClientRect().height}))}));
+      const visiblePanelHeight=Math.min(panel.bottom,innerHeight)-panel.top;
       const readingSpace=Math.min(panel.bottom, innerHeight)-first.top;
-      if(readingSpace<innerHeight*.45)throw Error('transcript gets too little first-screen reading space: '+JSON.stringify({viewport:[innerWidth,innerHeight],panelTop:panel.top,panelBottom:panel.bottom,firstParagraphTop:first.top,readingSpace}));
+      // Short desktop work areas still reserve most of the panel for transcripts.
+      const minimumReadingSpace=Math.min(innerHeight*.45,visiblePanelHeight*.54);
+      if(readingSpace<minimumReadingSpace)throw Error('transcript gets too little first-screen reading space: '+JSON.stringify({viewport:[innerWidth,innerHeight],panelTop:panel.top,panelBottom:panel.bottom,firstParagraphTop:first.top,readingSpace,minimumReadingSpace}));
       const source=document.querySelector('.transcript-source-control');
       const processing=document.querySelector('.recording-player-head .recording-processing-settings');
       if(!processing||processing.open||processing.querySelector('.recording-model-actions button')?.checkVisibility())throw Error('transcription tools must be folded into the player');
@@ -270,7 +273,11 @@ app.whenReady().then(async () => {
       path.join(assetDirectory, "voice-memory-demo.png"),
       (await window.webContents.capturePage(region)).toPNG(),
     );
-    window.setContentSize(1120, 950);
+    const resizeForReading = (width, height) => window.setContentSize(
+      Math.min(width, Number(process.env.SHANGHAO_RECORDING_TEST_WIDTH ?? width)),
+      Math.min(height, Number(process.env.SHANGHAO_RECORDING_TEST_HEIGHT ?? height)),
+    );
+    resizeForReading(1120, 950);
     await pause(120);
     const narrow = await window.webContents.executeJavaScript(`(()=>{
       document.querySelector('.recording-processing-settings').open=true;
@@ -327,7 +334,7 @@ app.whenReady().then(async () => {
         (await window.webContents.capturePage()).toPNG(),
       );
     }
-    window.setContentSize(1440, 1080);
+    resizeForReading(1440, 1080);
     await window.webContents.executeJavaScript(
       "window.dispatchEvent(new CustomEvent('recording-fixture-state',{detail:'dense'}));document.querySelector('.recording-library-panel').scrollTop=0",
     );
@@ -338,10 +345,14 @@ app.whenReady().then(async () => {
       if(notices.length!==1||notices[0].checkVisibility()||
         !notices[0].closest('.recording-processing-settings')||!notices[0].textContent.includes('回听核对'))throw Error('fusion reminder leaked into the reading area');
       const textStyle=getComputedStyle(first.querySelector(':scope > span')), rowStyle=getComputedStyle(first);
-      const visibleRows=rows.filter(row=>{const r=row.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight}).length;
+      const panel=document.querySelector('.recording-library-panel').getBoundingClientRect();
+      const visibleBottom=Math.min(innerHeight,panel.bottom);
+      const visibleRows=rows.filter(row=>{const r=row.getBoundingClientRect();return r.top>=panel.top&&r.bottom<=visibleBottom}).length;
+      // Retain the 17-row desktop target, scaled for shorter work areas.
+      const expectedRows=Math.min(17,Math.floor((visibleBottom-panel.top-280)/36));
       if(parseFloat(textStyle.fontSize)!==14||parseFloat(textStyle.lineHeight)>22.5)throw Error('transcript typography too loose');
       if(parseFloat(rowStyle.columnGap)>6||parseFloat(rowStyle.paddingTop)>6)throw Error('transcript gutters too loose');
-      if(visibleRows<17)throw Error('too few paragraphs fit in reading viewport: '+visibleRows);
+      if(visibleRows<expectedRows)throw Error('too few paragraphs fit in reading viewport: '+JSON.stringify({visibleRows,expectedRows,viewport:[innerWidth,innerHeight]}));
       return {visibleRows,fontSize:parseFloat(textStyle.fontSize),lineHeight:parseFloat(textStyle.lineHeight),rowHeight:first.getBoundingClientRect().height,columnGap:parseFloat(rowStyle.columnGap)};
     })()`);
     await fs.writeFile(

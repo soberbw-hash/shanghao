@@ -62,3 +62,9 @@
     grid-template-columns: minmax(260px, 300px) minmax(0, 1fr);
   }
 }
+
+@media (max-height: 800px) {
+  .settings-recording-content .recording-overview {
+    padding-block: 5px 6px;
+  }
+}
