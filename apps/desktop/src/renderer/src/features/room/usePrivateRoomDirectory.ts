@@ -16,30 +16,39 @@ export const usePrivateRoomDirectory = (
   serverUrl: string | undefined,
   generation: RefObject<number>,
   currentRoom?: PrivateRoomInfo,
+  waitForDirectory = false,
 ) => {
   const scope = JSON.stringify([userId, serverUrl]);
-  const [snapshot, setSnapshot] = useState(() => seed(scope, currentRoom));
-  const visible = snapshot.scope === scope ? snapshot : seed(scope, currentRoom);
+  const initialSnapshot = useCallback(() => {
+    const initial = seed(scope, currentRoom);
+    return waitForDirectory ? { ...initial, loading: true } : initial;
+  }, [scope, currentRoom, waitForDirectory]);
+  const [snapshot, setSnapshot] = useState(initialSnapshot);
+  const visible = snapshot.scope === scope ? snapshot : initialSnapshot();
   useEffect(() => {
     const counter = generation;
     const owner = ++counter.current;
-    setSnapshot(seed(scope, currentRoom));
+    setSnapshot(initialSnapshot());
     const update = (apply: (saved: DirectorySnapshot) => DirectorySnapshot) => {
       if (counter.current !== owner) return;
       setSnapshot((saved) => (saved.scope === scope ? apply(saved) : saved));
     };
     // Local history is usable immediately; the server request must not block it.
-    void shanghaoCore.rooms.history().then(
+    const historyRequest = shanghaoCore.rooms.history().then(
       (history) =>
         update((saved) => ({
           ...saved,
           history: mergeHistory(history, saved.mine, currentRoom),
-          loading: false,
+          loading: waitForDirectory,
         })),
       (error) =>
-        update((saved) => ({ ...saved, loading: false, error: privateRoomErrorMessage(error) })),
+        update((saved) => ({
+          ...saved,
+          loading: waitForDirectory,
+          error: privateRoomErrorMessage(error),
+        })),
     );
-    void shanghaoCore.rooms.mine().then(
+    const ownedRequest = shanghaoCore.rooms.mine().then(
       (mine) =>
         update((saved) => ({
           ...saved,
@@ -48,10 +57,15 @@ export const usePrivateRoomDirectory = (
         })),
       (error) => update((saved) => ({ ...saved, error: privateRoomErrorMessage(error) })),
     );
+    if (waitForDirectory) {
+      void Promise.allSettled([historyRequest, ownedRequest]).then(() =>
+        update((saved) => ({ ...saved, loading: false })),
+      );
+    }
     return () => {
       counter.current++;
     };
-  }, [scope, currentRoom, generation]);
+  }, [scope, currentRoom, generation, waitForDirectory, initialSnapshot]);
   useEffect(() => {
     if (snapshot.scope === scope && !snapshot.loading) cacheRoomDirectory(snapshot);
   }, [snapshot, scope]);

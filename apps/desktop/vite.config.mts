@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 import react from "@vitejs/plugin-react-swc";
 import { defineConfig } from "vite";
@@ -9,7 +10,22 @@ const resolvePath = (...segments: string[]) => path.resolve(currentDirectory, ..
 
 export default defineConfig({
   base: "./",
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: "shanghao-dev-workspace",
+      configureServer(server) {
+        const directory = path.normalize(currentDirectory);
+        const identity = createHash("sha256")
+          .update(process.platform === "win32" ? directory.toLowerCase() : directory)
+          .digest("hex");
+        server.middlewares.use("/_shanghao_dev_workspace", (_request, response) => {
+          response.setHeader("Cache-Control", "no-store");
+          response.end(identity);
+        });
+      },
+    },
+  ],
   assetsInclude: ["**/*.aac", "**/*.mp3"],
   resolve: {
     alias: {

@@ -1,19 +1,24 @@
-/* Transcript provenance and reading density share one responsive layout. */
 .transcript-source-control {
-  display: flex;
-  align-items: center;
-  margin: 12px 0 4px;
+  display: grid;
+  gap: 4px;
   color: #60728a;
-  justify-content: space-between;
   font-size: 12px;
+  line-height: 1.5;
 }
 
-.transcript-source-control strong {
-  color: #24384f;
-  font-size: 15px;
-  font-weight: 600;
+.transcript-source-picker {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 3px;
 }
 
-.transcript-source-control select {
-  min-height: 30px;
+.transcript-source-control > p {
+  margin: 0;
+}
+
+.transcript-review-note {
+  margin: 0;
+  color: #865619;
+  font-size: 12px;
+  line-height: 1.5;
 }

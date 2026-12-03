@@ -6,6 +6,8 @@ const SPEECH_GATE_RMS = 0.008;
 const SPEECH_GATE_PEAK = 0.015;
 const MAX_SPEECH_CREST_FACTOR = 12;
 const MINIMUM_SPEECH_OBSERVATION_MS = 900;
+const EARLY_CONFIRMED_SPEECH_MS = 260;
+const EARLY_BOOST_LIMIT_DB = 2;
 const SPEECH_ENERGY_WINDOW_MS = 3_500;
 const PEAK_RELEASE_MS = 2_500;
 const BOOST_LEARNING_MS = 5_500;
@@ -107,7 +109,13 @@ export const advanceLoudnessBalance = (
   const activeFrames = state.activeFrames + 1;
   const observedSpeechMs = state.observedSpeechMs + elapsedMs;
   const estimatedLufs = estimateApproximateLufs(meanSquare);
-  if (observedSpeechMs < MINIMUM_SPEECH_OBSERVATION_MS) {
+  const warmingUp = observedSpeechMs < MINIMUM_SPEECH_OBSERVATION_MS;
+  const quietConfirmedSpeech =
+    input.speaking === true &&
+    observedSpeechMs >= EARLY_CONFIRMED_SPEECH_MS &&
+    estimatedLufs < FRIEND_LOUDNESS_TARGET_LUFS - 4 &&
+    peakEnvelope * gainFromDecibels(EARLY_BOOST_LIMIT_DB) <= PEAK_HEADROOM;
+  if (warmingUp && !quietConfirmedSpeech) {
     return {
       ...state,
       meanSquare,
@@ -127,15 +135,25 @@ export const advanceLoudnessBalance = (
   const peakSafeGain = peakEnvelope > 0 ? PEAK_HEADROOM / peakEnvelope : 1;
   const desiredGainDb = Math.max(
     FRIEND_LOUDNESS_MAX_CUT_DB,
-    Math.min(FRIEND_LOUDNESS_MAX_BOOST_DB, correctionDb, decibelsFromGain(peakSafeGain)),
+    Math.min(
+      warmingUp ? EARLY_BOOST_LIMIT_DB : FRIEND_LOUDNESS_MAX_BOOST_DB,
+      correctionDb,
+      decibelsFromGain(peakSafeGain),
+    ),
   );
-  const learningTimeMs = desiredGainDb < state.learnedGainDb ? CUT_LEARNING_MS : BOOST_LEARNING_MS;
+  const learningTimeMs = warmingUp
+    ? 260
+    : desiredGainDb < state.learnedGainDb
+      ? CUT_LEARNING_MS
+      : BOOST_LEARNING_MS;
   const learnedGainDb =
     state.learnedGainDb +
     (desiredGainDb - state.learnedGainDb) * smoothingForTimeConstant(elapsedMs, learningTimeMs);
   const deltaDb = learnedGainDb - state.gainDb;
   const maximumStepDb =
-    ((deltaDb < 0 ? MAX_CUT_RATE_DB_PER_SECOND : MAX_BOOST_RATE_DB_PER_SECOND) * elapsedMs) / 1_000;
+    ((deltaDb < 0 ? MAX_CUT_RATE_DB_PER_SECOND : warmingUp ? 4 : MAX_BOOST_RATE_DB_PER_SECOND) *
+      elapsedMs) /
+    1_000;
   const gainDb = state.gainDb + Math.max(-maximumStepDb, Math.min(maximumStepDb, deltaDb));
   const gain = gainFromDecibels(gainDb);
   const learnedGain = gainFromDecibels(learnedGainDb);

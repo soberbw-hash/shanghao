@@ -112,7 +112,6 @@ export const createShangHaoCore = (api: DesktopApi) => ({
   diagnostics: api.diagnostics,
   games: api.games,
   overlay: api.overlay,
-  profile: api.profile,
   recording: api.recording,
   screenCapture: createScreenCaptureCommands(api),
   screenShareViewer: api.screenShareViewer,

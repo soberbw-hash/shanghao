@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>房间互动验证</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // Start a dedicated fixture at a known holiday without changing the desktop clock.
+      const previewInstant = Date.parse(new URLSearchParams(location.search).get("previewDate") ?? "");
+      if (Number.isFinite(previewInstant)) {
+        const NativeDate = Date;
+        const started = NativeDate.now();
+        globalThis.Date = class extends NativeDate {
+          constructor(...args) { super(...(args.length ? args : [Date.now()])); }
+          static now() { return previewInstant + NativeDate.now() - started; }
+        };
+      }
+    </script>
+    <script type="module" src="./room-life.tsx"></script>
+  </body>
+</html>

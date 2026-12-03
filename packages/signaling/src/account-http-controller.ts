@@ -1,6 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { isAccountAvatarPresetId, type AccountProfile } from "@private-voice/shared";
+import {
+  isAccountAvatarPresetId,
+  isStoredRoomId,
+  type AccountProfile,
+  type PersonalAlmanacProfile,
+} from "@private-voice/shared";
+import type { PersonalAlmanacStore } from "./personal-almanac-store";
 
 import {
   AccountServerError,
@@ -14,6 +20,10 @@ const TOKEN_ONLY_DEVELOPMENT_ROUTES = new Set([
   "GET /api/account/me",
   "PUT /api/account/profile",
   "PUT /api/account/avatar",
+  "GET /api/account/almanac",
+  "PUT /api/account/almanac",
+  "POST /api/account/almanac",
+  "DELETE /api/account/almanac",
 ]);
 
 const enabled = (value: string | undefined): boolean => {
@@ -33,6 +43,10 @@ const ROUTE_LIMITS: Record<string, { windowMs: number; limit: number }> = {
   "POST /api/account/password-reset": { windowMs: 60 * 60_000, limit: 5 },
   "PUT /api/account/profile": { windowMs: 60_000, limit: 20 },
   "PUT /api/account/avatar": { windowMs: 60_000, limit: 120 },
+  "GET /api/account/almanac": { windowMs: 60_000, limit: 120 },
+  "PUT /api/account/almanac": { windowMs: 60_000, limit: 60 },
+  "POST /api/account/almanac": { windowMs: 60_000, limit: 120 },
+  "DELETE /api/account/almanac": { windowMs: 60_000, limit: 30 },
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -98,6 +112,16 @@ export class AccountHttpController {
     private readonly backend: AccountBackend,
     private readonly logger?: (message: string, context?: Record<string, unknown>) => void,
     private readonly onProfileUpdated?: (profile: AccountProfile) => void | Promise<void>,
+    private readonly almanac?: {
+      store: PersonalAlmanacStore;
+      line: (
+        userId: string,
+        date: string,
+        profile: PersonalAlmanacProfile,
+        roll: number,
+        roomId?: string,
+      ) => Promise<string>;
+    },
   ) {}
 
   private async notifyProfileUpdated(profile: AccountProfile): Promise<void> {
@@ -141,6 +165,10 @@ export class AccountHttpController {
     try {
       if (request.method === "POST" && pathname === "/api/account/register") {
         const body = await readJsonBody(request);
+        const preset = body.accountAvatarPresetId;
+        if (preset !== undefined && !isAccountAvatarPresetId(preset)) {
+          throw new AccountServerError("account_avatar_invalid");
+        }
         const result = await this.backend.register({
           username: requiredText(body.username, 20),
           email: requiredText(body.email, 254),
@@ -148,10 +176,10 @@ export class AccountHttpController {
           displayName:
             typeof body.displayName === "string" ? requiredText(body.displayName, 32) : undefined,
         });
-        if (typeof body.avatarDataUrl === "string" && result.session) {
-          result.profile = await this.backend.updateAvatar(
+        if (preset !== undefined && result.session && this.backend.updateAvatarPreset) {
+          result.profile = await this.backend.updateAvatarPreset(
             result.session.accessToken,
-            requiredText(body.avatarDataUrl, 720_000),
+            preset,
           );
         }
         await this.notifyProfileUpdated(result.profile);
@@ -184,6 +212,43 @@ export class AccountHttpController {
         this.send(response, 200, { profile });
         return true;
       }
+      if (pathname === "/api/account/almanac" && this.almanac) {
+        const { userId } = await this.backend.verifyAccessToken(bearerToken(request));
+        const { store, line } = this.almanac;
+        switch (request.method) {
+          case "GET":
+            this.send(response, 200, await store.access(userId, { kind: "read" }));
+            return true;
+          case "PUT": {
+            const body = await readJsonBody(request);
+            this.send(
+              response,
+              200,
+              await store.access(userId, { kind: "save", profile: body.profile }),
+            );
+            return true;
+          }
+          case "POST": {
+            const body = await readJsonBody(request);
+            const roomId =
+              typeof body.roomId === "string" && isStoredRoomId(body.roomId)
+                ? body.roomId
+                : undefined;
+            this.send(
+              response,
+              200,
+              await store.access(userId, {
+                kind: "draw",
+                line: (date, profile, roll) => line(userId, date, profile, roll, roomId),
+              }),
+            );
+            return true;
+          }
+          case "DELETE":
+            this.send(response, 200, await store.access(userId, { kind: "clear" }));
+            return true;
+        }
+      }
       if (request.method === "PUT" && pathname === "/api/account/profile") {
         const body = await readJsonBody(request);
         const profile = await this.backend.updateProfile(
@@ -197,28 +262,21 @@ export class AccountHttpController {
       if (request.method === "PUT" && pathname === "/api/account/avatar") {
         const body = await readJsonBody(request);
         const token = bearerToken(request);
-        let profile: AccountProfile;
-        if (this.backend.updateAvatarPreset && body.accountAvatarPresetId !== undefined) {
-          if (!isAccountAvatarPresetId(body.accountAvatarPresetId))
-            throw new AccountServerError("account_avatar_invalid");
-          const owner = await this.backend.getProfile(token);
-          const wait = this.consumeRateLimit(request, pathname, `preset:${owner.userId}`, {
-            windowMs: 60_000,
-            limit: 60,
-          });
-          if (wait) return this.sendRateLimited(response, wait);
-          profile = await this.backend.updateAvatarPreset(token, body.accountAvatarPresetId);
-        } else {
-          const wait = this.consumeRateLimit(
-            request,
-            pathname,
-            undefined,
-            { windowMs: 10 * 60_000, limit: 8 },
-            "image-upload",
-          );
-          if (wait) return this.sendRateLimited(response, wait);
-          profile = await this.backend.updateAvatar(token, requiredText(body.dataUrl, 720_000));
+        if (
+          !this.backend.updateAvatarPreset ||
+          !isAccountAvatarPresetId(body.accountAvatarPresetId) ||
+          body.dataUrl !== undefined ||
+          body.avatarDataUrl !== undefined
+        ) {
+          throw new AccountServerError("account_avatar_invalid");
         }
+        const owner = await this.backend.getProfile(token);
+        const wait = this.consumeRateLimit(request, pathname, `preset:${owner.userId}`, {
+          windowMs: 60_000,
+          limit: 60,
+        });
+        if (wait) return this.sendRateLimited(response, wait);
+        const profile = await this.backend.updateAvatarPreset(token, body.accountAvatarPresetId);
         await this.notifyProfileUpdated(profile);
         this.send(response, 200, { profile });
         return true;

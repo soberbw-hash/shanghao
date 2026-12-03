@@ -7,6 +7,7 @@ import "../../src/renderer/src/styles/index.css";
 const noop = () => {};
 function Fixture() {
   const [muted, setMuted] = useState(false);
+  const [testPhase, setTestPhase] = useState<"idle" | "recording" | "ready">("idle");
   return (
     <main
       className="room-page"
@@ -32,10 +33,11 @@ function Fixture() {
         isDeafened={false}
         isNoiseSuppressionSwitching={false}
         microphoneTest={{
-          phase: "idle",
-          level: 0,
+          phase: testPhase,
+          level: testPhase === "recording" ? 0.5 : 0,
+          remainingSeconds: 2,
           isClipping: false,
-          onToggle: noop,
+          onToggle: () => setTestPhase(testPhase === "recording" ? "ready" : "recording"),
           onPlaySystemCapture: noop,
           onPlayProcessed: noop,
         }}

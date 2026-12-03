@@ -34,6 +34,7 @@ import { useAppRoomInvites } from "../hooks/useAppRoomInvites";
 import { useGameRecordingMarkers } from "../features/room/useGameRecordingMarkers";
 import { dispatchQuickMessageShortcut, leaveRoomOnAccountLoss } from "../hooks/useRoomState";
 import { AccountPage } from "../pages/AccountPage";
+import { RegistrationAlmanacIntro } from "../components/account/PersonalAlmanac";
 import { SharedOverlays } from "../pages/SharedOverlays";
 import { useAppStore } from "../store/appStore";
 import { useRoomStore } from "../store/roomStore";
@@ -154,8 +155,17 @@ export const App = () => {
   useEffect(() => {
     if (!startupSettled) return;
     const cover = document.getElementById("app-preboot-cover");
-    cover?.classList.add("is-ready");
-    const timer = window.setTimeout(() => cover?.remove(), 300);
+    if (!cover) return;
+    cover.classList.add("is-ready");
+    const timer = window.setTimeout(() => {
+      cover.remove();
+      const view = document.querySelector("#root .entry-page button")
+        ? "home"
+        : document.querySelector("#root .account-page form")
+          ? "account"
+          : "other";
+      void writeRendererLog("app", "info", "Startup cover dismissed", { view });
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [startupSettled]);
   const hydrateAccount = useAccountStore((state) => state.hydrate);
@@ -360,12 +370,13 @@ export const App = () => {
           <div
             className={`app-page-layer app-page-base ${isSettingsOpen ? "is-obscured" : ""}`}
             aria-hidden={isSettingsOpen || undefined}
+            inert={isSettingsOpen}
           >
             <motion.div
               key={basePage}
               className="app-route-motion"
-              initial={reduceMotion ? false : { opacity: 0.78, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={reduceMotion ? false : { opacity: 0.9 }}
+              animate={{ opacity: 1 }}
               transition={{
                 duration: APPLE_MOTION_DURATION.panel,
                 ease: APPLE_MOTION_EASE,
@@ -380,6 +391,7 @@ export const App = () => {
                 isSettingsOpen ? "is-active" : "is-inactive"
               }`}
               aria-hidden={!isSettingsOpen || undefined}
+              inert={!isSettingsOpen}
             >
               <Suspense fallback={<StartupSplashPage message="正在打开设置…" />}>
                 <SettingsPage isActive={isSettingsOpen} />
@@ -398,6 +410,7 @@ export const App = () => {
         {bootstrapPhase === "ready" ? <RemoteAudioRenderer /> : null}
       </AppErrorBoundary>
       <SharedOverlays />
+      <RegistrationAlmanacIntro />
       {import.meta.env.DEV ? <InteractionPerformanceHud route={currentPage} /> : null}
     </AppShell>
   );

@@ -13,7 +13,6 @@ import {
   type AccountBackend,
 } from "@private-voice/signaling";
 import { AccountDesktopService } from "../src/main/account-service";
-import { accountErrorMessage } from "../src/renderer/src/features/account/accountMessages";
 
 const account = (userId = "owner-a"): AccountProfile => ({
   userId,
@@ -115,31 +114,22 @@ test("invalid identities and unknown preset IDs cannot update an account or cons
   assert.equal((await f.update({ accountAvatarPresetId: "jade-dragon" })).status, 200);
 });
 
-test("custom image uploads retain the eight-per-ten-minute limit and return the actual remaining wait", async (t) => {
-  const now = Date.now();
-  t.mock.timers.enable({ apis: ["Date"], now });
-  const f = await setup(t, false);
-  for (let i = 0; i < 8; i++)
-    assert.equal((await f.update({ dataUrl: "image-fixture" })).status, 200);
-  const blocked = await f.update({ dataUrl: "image-fixture" });
-  assert.equal(blocked.status, 429);
-  assert.equal(blocked.headers.get("retry-after"), "600");
-  assert.equal((await blocked.json()).error.retryAfterSeconds, 600);
-  t.mock.timers.tick(599_000);
-  assert.equal((await f.update({ dataUrl: "image-fixture" })).headers.get("retry-after"), "1");
-  t.mock.timers.tick(1_000);
-  assert.equal((await f.update({ dataUrl: "image-fixture" })).status, 200);
-  assert.equal(f.uploads(), 9);
-  assert.doesNotMatch(accountErrorMessage("account_rate_limited"), /一分钟/);
-});
-
-test("a backend with preset support still accepts custom images with their separate limit", async (t) => {
-  const f = await setup(t);
-  for (let i = 0; i < 8; i++)
-    assert.equal((await f.update({ dataUrl: "image-fixture" })).status, 200);
-  assert.equal((await f.update({ dataUrl: "image-fixture" })).status, 429);
-  assert.equal(f.uploads(), 8);
-  assert.equal((await f.update({ accountAvatarPresetId: "peach-fox" })).status, 200);
+test("the public account endpoint rejects image payloads with or without a preset", async (t) => {
+  for (const presets of [false, true]) {
+    const f = await setup(t, presets);
+    for (const body of [
+      { dataUrl: "data:image/webp;base64,AAAA" },
+      { dataUrl: "data:image/webp;base64,AAAA", accountAvatarPresetId: "ip-01" },
+      { avatarDataUrl: "data:image/webp;base64,AAAA", accountAvatarPresetId: "ip-01" },
+    ]) {
+      const response = await f.update(body);
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error.code, "account_avatar_invalid");
+    }
+    assert.equal(f.uploads(), 0);
+    assert.equal(f.changes.length, 0);
+    assert.equal((await f.update({ accountAvatarPresetId: "ip-01" })).status, presets ? 200 : 400);
+  }
 });
 
 test("the public avatar endpoint remains bounded before authentication", async (t) => {

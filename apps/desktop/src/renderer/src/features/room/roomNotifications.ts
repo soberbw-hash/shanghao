@@ -1,6 +1,12 @@
-import { isPrivateRoomId, type ChatMessage, type DesktopApi } from "@private-voice/shared";
+import {
+  isPrivateRoomId,
+  type ChatMessage,
+  type DesktopApi,
+  type RoomMember,
+} from "@private-voice/shared";
 import { useAppStore } from "../../store/appStore";
 import { useRoomStore } from "../../store/roomStore";
+import { useSettingsStore } from "../../store/settingsStore";
 
 import { createChatNotificationThumbnail } from "../../utils/chatImage";
 import { playUiSound } from "../audio/uiSound";
@@ -50,17 +56,16 @@ export const sendSystemNotification = (
     const readingChat =
       app.currentPage === "room" &&
       document.querySelector('[role="tabpanel"][aria-hidden="false"] .chat-message-list');
-    if (!readingChat) {
-      const chat = room.kind === "chat";
+    if (readingChat) return;
+    if (room.kind !== "chat") {
       app.pushToast({
         title: payload.title,
         description: payload.body,
-        chatPreview: chat ? { image: room.imageDataUrl, link: room.link } : undefined,
-        actionLabel: chat ? "查看消息" : "进入房间",
-        onAction: () => openNotifiedRoom(room.id, chat, room.messageId),
+        actionLabel: "进入房间",
+        onAction: () => openNotifiedRoom(room.id, false),
       });
+      return;
     }
-    return;
   }
   if (typeof notify !== "function") return;
   if (room?.imageDataUrl) {
@@ -77,4 +82,33 @@ export const playSceneReactionSound = (sound: "receive-message" | "send-message"
   if (now - lastSceneReactionSoundAt < SCENE_REACTION_SOUND_COOLDOWN_MS) return;
   lastSceneReactionSoundAt = now;
   playUiSound(sound);
+};
+
+export const presentRoomGreeting = (
+  author: Pick<RoomMember, "id" | "nickname">,
+  roomId: string,
+  roomName: string,
+): void => {
+  const title = `${author.nickname} 向你打招呼`;
+  playSceneReactionSound("receive-message");
+  if (
+    (!document.hasFocus() || document.visibilityState !== "visible") &&
+    useSettingsStore.getState().settings?.isSystemNotificationEnabled !== false &&
+    typeof window.desktopApi?.app?.notify === "function"
+  ) {
+    sendSystemNotification({
+      title,
+      body: roomName,
+      room: { kind: "presence", id: roomId },
+    });
+    return;
+  }
+  useAppStore.getState().pushToast({
+    title,
+    description: roomName,
+    tone: "neutral",
+    dedupeKey: `room-greeting:${author.id}`,
+    actionLabel: "进入房间",
+    onAction: () => openNotifiedRoom(roomId, false),
+  });
 };

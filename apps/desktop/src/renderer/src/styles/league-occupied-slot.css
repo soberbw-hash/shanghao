@@ -1,0 +1,11 @@
+.scene-league-lobby-slots > span[data-occupied="true"] {
+  border-color: var(--league-slot-edge);
+  background: linear-gradient(
+    170deg,
+    color-mix(in srgb, #254367, var(--league-slot-edge) 38%),
+    #233a59
+  );
+  box-shadow:
+    0 2px 3px #040914a6,
+    0 0 4px var(--league-slot-edge);
+}

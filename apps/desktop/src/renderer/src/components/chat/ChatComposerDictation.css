@@ -1,0 +1,50 @@
+.chat-composer-dictation {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+}
+
+.chat-composer-dictation-button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--room-ui-blue, #296096);
+}
+
+.chat-composer-dictation-button:hover:not(:disabled) {
+  background: var(--room-ui-raised, #e6f0fb);
+}
+
+.chat-composer-dictation-button:disabled {
+  opacity: 0.45;
+}
+
+.chat-composer-dictation-preview {
+  position: absolute;
+  z-index: 4;
+  right: -30px;
+  bottom: calc(100% + 7px);
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: max-content;
+  max-width: min(240px, 55vw);
+  padding: 7px 9px 7px 11px;
+  border: 1px solid var(--room-ui-border, #bfd4e9);
+  border-radius: 10px;
+  color: var(--room-ui-ink, #344f6b);
+  background: var(--room-ui-raised, #f6fbff);
+  box-shadow: 0 4px 16px #253c581f;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.chat-composer-dictation-preview button {
+  display: grid;
+  width: 19px;
+  height: 19px;
+  flex: none;
+  place-items: center;
+}

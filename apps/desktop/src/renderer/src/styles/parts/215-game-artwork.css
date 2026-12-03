@@ -3,10 +3,10 @@
   container-type: size;
 }
 .scene-game-screenshot {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
-  object-fit: contain;
-  /* Static official imagery stays crisp at the room's small monitor size. */
-  filter: none;
+  object-fit: cover;
 }

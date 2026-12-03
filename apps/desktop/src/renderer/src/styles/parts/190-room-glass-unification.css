@@ -336,17 +336,12 @@
   }
 }
 
-.room-page .team-island .room-character-label {
-  border: 1px solid rgba(255, 255, 255, 0.78);
-}
-
 /* Match the translucent music hint across the room's small floating surfaces. */
 .room-page .music-activity-tooltip,
 .room-page .scene-ambient-tooltip {
   border-color: rgba(255, 255, 255, 0.8);
 }
 
-.room-page .team-island .room-character-label,
 .room-page .music-activity-tooltip,
 .room-page .scene-ambient-tooltip {
   background: rgba(235, 246, 255, 0.68);
@@ -400,6 +395,12 @@
   border-color: rgba(68, 143, 231, 0.75);
   background: rgba(207, 231, 255, 0.93);
   outline: none;
+}
+
+@media (760px <= width < 1024px) {
+  .room-page .room-main-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(244px, 30%);
+  }
 }
 
 @media (max-width: 980px) {

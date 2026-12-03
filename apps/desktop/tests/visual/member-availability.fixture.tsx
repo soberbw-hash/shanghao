@@ -14,8 +14,10 @@ import { MemberAvailabilityControls } from "../../src/renderer/src/components/ch
 import { ChatPanelHeader } from "../../src/renderer/src/components/chat/ChatPanelHeader";
 import { SceneCharacter } from "../../src/renderer/src/components/room/SceneCharacter";
 import { usePhoneModeSync } from "../../src/renderer/src/hooks/usePhoneModeSync";
+import { useListenOnlyRecovery } from "../../src/renderer/src/features/audio/useListenOnlyRecovery";
 import { useLocalAudioTransport } from "../../src/renderer/src/hooks/useLocalAudioTransport";
 import { RoomClient } from "../../src/renderer/src/features/room/roomClient";
+import { useSceneAvailability } from "../../src/renderer/src/features/voice-scene/useSceneAvailability";
 import "../../src/renderer/src/styles/index.css";
 
 const initial: RoomMember[] = ["local", "friend-a", "friend-b"].map((id, index) => ({
@@ -29,6 +31,7 @@ const initial: RoomMember[] = ["local", "friend-a", "friend-b"].map((id, index) 
   speakingState: MemberSpeakingState.Silent,
   volume: 1,
   connectionQuality: "excellent",
+  avatarId: index === 1 ? "cat" : "fox",
   joinedAt: "2026-10-18T00:00:00Z",
 }));
 useRoomStore.getState().setLifecycleState(RoomLifecycleState.Open);
@@ -70,9 +73,13 @@ const Fixture = () => {
   usePhoneModeSync();
   useLocalAudioTransport();
   const snapshot = useRoomStore((state) => state.room.members);
-  const members = snapshot.filter((member) => !member.isEmptySlot);
+  const presented = useSceneAvailability(snapshot, true, true);
+  const members = snapshot
+    .filter((member) => !member.isEmptySlot)
+    .map((member) => presented.get(member.id) ?? member);
+  const local = members.find((member) => member.isLocal);
   const muted = useAudioStore((state) => state.isMuted);
-  const phoneModeActive = useAudioStore((state) => state.phoneModeActive);
+  const { toggleMicrophone } = useListenOnlyRecovery(async () => false);
   return (
     <main className="room-page" style={{ padding: 16, width: 760 }}>
       <ChatPanelHeader
@@ -81,11 +88,23 @@ const Fixture = () => {
         roomAiPanel={null}
         onOpenAssistant={() => {}}
         onOpenQuickSettings={() => {}}
-        presenceControls={<MemberAvailabilityControls canSend send={sendReaction} />}
+        presenceControls={
+          <MemberAvailabilityControls
+            canSend
+            send={sendReaction}
+            displayedChoice={local?.callModeActive ? "phone" : local?.availabilityStatus}
+          />
+        }
       >
         <span>快捷消息区域</span>
       </ChatPanelHeader>
       <output id="fixture-muted">{muted ? "muted" : "open"}</output>
+      <button id="fixture-mic-toggle" onClick={toggleMicrophone}>
+        麦克风
+      </button>
+      <button id="fixture-speaker-toggle" onClick={useAudioStore.getState().toggleDeafen}>
+        扬声器
+      </button>
       <output id="fixture-status">
         {JSON.stringify(
           members.map(({ id, sceneZone, availabilityStatus }) => ({
@@ -117,7 +136,7 @@ const Fixture = () => {
           {members.map((member, index) => (
             <SceneCharacter
               key={member.id}
-              member={member.isLocal ? { ...member, callModeActive: phoneModeActive } : member}
+              member={member}
               avatarId={index === 1 ? "cat" : "fox"}
               shouldReduceMotion={false}
               awayIndex={0}

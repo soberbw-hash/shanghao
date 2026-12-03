@@ -62,7 +62,6 @@
 }
 
 .modal-surface,
-.screen-source-picker-panel,
 .chat-image-preview-surface {
   border-color: rgba(255, 255, 255, 0.88);
   background: var(--sg-material-modal);
@@ -118,15 +117,7 @@
 }
 
 /* Scaling a large backdrop-filter surface forces Chromium to repaint it every frame. */
-.collection-modal-panel.modal-surface {
-  background: rgba(249, 252, 255, 0.985);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  contain: layout paint;
-}
-
-.scene-character-motion .scene-character-anchor.is-audio-controls-open .room-character-label,
-.scene-character-motion .scene-character-anchor.is-audio-controls-open .room-character-away-label {
+.scene-character-motion .scene-character-anchor.is-audio-controls-open .room-character-label {
   opacity: 0;
 }
 
@@ -536,15 +527,6 @@
 
 .recording-player-heading > :first-child {
   min-width: 0;
-}
-
-.recording-player-subtitle {
-  flex: 0 0 auto;
-  margin-top: 0;
-  color: #74839a;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  line-height: 16px;
 }
 
 .recording-player-head,

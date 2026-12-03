@@ -36,12 +36,13 @@ test("chat and overlay prefer account identity over room avatar selection", () =
 test("preset avatars are saved to the account profile before local selection is saved", () => {
   const card = readFileSync("src/renderer/src/components/settings/AccountSettingsCard.tsx", "utf8");
   const registration = readFileSync("src/renderer/src/pages/AccountPage.tsx", "utf8");
-  assert.ok(card.includes("prepareAccountAvatar"));
-  assert.ok(card.includes("updateAvatar({ dataUrl, accountAvatarPresetId: preset.id })"));
+  assert.ok(card.includes("updateAvatar({ accountAvatarPresetId: presetId })"));
+  assert.ok(!card.includes('type="file"'));
+  assert.ok(!registration.includes('type="file"'));
   assert.ok(registration.includes("accountAvatarPresetId: preset.id"));
   assert.ok(registration.includes("selectedAvatarPresetId &&"));
   assert.ok(
-    card.indexOf("updateAvatar({ dataUrl, accountAvatarPresetId: preset.id })") <
+    card.indexOf("updateAvatar({ accountAvatarPresetId: presetId })") <
       card.indexOf("saveSettings({ accountAvatarPresetId"),
   );
 });

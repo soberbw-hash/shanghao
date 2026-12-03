@@ -154,6 +154,26 @@ test("peer latency keeps the last value and smooths noisy measurements", () => {
   );
 });
 
+test("room snapshots cannot roll back a local choice while its publication is delayed", () => {
+  const store = useRoomStore.getState();
+  const local = { ...member(), id: "local", isLocal: true, availabilityStatus: "away" as const };
+  store.resetRoom();
+  store.setRoom({ roomId: "first-room" });
+  store.setMembers([local]);
+  store.setLocalAvailability("restroom");
+  store.setMembers([local]);
+  const status = () =>
+    useRoomStore.getState().room.members.find((entry) => entry.isLocal)?.availabilityStatus;
+  assert.equal(status(), "restroom");
+  store.setLocalAvailability(undefined);
+  store.setMembers([local]);
+  assert.equal(status(), undefined);
+  store.setRoom({ roomId: "second-room" });
+  store.setMembers([local]);
+  assert.equal(status(), "away");
+  store.resetRoom();
+});
+
 test("ordinary workstation selection is idle until a real game is detected", () => {
   assert.equal(
     seatSlots.every((slot) => slot.activity === "idle"),
@@ -161,7 +181,7 @@ test("ordinary workstation selection is idle until a real game is detected", () 
   );
 });
 
-test("room exposes one dedicated AI entry with suggestions, prompt and history states", () => {
+test("room exposes one dedicated AI entry with dictation, keyboard and history", () => {
   const windowFrameSource = readFileSync(
     path.resolve(process.cwd(), "src/renderer/src/components/layout/WindowFrame.tsx"),
     "utf8",
@@ -200,18 +220,17 @@ test("room exposes one dedicated AI entry with suggestions, prompt and history s
     assistantWelcomeSource.includes('aria-label={isOpen ? "收起 AI 助手" : "打开 AI 助手"}'),
     true,
   );
-  assert.equal(assistantWelcomeSource.includes("嗨，想问点什么？"), true);
-  assert.equal(assistantWelcomeSource.includes("我是上号 AI"), false);
+  assert.equal(assistantWelcomeSource.includes("开始提问"), false);
   assert.equal(assistantWelcomeSource.includes("<AssistantBotAvatar mood={mood}"), true);
   assert.equal(assistantWelcomeSource.includes("chat-ai-welcome"), true);
   assert.equal(assistantMascotStyles.includes('.chat-ai-welcome-shell[data-open="true"]'), true);
-  assert.equal(assistantMascotStyles.includes("width: min(112px, 100%)"), true);
   assert.equal(
     assistantMascotStyles.includes(".chat-ai-welcome:has(.room-ai-user-question)"),
     true,
   );
   assert.equal(dialogSource.includes('<details className="room-question-history"'), true);
-  assert.equal(assistantMascotStyles.includes("width 520ms cubic-bezier(0.22, 1, 0.36, 1)"), true);
+  assert.equal(dialogSource.includes("useAssistantDictation(inline && isOpen"), true);
+  assert.equal(dialogSource.includes('aria-label="改用键盘"'), true);
   assert.equal(chatSource.includes("isAsking={isRoomAskOpen}"), true);
   assert.equal(chatSource.includes("onOpenAssistant={onOpenRoomAi}"), true);
   assert.equal(chatSource.includes("chat-title-actions flex shrink-0 items-center gap-2.5"), true);
@@ -663,10 +682,7 @@ test("home entry hides role selection and automatically chooses an unused server
     path.resolve(process.cwd(), "../../packages/signaling/src/server.ts"),
     "utf8",
   );
-  assert.equal(
-    client.includes("const assignedAvatarId = occupiedAvatarIds.has(requestedAvatarId)"),
-    true,
-  );
+  assert.equal(client.includes("const assignedAvatarId = assignRoomAvatar("), true);
   assert.equal(relaySource.includes("occupiedAvatarIds: health?.occupiedAvatarIds"), true);
 });
 
@@ -738,13 +754,13 @@ test("image-heavy overlays avoid scale repaints and defer offscreen image decodi
     path.resolve(process.cwd(), "src/renderer/src/components/room/RoomOverlays.tsx"),
     "utf8",
   );
-  const motionSource = readFileSync(
-    path.resolve(process.cwd(), "src/renderer/src/features/motion/motionPresets.ts"),
+  const dialogStyles = readFileSync(
+    path.resolve(process.cwd(), "src/renderer/src/components/base/AppDialog.css"),
     "utf8",
   );
   const styles = readRendererCss();
 
-  assert.equal(overlaysSource.includes("largeDialogSurfaceVariants"), true);
+  assert.equal(overlaysSource.includes("<AppDialog"), true);
   assert.equal(overlaysSource.includes('decoding="async"'), true);
   assert.equal(overlaysSource.includes('fetchPriority="low"'), true);
   assert.equal(overlaysSource.includes("COLLECTION_RENDER_BATCH_SIZE = 24"), true);
@@ -755,12 +771,7 @@ test("image-heavy overlays avoid scale repaints and defer offscreen image decodi
   );
   assert.equal(pickerSource.includes("visible.map"), true);
   assert.equal(pickerSource.includes("开始分享"), true);
-  assert.equal(motionSource.includes("export const largeDialogSurfaceVariants"), true);
-  const largeDialogVariants = motionSource.slice(
-    motionSource.indexOf("export const largeDialogSurfaceVariants"),
-    motionSource.indexOf("export const popoverSurfaceVariants"),
-  );
-  assert.equal(largeDialogVariants.includes("scale:"), false);
+  assert.doesNotMatch(dialogStyles, /scale\(/);
   assert.match(styles, /\.screen-source-picker-item\s*\{[^}]*content-visibility:\s*auto;/s);
   assert.equal(styles.includes(".team-island.is-visual-motion-paused *\n"), false);
 });

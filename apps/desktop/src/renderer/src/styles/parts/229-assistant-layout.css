@@ -1,35 +1,22 @@
-/* Reserve the history-summary line before morphing, so only the input width changes. */
 .chat-ai-welcome {
-  min-height: 133px;
-  padding-right: 24px;
+  min-height: 90px;
+  padding-right: 29px;
 }
 .chat-ai-welcome:has(.room-ai-user-question) {
   padding-right: 24px;
 }
 .chat-ai-welcome-copy {
-  padding-top: 12px;
-}
-.chat-ai-welcome-copy > strong {
-  font-size: 14.5px;
+  align-self: center;
+  padding-top: 0;
 }
 .chat-ai-welcome > .assistant-bot-companion {
-  width: 88px;
-  height: 88px;
-}
-.chat-ai-action-morph,
-.chat-ai-action-morph[data-asking="true"] {
-  min-height: 70px;
-}
-.chat-ai-action-morph {
-  width: min(100px, 100%);
-}
-.chat-ai-welcome-action {
-  min-height: 34px;
+  width: 54px;
+  height: 54px;
+  align-self: center;
   margin-top: 0;
-  font-size: 11px;
 }
 .room-ask-inline .room-ai-composer {
-  min-height: 34px;
+  min-height: 42px;
 }
 .room-page .room-ask-inline .room-ask-popover-body,
 .room-ask-inline .room-ask-popover-body {
@@ -37,11 +24,12 @@
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;
-  padding: 0 8px 4px 0;
+  padding: 0 3px 2px 0;
 }
 .room-ask-inline .room-question-history {
   margin-top: 6px;
-  padding-top: 4px;
+  padding-top: 0;
+  border-top: 0;
 }
 .room-ask-inline .room-question-history > div {
   padding-right: 4px;
@@ -58,10 +46,10 @@
 }
 @media (max-width: 1250px) {
   .chat-ai-welcome {
-    min-height: 133px;
+    min-height: 90px;
   }
   .chat-ai-welcome > .assistant-bot-companion {
-    width: 64px;
-    height: 64px;
+    width: 46px;
+    height: 46px;
   }
 }

@@ -2,6 +2,7 @@ import type { createSpeakingDetector } from "@private-voice/webrtc";
 import type { ProcessedMicrophoneStream } from "../audio/microphoneProcessor";
 import type { RoomClient } from "./roomClient";
 import type { RoomSessionOwnership } from "./sessionOwnership";
+import type { RoomInputSwitchQueue } from "../audio/RoomInputSwitchQueue";
 
 export interface RoomRuntimeHotState {
   activeClient: RoomClient | null;
@@ -11,7 +12,7 @@ export interface RoomRuntimeHotState {
   activeSpeakingDetector: ReturnType<typeof createSpeakingDetector> | null;
   activeProcessedMicrophone: ProcessedMicrophoneStream | null;
   activeInputSourceId?: string;
-  inputDeviceSwitchQueue: Promise<unknown>;
+  inputDeviceSwitchQueue: RoomInputSwitchQueue;
   activeLeavePromise?: Promise<void>;
   roomSessionOwnership: RoomSessionOwnership;
   lastQuickMessageSentAt: number;

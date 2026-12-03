@@ -178,9 +178,6 @@
   padding: 4px 9px;
 }
 @media (max-width: 1100px) {
-  .recording-player-subtitle {
-    display: none;
-  }
   .settings-recording-content .recording-library-local-note {
     display: none;
   }

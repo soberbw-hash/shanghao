@@ -26,7 +26,7 @@ export const BackgroundAudioBalanceSwitch = () => {
                   ? "未检测到可调节的背景声音"
                   : enabled && phase === "balancing"
                     ? "正在降低背景音量"
-                    : "说话时降低游戏、音乐和视频音量")}
+                    : "说话时稍降游戏、音乐和视频音量，停话后恢复")}
         </small>
       </span>
       <Switch

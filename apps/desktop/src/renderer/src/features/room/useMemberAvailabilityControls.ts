@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { PushToTalkState, type SceneReaction } from "@private-voice/shared";
+import { PushToTalkState, RoomLifecycleState, type SceneReaction } from "@private-voice/shared";
 import { useRoomStore } from "../../store/roomStore";
-import { useAudioStore } from "../../store/audioStore";
+import { resumeRoomAudioEvent, useAudioStore } from "../../store/audioStore";
 import { useAppStore } from "../../store/appStore";
 import { desktopApi } from "../../utils/desktopApi";
 import { holdAudioSend, setAudioSendEnabled } from "../audio/audioSendGate";
@@ -13,9 +13,13 @@ import {
   type AvailabilityChoice,
 } from "./memberAvailabilityController";
 
+// Older room servers count status updates against the same budget as quick messages.
+const availabilitySyncIntervalMs = 1_700;
+
 export function useMemberAvailabilityControls(
   canSend: boolean,
   send: (target: string, emoji: SceneReaction["emoji"]) => Promise<void>,
+  clearAwayScene?: () => boolean,
 ) {
   const roomId = useRoomStore((state) => state.room.roomId);
   const membership = useRoomStore((state) =>
@@ -25,7 +29,6 @@ export function useMemberAvailabilityControls(
       .sort()
       .join("|"),
   );
-  const onPhone = useAudioStore((state) => state.phoneModeActive);
   const [selection, setSelection] = useState<{ roomId: string; status?: MemberAvailability }>(
     () => ({
       roomId,
@@ -33,11 +36,15 @@ export function useMemberAvailabilityControls(
         ?.availabilityStatus,
     }),
   );
+  const [pendingChoice, setPendingChoice] = useState<AvailabilityChoice>();
   const selected = useRef(selection);
   const publication = useRef("");
+  const nextPublicationAt = useRef(0);
   const controller = useRef<MemberAvailabilityController | undefined>(undefined);
-  const current = useRef({ canSend, send, membership });
-  current.current = { canSend, send, membership };
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const clearAwaySceneRef = useRef(clearAwayScene);
+  clearAwaySceneRef.current = clearAwayScene;
   const status = selection.roomId === roomId ? selection.status : undefined;
 
   useEffect(() => {
@@ -46,6 +53,9 @@ export function useMemberAvailabilityControls(
     if (selected.current.roomId !== roomId) {
       selected.current = { roomId };
       setSelection(selected.current);
+      setPendingChoice(undefined);
+      publication.current = "";
+      nextPublicationAt.current = 0;
     }
     const next = new MemberAvailabilityController({
       audio: () => useAudioStore.getState(),
@@ -55,32 +65,26 @@ export function useMemberAvailabilityControls(
         if (!desktopApi.phoneMode) throw Error("phone_unavailable");
         await desktopApi.phoneMode.set(enabled);
         if (!ownsRoom()) return;
-        if (useAudioStore.getState().phoneModeActive !== enabled) {
-          const confirmed = await desktopApi.phoneMode.get();
-          if (!ownsRoom()) return;
-          if (confirmed.busy || confirmed.error || confirmed.active !== enabled)
-            throw Error("phone_unconfirmed");
-          useAudioStore.getState().setPhoneMode(confirmed.active);
-        }
+        const confirmed = await desktopApi.phoneMode.get();
+        if (!ownsRoom()) return;
+        if (confirmed.busy || confirmed.error || confirmed.active !== enabled)
+          throw Error("phone_unconfirmed");
+        useAudioStore.getState().setPhoneMode(confirmed.active);
       },
+      pendingChoice: setPendingChoice,
       select: (nextStatus) => {
         selected.current = { roomId, status: nextStatus };
         setSelection(selected.current);
-        const room = useRoomStore.getState();
-        room.setMembers(
-          room.room.members.map((member) =>
-            member.isLocal ? { ...member, availabilityStatus: nextStatus } : member,
-          ),
-        );
+        useRoomStore.getState().setLocalAvailability(nextStatus);
         // Phone entry is sounded before Windows mutes outputs by usePhoneModeSync.
         if (!useAudioStore.getState().phoneModeActive)
           playUiSound(nextStatus ? "phone-mode-enter" : "phone-mode-exit");
       },
       hold: () => {
         const endSound = beginAvailabilitySoundTransition();
-        const releaseAudio = holdAudioSend(
-          useRoomStore.getState().localStream?.getAudioTracks()[0],
-        );
+        const releaseAudio = holdAudioSend();
+        for (const track of useRoomStore.getState().localStream?.getAudioTracks() ?? [])
+          setAudioSendEnabled(track, false);
         return () => {
           releaseAudio();
           endSound();
@@ -88,11 +92,12 @@ export function useMemberAvailabilityControls(
       },
       reconcile: () => {
         const audio = useAudioStore.getState();
-        const track = useRoomStore.getState().localStream?.getAudioTracks()[0];
-        if (track)
+        const room = useRoomStore.getState();
+        for (const track of room.localStream?.getAudioTracks() ?? [])
           setAudioSendEnabled(
             track,
-            !audio.isMuted &&
+            room.room.lifecycleState === RoomLifecycleState.Open &&
+              !audio.isMuted &&
               !audio.isDeafened &&
               !audio.phoneModeActive &&
               !audio.listenOnly &&
@@ -108,11 +113,12 @@ export function useMemberAvailabilityControls(
     });
     controller.current = next;
     const resume = (event: Event) => {
-      if (next.resumeMicrophone()) event.preventDefault();
+      if (!ownsRoom()) return;
+      if (next.resumeAudio(clearAwaySceneRef.current?.())) event.preventDefault();
     };
-    window.addEventListener("shanghao:resume-microphone", resume);
+    window.addEventListener(resumeRoomAudioEvent, resume);
     return () => {
-      window.removeEventListener("shanghao:resume-microphone", resume);
+      window.removeEventListener(resumeRoomAudioEvent, resume);
       active = false;
       next.dispose();
       if (controller.current === next) controller.current = undefined;
@@ -126,21 +132,30 @@ export function useMemberAvailabilityControls(
     }
     const key = `${roomId}|${membership}|${status ?? "available"}`;
     if (publication.current === key) return;
-    publication.current = key;
-    // Publish independently: slow room delivery must not lock the local status buttons.
-    void current.current.send(encodeMemberAvailability(status), "👍").catch(() => {
-      if (useRoomStore.getState().room.roomId !== roomId || publication.current !== key) return;
-      publication.current = "";
-      useAppStore.getState().pushToast({
-        tone: "warning",
-        title: "状态暂未同步",
-        description: "本机状态已保留，连接恢复后重新同步。",
+    const publish = () => {
+      publication.current = key;
+      nextPublicationAt.current = performance.now() + availabilitySyncIntervalMs;
+      // Slow room delivery must not lock the local status buttons.
+      void sendRef.current(encodeMemberAvailability(status), "👍").catch(() => {
+        if (useRoomStore.getState().room.roomId !== roomId || publication.current !== key) return;
+        publication.current = "";
+        useAppStore.getState().pushToast({
+          tone: "warning",
+          title: "状态暂未同步",
+          description: "本机状态已保留，连接恢复后重新同步。",
+        });
       });
-    });
+    };
+    const delay = nextPublicationAt.current - performance.now();
+    if (delay <= 0) {
+      publish();
+      return;
+    }
+    const timer = window.setTimeout(publish, delay);
+    return () => window.clearTimeout(timer);
   }, [canSend, membership, roomId, status]);
   return {
-    status,
-    onPhone,
+    pendingChoice: selection.roomId === roomId ? pendingChoice : undefined,
     choose: (choice: AvailabilityChoice) => {
       controller.current?.choose(choice);
     },

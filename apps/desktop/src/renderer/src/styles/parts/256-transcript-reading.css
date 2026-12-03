@@ -10,6 +10,12 @@
   line-height: 1.6;
 }
 
+.voice-memory-transcript .transcript-paragraph > span {
+  max-inline-size: 62em;
+  letter-spacing: 0.012em;
+  overflow-wrap: anywhere;
+}
+
 .voice-memory-transcript time,
 .voice-memory-transcript strong {
   padding-top: 1px;

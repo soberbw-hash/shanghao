@@ -322,11 +322,12 @@ const atomicWrite = async (filePath: string, content: string): Promise<void> => 
       break;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (attempt >= 4 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) {
+      if (attempt >= 8 || (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY")) {
         await rm(temporary, { force: true }).catch(() => undefined);
         throw error;
       }
-      await delay(30 * 2 ** attempt);
+      // Antivirus and concurrent readers can temporarily hold the previous file on Windows.
+      await delay(Math.min(240, 30 * 2 ** attempt));
     }
   }
 };

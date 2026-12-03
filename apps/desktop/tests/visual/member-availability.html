@@ -8,12 +8,14 @@
         calls: [],
         configureCalls: 0,
         failNext: false,
-        emit(active) {
-          for (const callback of phoneListeners) callback({ active, busy: false });
+        state: { active: false, busy: false },
+        emit(active, busy = false) {
+          this.state = { active, busy };
+          for (const callback of phoneListeners) callback(this.state);
         },
       };
       window.desktopApi.phoneMode = {
-        get: async () => ({ active: false, busy: false }),
+        get: async () => window.phoneFixture.state,
         set: async (active) => {
           window.phoneFixture.calls.push(active);
           if (!active && window.phoneFixture.failNext) {
@@ -21,8 +23,9 @@
             await new Promise((resolve) => setTimeout(resolve, 120));
             throw Error("phone_mode_exit_failed");
           }
-          window.phoneFixture.emit(active);
+          window.phoneFixture.emit(active || window.phoneFixture.state.active, true);
           await new Promise((resolve) => setTimeout(resolve, 120));
+          window.phoneFixture.emit(active);
           return { active, busy: false };
         },
         devices: async () => {},

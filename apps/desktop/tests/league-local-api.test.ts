@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createLanCertificate } from "../src/main/temporary-lan-certificate";
+import { resolveLeagueActivity, sampleLeagueActivity } from "../src/main/league-activity";
 import {
   clearLeagueConnectionCache,
   leagueConnection,
@@ -130,4 +131,50 @@ test("client discovery only reads the active client's bounded lockfile", async (
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("a newly created ranked lobby is detected over loopback while the client still reports None", async (t) => {
+  let phase = "None";
+  let queueId = "420";
+  const server = createServer(createLanCertificate(), (request, response) => {
+    switch (request.url) {
+      case "/lol-gameflow/v1/gameflow-phase":
+        response.end(JSON.stringify(phase));
+        return;
+      case "/lol-lobby/v2/lobby":
+        response.end(JSON.stringify({ gameConfig: { queueId, maxLobbySize: 2 }, members: [{}] }));
+        return;
+      case "/lol-gameflow/v1/session":
+        response.end(JSON.stringify({ gameData: { queue: { id: 0 } } }));
+        return;
+      default:
+        response.writeHead(404).end();
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const processes = [
+    {
+      ProcessName: "LeagueClientUx",
+      ProcessId: 999991,
+      CommandLine: `--app-port=${address.port} --remoting-auth-token=synthetic`,
+    },
+  ];
+  const signal = new AbortController().signal;
+  const read = async () => resolveLeagueActivity(await sampleLeagueActivity(processes, signal));
+  assert.deepEqual(await read(), {
+    source: "league",
+    phase: "lobby",
+    mode: "排位赛",
+    partySize: 1,
+    partyCapacity: 2,
+  });
+  phase = "CreatingLobby";
+  assert.equal((await read())?.mode, "排位赛");
+  phase = "Matchmaking";
+  queueId = "440";
+  assert.equal((await read())?.mode, "灵活排位");
 });

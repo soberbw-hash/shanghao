@@ -79,6 +79,7 @@ interface AsrWorkerRequest {
   durationMs: number;
   resourceMode: "low" | "normal";
   context?: string;
+  textOnly?: boolean;
   timeoutMs: number;
   signal?: AbortSignal;
   resolve: (value: AsrWorkerResult) => void;
@@ -159,10 +160,20 @@ export class AsrPersistentWorker {
     durationMs: number;
     resourceMode: "low" | "normal";
     context?: string;
+    textOnly?: boolean;
+    warmOnly?: boolean;
     timeoutMs: number;
     signal?: AbortSignal;
   }): Promise<AsrWorkerResult> {
     if (options.signal?.aborted) return Promise.reject(new Error("ai_task_paused"));
+    if (
+      options.warmOnly &&
+      (this.phase !== "ready" ||
+        this.queue.length ||
+        !this.currentLaunch ||
+        launchKey(this.currentLaunch) !== launchKey(options.launch))
+    )
+      return Promise.reject(new Error("assistant_dictation_local_busy"));
     if (
       options.context !== undefined &&
       (typeof options.context !== "string" || options.context.length > 512)
@@ -258,6 +269,7 @@ export class AsrPersistentWorker {
           durationMs: request.durationMs,
           resourceMode: request.resourceMode,
           context: request.context ?? "",
+          ...(request.textOnly ? { textOnly: true } : {}),
         })}\n`,
         "utf8",
       );

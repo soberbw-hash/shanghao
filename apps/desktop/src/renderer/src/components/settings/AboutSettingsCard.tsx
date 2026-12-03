@@ -149,7 +149,7 @@ export const AboutSettingsCard = ({
         </section>
 
         <div className="about-info-grid">
-          <AssetStudioSettingsCard />
+          <AssetStudioSettingsCard isActive={isActive} />
           <article className="about-info-card about-info-card--support">
             <span className="about-info-icon about-info-icon--support">
               <Coffee aria-hidden="true" />

@@ -200,12 +200,17 @@ app.whenReady().then(async () => {
       }
       if (!(rampValues[0] > rampValues[1] && rampValues[1] > rampValues[2]))
         throw Error("real native ramp did not descend smoothly");
+      if (rampValues.some((value) => value < target.volume * 0.78 - 0.0001))
+        throw Error("real native ramp dipped below the speech volume floor");
       for (now = 1500; now <= 8000; now += 100) {
         controller.update({ enabled: true, inRoom: true, speaking: false });
         await controller.tick();
       }
+      const afterSilence = (await backend.list()).find((item) => item.instanceId === target.instanceId);
+      if (!afterSilence || Math.abs(afterSilence.volume - target.volume) > 0.0001 ||
+          (await journal.read()).length)
+        throw Error("silence did not restore the native volume before shutdown");
       await controller.stop();
-      if ((await journal.read()).length) throw Error("native ramp left a stale recovery lease");
       console.log(
         JSON.stringify({
           realNativeSmoothRamp: true,

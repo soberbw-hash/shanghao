@@ -44,11 +44,12 @@ export interface RoomClientOptions {
   onChannelCounts?: (counts: ChannelCountsMessage["counts"]) => void;
   onDailyRoomReports: (roomId: string, reports: DailyRoomReport[]) => void;
   onRoomCollection: (items: RoomCollectionItem[], replace: boolean) => void;
-  onKnock: (message: ChatMessage) => void;
+  onKnock: (message: ChatMessage, impactDelayMs?: number) => void;
   onRemoteScreenFrame: (peerId: string, frame?: RemoteScreenFrame) => void;
   onRemoteScreenShareState: (peerId: string, isSharing: boolean) => void;
   onLocalScreenShareViewers?: (peerIds: string[]) => void;
   onSceneReaction: (reaction: SceneReaction) => void;
+  onGreeting?: (author: RoomMember) => void;
   onQuickMessage: (message: RoomQuickMessage) => void;
   onQuickMessageControl?: (control: QuickMessageControlEvent) => void;
   onDiagnosticEvent?: (payload: SignalingEventPayload) => void;

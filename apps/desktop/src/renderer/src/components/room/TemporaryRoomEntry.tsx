@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import "./TemporaryRoomDialogs.css";
 import { ChevronRight, Globe2, Network, UsersRound } from "lucide-react";
-import type { TemporaryRoomDescriptor, BuiltInAvatarId } from "@private-voice/shared";
+import {
+  accountAvatarPresetForIdentity,
+  type AccountAvatarPresetId,
+  type BuiltInAvatarId,
+  type TemporaryRoomDescriptor,
+} from "@private-voice/shared";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useAppStore } from "../../store/appStore";
 import { useAccountStore } from "../../store/accountStore";
@@ -21,10 +26,9 @@ export function TemporaryRoomEntry({
   const [code, setCode] = useState("");
   const [mode, setMode] = useState<"direct" | "server">("server");
   const [avatarId, setAvatarId] = useState<BuiltInAvatarId>("fox");
-  const [avatarDataUrl, setAvatarDataUrl] = useState<string>();
+  const [avatarPresetId, setAvatarPresetId] = useState<AccountAvatarPresetId>("ip-01");
   const [working, setWorking] = useState(false);
-  const [preparingAvatar, setPreparingAvatar] = useState(false);
-  const blocked = working || busy || preparingAvatar;
+  const blocked = working || busy;
   const [error, setError] = useState("");
   const [opened, setOpened] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -40,31 +44,13 @@ export function TemporaryRoomEntry({
   const account = useAccountStore((state) => state.snapshot);
   useEffect(() => {
     if (account.status !== "signed_in" || !account.profile || edited.current) return;
-    let active = true;
-    setNickname(account.profile.displayName);
-    setPreparingAvatar(true);
     const profile = account.profile;
-    void (async () => {
-      const [{ accountProfileAvatarSource }, { prepareAccountAvatar }] = await Promise.all([
-        import("../../features/account/accountAvatarPresets"),
-        import("../../features/account/prepareAccountAvatar"),
-      ]);
-      const source = profile.avatarUrl?.startsWith("data:image/")
-        ? profile.avatarUrl
-        : accountProfileAvatarSource(profile);
-      if (!source) return;
-      const image = await window.desktopApi.temporaryRooms.prepareAvatar(
-        await prepareAccountAvatar(source, "image/png", 128),
-      );
-      if (active && !edited.current) setAvatarDataUrl(image);
-    })()
-      .catch(() => {})
-      .finally(() => {
-        if (active) setPreparingAvatar(false);
-      });
-    return () => {
-      active = false;
-    };
+    setNickname(profile.displayName);
+    setAvatarPresetId(
+      profile.accountAvatarPresetId?.startsWith("ip-")
+        ? profile.accountAvatarPresetId
+        : accountAvatarPresetForIdentity(profile.userId),
+    );
   }, [account]);
   useEffect(() => {
     mounted.current = true;
@@ -82,7 +68,9 @@ export function TemporaryRoomEntry({
               "",
           );
           setAvatarId(profile?.avatarId ?? useSettingsStore.getState().settings?.avatarId ?? "fox");
-          if (!signedIn) setAvatarDataUrl(profile?.avatarDataUrl);
+          if (!signedIn && profile?.accountAvatarPresetId) {
+            setAvatarPresetId(profile.accountAvatarPresetId);
+          }
         }
       })
       .catch(() => {
@@ -101,7 +89,7 @@ export function TemporaryRoomEntry({
       await window.desktopApi.temporaryRooms.saveProfile({
         nickname: nickname.trim(),
         avatarId,
-        avatarDataUrl,
+        accountAvatarPresetId: avatarPresetId,
       });
       descriptor = create
         ? await window.desktopApi.temporaryRooms.create(mode)
@@ -207,16 +195,12 @@ export function TemporaryRoomEntry({
               />
             </label>
             <TemporaryAvatarPicker
-              avatarId={avatarId}
-              dataUrl={avatarDataUrl}
+              value={avatarPresetId}
               disabled={blocked}
-              onPreparing={setPreparingAvatar}
-              onChange={(id, image) => {
+              onChange={(id) => {
                 edited.current = true;
-                setAvatarId(id);
-                setAvatarDataUrl(image);
+                setAvatarPresetId(id);
               }}
-              onError={setError}
             />
             {!joining ? (
               <div className="temporary-entry-actions">

@@ -1,0 +1,314 @@
+[
+  {
+    "id": "elden-ring",
+    "name": "艾尔登法环"
+  },
+  {
+    "id": "arena-breakout",
+    "name": "暗区突围：无限"
+  },
+  {
+    "id": "star-rail",
+    "name": "崩坏：星穹铁道"
+  },
+  {
+    "id": "rainbow-six",
+    "name": "彩虹六号：围攻"
+  },
+  {
+    "id": "crossfire",
+    "name": "穿越火线"
+  },
+  {
+    "id": "dungeon-fighter",
+    "name": "地下城与勇士"
+  },
+  {
+    "id": "monster-hunter",
+    "name": "怪物猎人"
+  },
+  {
+    "id": "hades",
+    "name": "哈迪斯"
+  },
+  {
+    "id": "wukong",
+    "name": "黑神话：悟空"
+  },
+  {
+    "id": "overcooked",
+    "name": "胡闹厨房"
+  },
+  {
+    "id": "palworld",
+    "name": "幻兽帕鲁"
+  },
+  {
+    "id": "red-dead",
+    "name": "荒野大镖客 2"
+  },
+  {
+    "id": "rocket-league",
+    "name": "火箭联盟"
+  },
+  {
+    "id": "forza-horizon",
+    "name": "极限竞速：地平线 5"
+  },
+  {
+    "id": "blade-soul",
+    "name": "剑灵 2"
+  },
+  {
+    "id": "helldivers",
+    "name": "绝地潜兵 2"
+  },
+  {
+    "id": "pubg",
+    "name": "绝地求生"
+  },
+  {
+    "id": "zenless",
+    "name": "绝区零"
+  },
+  {
+    "id": "dead-by-daylight",
+    "name": "黎明杀机"
+  },
+  {
+    "id": "little-people",
+    "name": "粒粒的小人国"
+  },
+  {
+    "id": "hearthstone",
+    "name": "炉石传说"
+  },
+  {
+    "id": "roco-world",
+    "name": "洛克王国：世界"
+  },
+  {
+    "id": "marvel-rivals",
+    "name": "漫威争锋"
+  },
+  {
+    "id": "wuthering-waves",
+    "name": "鸣潮"
+  },
+  {
+    "id": "destiny",
+    "name": "命运 2"
+  },
+  {
+    "id": "lost-ark",
+    "name": "命运方舟"
+  },
+  {
+    "id": "world-of-warcraft",
+    "name": "魔兽世界"
+  },
+  {
+    "id": "nizhan",
+    "name": "逆战：未来"
+  },
+  {
+    "id": "cyberpunk",
+    "name": "赛博朋克 2077"
+  },
+  {
+    "id": "delta-force",
+    "name": "三角洲行动"
+  },
+  {
+    "id": "slay-the-spire",
+    "name": "杀戮尖塔"
+  },
+  {
+    "id": "rust",
+    "name": "失控进化"
+  },
+  {
+    "id": "lost-castle",
+    "name": "失落城堡 2"
+  },
+  {
+    "id": "overwatch",
+    "name": "守望先锋"
+  },
+  {
+    "id": "it-takes-two",
+    "name": "双人成行"
+  },
+  {
+    "id": "tarisland",
+    "name": "塔瑞斯世界"
+  },
+  {
+    "id": "terraria",
+    "name": "泰拉瑞亚"
+  },
+  {
+    "id": "tarkov",
+    "name": "逃离塔科夫"
+  },
+  {
+    "id": "kingdom-rush",
+    "name": "王国保卫战"
+  },
+  {
+    "id": "honor-of-kings-world",
+    "name": "王者荣耀世界"
+  },
+  {
+    "id": "minecraft",
+    "name": "我的世界"
+  },
+  {
+    "id": "witcher",
+    "name": "巫师 3"
+  },
+  {
+    "id": "valorant",
+    "name": "无畏契约"
+  },
+  {
+    "id": "stardew",
+    "name": "星露谷物语"
+  },
+  {
+    "id": "where-winds-meet",
+    "name": "燕云十六声"
+  },
+  {
+    "id": "the-hidden-ones",
+    "name": "异人之下"
+  },
+  {
+    "id": "league",
+    "name": "英雄联盟"
+  },
+  {
+    "id": "naraka",
+    "name": "永劫无间"
+  },
+  {
+    "id": "genshin",
+    "name": "原神"
+  },
+  {
+    "id": "battlefield",
+    "name": "战地风云"
+  },
+  {
+    "id": "lethal-company",
+    "name": "致命公司"
+  },
+  {
+    "id": "the-finals",
+    "name": "终极角逐"
+  },
+  {
+    "id": "apex",
+    "name": "Apex 英雄"
+  },
+  {
+    "id": "cs2",
+    "name": "CS2"
+  },
+  {
+    "id": "dota",
+    "name": "Dota 2"
+  },
+  {
+    "id": "fortnite",
+    "name": "Fortnite"
+  },
+  {
+    "id": "gta-v",
+    "name": "GTA V"
+  },
+  {
+    "id": "kk-platform",
+    "name": "KK 对战平台"
+  },
+  {
+    "id": "repo",
+    "name": "R.E.P.O."
+  },
+  {
+    "id": "warframe",
+    "name": "Warframe"
+  },
+  {
+    "id": "peacekeeper",
+    "name": "和平精英"
+  },
+  {
+    "id": "forza-horizon-4",
+    "name": "极限竞速：地平线 4"
+  },
+  {
+    "id": "forza-horizon-6",
+    "name": "极限竞速：地平线 6"
+  },
+  {
+    "id": "honkai-impact-3",
+    "name": "崩坏3"
+  },
+  {
+    "id": "7-days-to-die",
+    "name": "七日杀"
+  },
+  {
+    "id": "dream-journey-west",
+    "name": "造梦西游：无双"
+  },
+  {
+    "id": "aimlabs",
+    "name": "Aimlabs"
+  },
+  {
+    "id": "grounded",
+    "name": "禁闭求生"
+  },
+  {
+    "id": "grounded-2",
+    "name": "禁闭求生 2"
+  },
+  {
+    "id": "hollow-knight",
+    "name": "空洞骑士"
+  },
+  {
+    "id": "silksong",
+    "name": "空洞骑士：丝之歌"
+  },
+  {
+    "id": "left-4-dead",
+    "name": "求生之路"
+  },
+  {
+    "id": "left-4-dead-2",
+    "name": "求生之路 2"
+  },
+  {
+    "id": "peak",
+    "name": "PEAK"
+  },
+  {
+    "id": "sky-children-of-light",
+    "name": "光·遇"
+  },
+  {
+    "id": "007-first-light",
+    "name": "007 初露锋芒"
+  },
+  {
+    "id": "resident-evil-requiem",
+    "name": "生化危机：安魂曲"
+  },
+  {
+    "id": "phantom-blade-zero",
+    "name": "影之刃零"
+  }
+]

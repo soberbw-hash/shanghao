@@ -109,7 +109,12 @@ test("local profile and Ed25519 identity survive restart without exposing privat
     const secureStorage = encryptedStorage();
     const store = new TemporaryIdentityStore(root, { secureStorage });
     assert.equal(await store.getProfile(), undefined);
-    const saved = await store.saveProfile({ nickname: "本地朋友", avatarId: "fox" });
+    const saved = await store.saveProfile({
+      nickname: "本地朋友",
+      avatarId: "fox",
+      accountAvatarPresetId: "ip-04",
+    });
+    assert.match(saved.avatarDataUrl ?? "", /^data:image\/webp;base64,/);
     assert.match(saved.deviceId, /^device_[A-Za-z0-9_-]{43}$/);
     assert.equal(
       Object.keys(saved).some((key) => /private|pkcs/i.test(key)),
@@ -194,6 +199,13 @@ test("secure-store failure and invalid nicknames or avatars never create or over
       { nickname: "a".repeat(17) },
       { nickname: "a\nb" },
       { nickname: "朋友", avatarId: "not-built-in" },
+      { nickname: "朋友", accountAvatarPresetId: "not-built-in" },
+      { nickname: "朋友", accountAvatarPresetId: "sky-cat" },
+      {
+        nickname: "朋友",
+        avatarDataUrl: "data:image/webp;base64,AAAA",
+        accountAvatarPresetId: "ip-01",
+      },
       { nickname: "朋友", avatarDataUrl: "data:image/svg+xml;base64,PHN2Zz4=" },
       { nickname: "朋友", avatarDataUrl: "data:image/png;base64," + "A".repeat(180001) },
     ])

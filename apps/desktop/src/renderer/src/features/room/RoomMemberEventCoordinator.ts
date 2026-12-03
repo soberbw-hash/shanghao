@@ -1,4 +1,5 @@
 import {
+  MemberPresenceState,
   MemberSpeakingState,
   type ChatMessage,
   type RoomCollectionItem,
@@ -27,13 +28,20 @@ import {
   resolvePresenceGameNameUpdate,
 } from "./presenceSignal";
 import { decodeMemberAvailability, type MemberAvailability } from "./memberAvailability";
+import {
+  KNOCK_COOLDOWN_MS,
+  readGreetingTarget,
+  readTossTarget,
+  ROOM_BALL_IMPACT_MS,
+} from "../voice-scene/roomGestures";
 
 interface RoomMemberEventCoordinatorOptions {
   localPeerId: string;
   onMembers: (members: RoomMember[]) => void;
   onCollection: (items: RoomCollectionItem[], replace: boolean) => void;
-  onKnock: (message: ChatMessage) => void;
+  onKnock: (message: ChatMessage, impactDelayMs?: number) => void;
   onReaction: (reaction: SceneReaction) => void;
+  onGreeting?: (author: RoomMember) => void;
   onQuickMessage: (message: RoomQuickMessage) => void;
   onQuickMessageControl?: (control: QuickMessageControlEvent) => void;
 }
@@ -44,6 +52,8 @@ export class RoomMemberEventCoordinator {
   private localScene?: Pick<RoomMember, "sceneZone" | "activity">;
   private readonly avatars = new Map<string, { avatarHash?: string; avatarDataUrl?: string }>();
   private readonly availability = new Map<string, MemberAvailability>();
+  private readonly lastKnockByPeer = new Map<string, number>();
+  private readonly lastGreetingByPeer = new Map<string, string>();
   private localAvailabilitySelected = false;
 
   constructor(private readonly options: RoomMemberEventCoordinatorOptions) {}
@@ -66,6 +76,9 @@ export class RoomMemberEventCoordinator {
   setMembers(members: RoomMember[]): void {
     const ids = new Set(members.map((member) => member.id));
     for (const id of this.availability.keys()) if (!ids.has(id)) this.availability.delete(id);
+    for (const id of this.lastKnockByPeer.keys()) if (!ids.has(id)) this.lastKnockByPeer.delete(id);
+    for (const id of this.lastGreetingByPeer.keys())
+      if (!ids.has(id)) this.lastGreetingByPeer.delete(id);
     members = members.map((member) => ({
       ...member,
       availabilityStatus: this.availability.get(member.id),
@@ -114,6 +127,7 @@ export class RoomMemberEventCoordinator {
   }
 
   handleKnock(payload: KnockEventMessage): void {
+    this.lastKnockByPeer.set(payload.peerId, Date.parse(payload.createdAt));
     this.options.onKnock({
       id: `knock-${payload.peerId}-${payload.createdAt}`,
       peerId: payload.peerId,
@@ -126,7 +140,50 @@ export class RoomMemberEventCoordinator {
     });
   }
 
+  previewGreeting(targetPeerId: string, emoji: SceneReaction["emoji"]): void {
+    const target = readGreetingTarget(targetPeerId);
+    if (!target || emoji !== "👍") return;
+    this.displayGreeting(crypto.randomUUID(), this.options.localPeerId, targetPeerId, target);
+  }
+
+  private onlineMember(id: string): RoomMember | undefined {
+    return this.members.find(
+      (member) =>
+        member.id === id &&
+        !member.isEmptySlot &&
+        member.presenceState === MemberPresenceState.Online,
+    );
+  }
+
+  private displayGreeting(id: string, peerId: string, targetPeerId: string, target: string): void {
+    const author = this.onlineMember(peerId);
+    if (!author || target === peerId || !this.onlineMember(target)) return;
+    if (this.lastGreetingByPeer.get(peerId) === id) return;
+    this.lastGreetingByPeer.set(peerId, id);
+    // The event ID uses the server stamp, but the short visual runs on this device's clock.
+    this.options.onReaction({
+      id,
+      peerId,
+      targetPeerId,
+      emoji: "👍",
+      createdAt: new Date().toISOString(),
+    });
+    if (target === this.options.localPeerId) this.options.onGreeting?.(author);
+  }
+
   handleReaction(payload: SceneReactionMessage): void {
+    const greeting = readGreetingTarget(payload.targetPeerId);
+    if (greeting !== undefined) {
+      if (greeting && payload.emoji === "👍" && payload.peerId !== this.options.localPeerId) {
+        this.displayGreeting(
+          `${payload.peerId}-${payload.targetPeerId}-${payload.createdAt}`,
+          payload.peerId,
+          payload.targetPeerId,
+          greeting,
+        );
+      }
+      return;
+    }
     const status = decodeMemberAvailability(payload.targetPeerId);
     if (status) {
       if (!this.members.some((member) => member.id === payload.peerId)) return;
@@ -172,13 +229,48 @@ export class RoomMemberEventCoordinator {
       });
       return;
     }
-    this.options.onReaction({
+    const reaction: SceneReaction = {
       id: `${payload.peerId}-${payload.targetPeerId}-${payload.createdAt}`,
       peerId: payload.peerId,
       targetPeerId: payload.targetPeerId,
       emoji: payload.emoji,
       createdAt: payload.createdAt,
-    });
+    };
+    this.options.onReaction(reaction);
+    const targetPeerId = readTossTarget(payload.targetPeerId);
+    const { localPeerId } = this.options;
+    const isLocal = payload.peerId === localPeerId;
+    if (
+      !targetPeerId ||
+      payload.emoji !== "👍" ||
+      targetPeerId === payload.peerId ||
+      (!isLocal && localPeerId !== targetPeerId)
+    )
+      return;
+    const author = this.onlineMember(payload.peerId);
+    const target = this.onlineMember(targetPeerId);
+    const createdAt = Date.parse(payload.createdAt);
+    const previous = this.lastKnockByPeer.get(payload.peerId) ?? -Infinity;
+    if (
+      !author ||
+      !target ||
+      !Number.isFinite(createdAt) ||
+      createdAt - previous < KNOCK_COOLDOWN_MS
+    )
+      return;
+    this.lastKnockByPeer.set(payload.peerId, createdAt);
+    this.options.onKnock(
+      {
+        id: `knock-${reaction.id}`,
+        peerId: author.id,
+        nickname: author.nickname,
+        content: isLocal ? `你敲了敲 ${target.nickname}` : `${author.nickname} 敲了敲你`,
+        createdAt: payload.createdAt,
+        isLocal,
+        kind: "system",
+      },
+      ROOM_BALL_IMPACT_MS,
+    );
   }
 
   handleMemberState(payload: MemberStateMessage): void {

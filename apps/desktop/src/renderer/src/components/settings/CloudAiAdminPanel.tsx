@@ -7,6 +7,8 @@ import type {
 import { ChevronDown } from "lucide-react";
 import { useSettingsStore } from "../../store/settingsStore";
 import { Button } from "../base/Button";
+import { CloudAiOperationsOverview } from "./CloudAiOperationsOverview";
+import { CloudAiPromptEditor } from "./CloudAiPromptEditor";
 
 const messages: Record<string, string> = {
   cloud_ai_admin_conflict: "配置已被另一处修改，请刷新后重试。",
@@ -17,6 +19,7 @@ const messages: Record<string, string> = {
   cloud_ai_admin_forbidden: "管理员授权已失效，请重新登录。",
   cloud_ai_admin_key_invalid: "密钥文件无效，或与当前云端服务器不匹配。",
   cloud_ai_admin_key_rejected: "服务器未接受该密钥，请检查服务器是否已启用此密钥。",
+  cloud_ai_admin_invalid_input: "配置内容无效，请检查字符和长度。",
 };
 const errorText = (error: unknown) => {
   const code = String(error instanceof Error ? error.message : error).match(
@@ -73,7 +76,7 @@ function AuthorizedPanel() {
     }
   };
   const change = async (mutation: CloudAiAdminMutation) => {
-    if (operationPending.current) return;
+    if (operationPending.current) return false;
     operationPending.current = true;
     setBusy(true);
     setError("");
@@ -82,11 +85,15 @@ function AuthorizedPanel() {
       const value = await window.desktopApi.cloudAiAdmin.change(mutation);
       if (active.current) {
         setSnapshot(value);
-        setEditing(false);
-        setForm(initial);
+        if (mutation.action !== "set-prompt") {
+          setEditing(false);
+          setForm(initial);
+        }
       }
+      return true;
     } catch (cause) {
       if (active.current) setError(errorText(cause));
+      return false;
     } finally {
       operationPending.current = false;
       if (active.current) setBusy(false);
@@ -128,6 +135,14 @@ function AuthorizedPanel() {
   const fieldClass = "w-full min-w-0 rounded-xl border border-[#d9e6f7] bg-white px-3 py-2 text-sm";
   return (
     <div className="mt-4 space-y-3">
+      <CloudAiPromptEditor
+        entries={snapshot.prompts}
+        busy={busy}
+        save={(profileId, guidance) =>
+          change({ action: "set-prompt", revision: snapshot.revision, profileId, guidance })
+        }
+      />
+      <CloudAiOperationsOverview snapshot={snapshot} />
       <p className="text-xs text-[#718399]">
         密钥仅保存在服务器。修改当前或备用服务会对后续请求生效，进行中的任务保留原配置。
       </p>
@@ -370,7 +385,7 @@ function AdminGate() {
         ) : (
           <div className="mt-4 space-y-3">
             <p className="text-xs text-[#718399]">
-              选择管理员密钥文件以管理云端 AI 服务。密钥只在本次运行中使用。
+              选择管理员密钥文件，查看后台规则并管理云端 AI 服务。密钥只在本次运行中使用。
             </p>
             <Button
               disabled={busy}

@@ -1,0 +1,3 @@
+export const STORAGE_MANUAL_IDLE_DAYS = 30;
+export const STORAGE_AUTOMATIC_IDLE_DAYS = 60;
+export const STORAGE_DAY_MS = 86_400_000;

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { useAudioStore } from "../../store/audioStore";
+import { requestRoomAudioResume, useAudioStore } from "../../store/audioStore";
 import { useRoomStore } from "../../store/roomStore";
 import { useAppStore } from "../../store/appStore";
 
@@ -22,7 +22,7 @@ export function useListenOnlyRecovery(
         if (
           switched &&
           useRoomStore.getState().room.roomId === roomId &&
-          window.dispatchEvent(new Event("shanghao:resume-microphone", { cancelable: true })) &&
+          !requestRoomAudioResume() &&
           !audio.isDeafened &&
           !audio.phoneModeActive
         )
@@ -54,8 +54,7 @@ export function useListenOnlyRecovery(
     if (useAudioStore.getState().listenOnly) return recoverMicrophone();
     const audio = useAudioStore.getState();
     if (audio.isDeafened && audio.isMuted) {
-      if (!window.dispatchEvent(new Event("shanghao:resume-microphone", { cancelable: true })))
-        return;
+      if (requestRoomAudioResume()) return;
       useAppStore.getState().pushToast({
         tone: "warning",
         title: "先打开扬声器后才能开麦。",

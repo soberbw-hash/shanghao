@@ -1,8 +1,13 @@
+import type { AccountAvatarPresetId } from "../constants/account-avatars";
 import type {
   TemporaryRoomProfile,
   TemporaryRoomSnapshot,
   TemporaryRoomVersion,
 } from "./temporary-room.types";
+
+export type TemporaryProfileSelection = Pick<TemporaryRoomProfile, "nickname" | "avatarId"> & {
+  accountAvatarPresetId?: AccountAvatarPresetId;
+};
 
 export interface TemporaryPublicIdentity extends TemporaryRoomProfile {
   version: 1;

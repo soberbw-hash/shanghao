@@ -1115,27 +1115,6 @@ body::before {
   inset: 0;
 }
 
-.weather-rain-layer span {
-  --weather-index: 0;
-  position: absolute;
-  top: -18%;
-  left: calc((var(--weather-index) * 7.4%));
-  width: 1px;
-  height: 18px;
-  border-radius: 999px;
-  background: rgba(225, 243, 253, 0.72);
-  transform: rotate(12deg);
-  animation: weather-rain-fall 1.15s linear infinite;
-  animation-delay: calc(var(--weather-index) * -0.13s);
-}
-
-.weather-scene-heavy_rain .weather-rain-layer span,
-.weather-scene-thunderstorm .weather-rain-layer span {
-  height: 25px;
-  opacity: 0.86;
-  animation-duration: 0.72s;
-}
-
 .weather-snow-layer span {
   --weather-index: 0;
   position: absolute;
@@ -1152,16 +1131,16 @@ body::before {
 .weather-fog-layer {
   position: absolute;
   inset: 0;
-  background: rgba(239, 244, 246, 0.42);
+  background: linear-gradient(175deg, transparent 40%, #e2f1ee3d 68%, #d8eded67);
   animation: weather-fog-breathe 10s ease-in-out infinite alternate;
 }
 
 .weather-lightning {
   position: absolute;
   inset: 0;
-  background: rgba(224, 239, 255, 0.68);
+  background: radial-gradient(ellipse at 76% 25%, #ede2ffca, #b8a0e549 34%, transparent 66%);
   opacity: 0;
-  animation: weather-lightning-pulse 14s linear infinite;
+  animation: weather-lightning-pulse 21s ease-in-out infinite;
 }
 
 .weather-window-frame {
@@ -1265,20 +1244,6 @@ body::before {
   }
 }
 
-@keyframes weather-rain-fall {
-  from {
-    transform: translate3d(0, -15px, 0) rotate(12deg);
-    opacity: 0;
-  }
-  14% {
-    opacity: 0.82;
-  }
-  to {
-    transform: translate3d(-15px, 150px, 0) rotate(12deg);
-    opacity: 0.25;
-  }
-}
-
 @keyframes weather-snow-fall {
   from {
     transform: translate3d(0, -10px, 0);
@@ -1307,18 +1272,18 @@ body::before {
 @keyframes weather-lightning-pulse {
   0%,
   72%,
-  74%,
+  78%,
   100% {
     opacity: 0;
   }
-  72.5% {
-    opacity: 0.32;
+  74% {
+    opacity: 0.22;
   }
   73.1% {
     opacity: 0.05;
   }
   73.5% {
-    opacity: 0.18;
+    opacity: 0.12;
   }
 }
 
@@ -1836,26 +1801,14 @@ body::before {
     .phase-turning,
     .phase-leaving
   )
-  .room-character-label,
-.scene-character-motion:is(
-    .phase-entering,
-    .phase-standing-up,
-    .phase-walking,
-    .phase-approaching,
-    .phase-turning,
-    .phase-leaving
-  )
-  .room-character-away-label {
+  .room-character-label {
   opacity: 0.72;
   transform: translateX(-50%) translateY(2px);
 }
 
 .scene-character-motion.phase-sitting .room-character-label,
 .scene-character-motion.phase-idle .room-character-label,
-.scene-character-motion.phase-away-idle .room-character-label,
-.scene-character-motion.phase-sitting .room-character-away-label,
-.scene-character-motion.phase-idle .room-character-away-label,
-.scene-character-motion.phase-away-idle .room-character-away-label {
+.scene-character-motion.phase-away-idle .room-character-label {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
   transition:
@@ -1863,7 +1816,7 @@ body::before {
     transform 340ms var(--ease-out-soft);
 }
 
-.scene-character-motion.phase-turning .walking-animal {
+.scene-character-motion.phase-turning .walking-animal:not([data-seat-frame]) {
   transform: translateY(1px) scale(0.98);
   transition: transform 150ms var(--ease-out-soft);
 }
@@ -1897,14 +1850,6 @@ body::before {
   animation: desk-head-gaming 1.5s var(--ease-organic) both;
 }
 
-.desk-animal-action-phone .desk-animal-head {
-  animation: desk-phone-look 1.9s var(--ease-organic) both;
-}
-
-.desk-animal-action-phone .desk-animal-arm {
-  animation: desk-phone-arm 1.9s var(--ease-organic) both;
-}
-
 @keyframes desk-share-focus {
   0%,
   100% {
@@ -1926,36 +1871,9 @@ body::before {
   }
 }
 
-@keyframes desk-phone-look {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0) rotate(0);
-  }
-  38%,
-  72% {
-    transform: translate3d(2px, 2px, 0) rotate(4deg);
-  }
-}
-
-@keyframes desk-phone-arm {
-  0%,
-  100% {
-    transform: rotate(0);
-  }
-  34%,
-  76% {
-    transform: translate(-5px, -3px) rotate(-19deg);
-  }
-}
-
 .room-character-sprite::before {
   border-right-width: 2px;
   border-bottom-color: transparent;
   border-left-width: 2px;
   border-radius: 999px 999px 46% 46%;
-}
-
-.room-character-muted + .room-character-label,
-.room-character-label.muted {
-  color: #e5484d;
 }

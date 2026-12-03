@@ -72,6 +72,12 @@ app.whenReady().then(async () => {
       check([...library().options].map(o=>o.value).join('|')==='cloud|hybrid|custom','unexpected recording provider options');
       check(document.querySelector('#ai-model-management').open,'click did not expand model configuration');
       check(library().value==='hybrid','library did not inherit cloud default');
+      const aiSource=settings();
+      const aiAssist=aiSource.closest('.ai-transcription-options').querySelector('select[aria-label="本地辅助模型"]');
+      const sourceRect=aiSource.getBoundingClientRect(), assistRect=aiAssist.getBoundingClientRect();
+      const alignedSideBySide=Math.abs(assistRect.top-sourceRect.top)<1&&assistRect.left-sourceRect.right>=10;
+      const alignedStacked=Math.abs(assistRect.left-sourceRect.left)<1&&assistRect.top-sourceRect.bottom>=10;
+      check((alignedSideBySide||alignedStacked)&&Math.abs(assistRect.height-sourceRect.height)<1,'AI transcription controls touch or are misaligned');
       await pause(150);
       const textModel=()=>document.querySelector('select[aria-label="文本整理与问答模型"]');
       const activeText=()=>document.querySelectorAll('.ai-overview-grid strong')[1].textContent;
@@ -136,11 +142,13 @@ app.whenReady().then(async () => {
       check(pauseButton,'pending provider cannot be paused');check(library().disabled,'model can change during active transcription');
       pauseButton.click();await pause(100);check(!library().disabled,'paused task cannot switch model');
       window.dispatchEvent(new Event('fixture-recording-ready'));await pause(100);
-      document.querySelector('.recording-processing-settings summary').click();await pause(50);
+      const processingMenu=document.querySelector('.recording-processing-settings');
+      if(!processingMenu.open)processingMenu.querySelector('summary').click();
+      await pause(50);
       await choose(library(),'hybrid');
       check(assist().every(b=>b.value==='hybrid'),'cloud assistance did not stay synchronized after transcription');
       const retry=[...document.querySelectorAll('.voice-memory-header-actions button')].find(b=>b.textContent.includes('重新转录'));
-      check(retry,'existing cloud recording cannot be reprocessed with current settings');
+      check(retry?.checkVisibility(),'existing cloud recording cannot be reprocessed with current settings');
       retry.click();await pause(100);
       const retryRequest=JSON.parse(document.documentElement.dataset.lastProcessRequest);
       check(retryRequest.manual===true&&retryRequest.transcribe===true&&retryRequest.organize===false&&retryRequest.restartTranscription===true,'cloud retranscription must respect the organization preference');
@@ -150,20 +158,18 @@ app.whenReady().then(async () => {
       check(detail?.querySelector('.recording-processing-settings'),'transcription controls are missing');
       check(!/查看待复核区间|查看未检查区间/.test(detail.textContent),'diagnostic ranges leaked into the reading view');
       window.dispatchEvent(new Event('fixture-clear-unexamined'));await pause(100);
+      if(!processingMenu.open)processingMenu.querySelector('summary').click();
       const fuse=[...document.querySelectorAll('.voice-memory-header-actions button')].find(b=>b.textContent.includes('融合校对'));
-      check(fuse,'saved cloud and local originals have no fusion action');
+      check(fuse?.checkVisibility(),'saved cloud and local originals have no fusion action');
       fuse.click();await pause(100);
       const fusionRequest=JSON.parse(document.documentElement.dataset.lastProcessRequest);
       check(fusionRequest.manual===true&&fusionRequest.transcribe===false&&fusionRequest.organize===true&&fusionRequest.fuse===true&&fusionRequest.restartTranscription===false,'fusion must preserve originals and automatically organize without retranscription');
       window.dispatchEvent(new Event('fixture-show-summary'));await pause(100);
       const overview=document.querySelector('[aria-label="录音概览"]');
-      check(overview?.textContent.includes('合成录音的简短概述。'),'completed overview lost its short description');
-      check(overview.querySelectorAll('li').length===3,'overview must stay concise with three summary points');
-      check(!overview.textContent.includes('摘要要点4'),'overview leaked additional summary points');
-      [...overview.querySelectorAll('li button')][2].click();await pause(30);
-      check(document.documentElement.dataset.transcriptSeekMs==='5000','summary point lost its original audio offset');
+      check(overview?.querySelector('.recording-overview-copy').textContent==='合成录音的简短概述。','completed overview lost its single summary paragraph');
+      check(overview.querySelectorAll('p').length===1&&!overview.textContent.includes('摘要要点'),'overview repeats secondary summary points');
       check(!Number(document.documentElement.dataset.publishCalls??0),'transcription or completed summary uploaded without an explicit action');
-      return {hiddenWindow:true,recordingSettingsDisclosure:true,advancedDisclosureClick:true,nativeSummarySemantics:true,collapsedDraftPreserved:true,textModelSaveRequired:true,failedSaveRetainsActiveModel:true,dataDestinationSynced:true,defaultInherited:true,bidirectional:true,hybridBidirectional:true,organizationPreferenceRespected:true,existingCloudReprocesses:true,fusionOrganizes:true,conciseOverview:true,summarySeek:true,noAutomaticPublication:true,localCardSwitch:true,lateAcknowledgementIgnored:true,cloudStageVisible:true,pauseAvailable:true};
+      return {hiddenWindow:true,recordingSettingsDisclosure:true,advancedDisclosureClick:true,nativeSummarySemantics:true,collapsedDraftPreserved:true,textModelSaveRequired:true,failedSaveRetainsActiveModel:true,dataDestinationSynced:true,defaultInherited:true,bidirectional:true,hybridBidirectional:true,organizationPreferenceRespected:true,existingCloudReprocesses:true,fusionOrganizes:true,singleSummary:true,noAutomaticPublication:true,localCardSwitch:true,lateAcknowledgementIgnored:true,cloudStageVisible:true,pauseAvailable:true};
     })()`);
     if (process.env.SHANGHAO_TEST_SCREENSHOT) {
       await view.webContents.executeJavaScript(

@@ -7,43 +7,6 @@
   padding-left: 4px;
 }
 
-.chat-ai-welcome-action {
-  width: 100%;
-  min-height: 38px;
-  margin-top: 2px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.66);
-  border-radius: 12px;
-  background: linear-gradient(110deg, #4d9bed, #6488e9);
-  background-clip: padding-box;
-  padding: 4px 11px;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 650;
-  box-shadow: 0 5px 13px rgba(66, 128, 206, 0.17);
-  transition:
-    width 480ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 140ms ease,
-    filter 140ms ease;
-}
-
-.chat-ai-action-morph {
-  width: min(112px, 100%);
-  min-width: 0;
-  overflow: visible;
-  transition: width 520ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.chat-ai-action-morph[data-asking="true"] {
-  width: 100%;
-  min-height: 38px;
-}
-
-.chat-ai-welcome-action:hover {
-  filter: brightness(1.04);
-  transform: translateY(-1px);
-}
-
 .room-page .room-ask-popover.room-ask-inline,
 .room-ask-popover.room-ask-inline {
   position: relative;

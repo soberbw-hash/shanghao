@@ -1,67 +1,50 @@
-import {
-  gameSessionLabel,
-  isGameSessionActivity,
-  type GameSessionActivity,
-} from "@private-voice/shared";
+import { isGameSessionActivity, type GameSessionActivity } from "@private-voice/shared";
 
-/** A waiting-room picture only appears when the local client reported a real party. */
-export function hasLeagueLobbyParty(
-  session?: GameSessionActivity,
-): session is GameSessionActivity & { partySize: number; partyCapacity: number } {
+export function isLeagueWaitingRoom(session?: GameSessionActivity): session is GameSessionActivity {
   return Boolean(
-    session &&
-    isGameSessionActivity(session) &&
-    ["lobby", "matchmaking", "ready-check"].includes(session.phase) &&
-    session.partySize &&
-    session.partyCapacity,
+    session && ["creating", "lobby", "matchmaking", "ready-check"].includes(session.phase),
   );
 }
 
+export function getLeagueLobbyParty(session?: GameSessionActivity) {
+  if (!isLeagueWaitingRoom(session) || !isGameSessionActivity(session)) return;
+  const capacity =
+    session.mode === "排位赛" ? 2 : session.mode === "灵活排位" ? 5 : session.partyCapacity;
+  if (capacity === undefined) return;
+  // The client can report a five-seat team for solo/duo. Show the actual premade limit.
+  const occupied =
+    session.partySize === undefined ? undefined : Math.min(session.partySize, capacity);
+  return { capacity, occupied };
+}
+
 export function LeagueLobbyMonitor({
-  session,
+  mode,
+  party,
 }: {
-  session: GameSessionActivity & { partySize: number; partyCapacity: number };
+  mode?: GameSessionActivity["mode"];
+  party: NonNullable<ReturnType<typeof getLeagueLobbyParty>>;
 }) {
+  const { capacity, occupied } = party;
   return (
-    <span
-      className="scene-league-lobby"
-      data-mode={session.mode}
-      aria-label={gameSessionLabel(session)}
-    >
-      <span className="scene-league-lobby-heading">
-        {session.phase === "lobby"
-          ? "等待队友"
-          : session.phase === "ready-check"
-            ? "找到对局"
-            : "正在匹配"}
-      </span>
-      <span className="scene-league-lobby-count">
-        {session.partySize}/{session.partyCapacity}
-      </span>
+    <span className="scene-league-lobby" data-mode={mode} aria-hidden="true">
       <span
         className="scene-league-lobby-slots"
-        data-dense={session.partyCapacity > 8}
+        data-capacity={capacity}
+        data-dense={capacity > 8}
         style={{
-          gridTemplateColumns: `repeat(${Math.min(session.partyCapacity, 8)}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${Math.min(capacity, 8)}, minmax(0, 1fr))`,
         }}
-        aria-hidden="true"
       >
-        {Array.from({ length: session.partyCapacity }, (_, index) => (
-          <span key={index} data-occupied={index < session.partySize}>
-            {index < session.partySize ? (
-              <svg className="scene-league-lobby-player" viewBox="0 0 32 40">
-                <path
-                  className="scene-league-lobby-crest"
-                  d="M16 1 27 7 29 19 26 30 16 39 6 30 3 19 5 7Z"
-                />
-                <circle className="scene-league-lobby-portrait" cx="16" cy="16" r="7" />
-                <circle className="scene-league-lobby-face" cx="16" cy="14" r="2.5" />
-                <path className="scene-league-lobby-face" d="M11 21c0-5 10-5 10 0" />
+        {Array.from({ length: capacity }, (_, index) => (
+          <span key={index} data-occupied={index < (occupied ?? 0)}>
+            {index < (occupied ?? 0) ? (
+              <svg className="scene-league-lobby-player" viewBox="0 0 24 24">
+                <circle cx="12" cy="7" r="4.5" />
+                <path d="M2.5 22v-2c0-3.6 4-6.3 9.5-6.3s9.5 2.7 9.5 6.3v2Z" />
               </svg>
             ) : (
               <svg className="scene-league-lobby-empty" viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="10" />
-                <path d="M12 8v8M8 12h8" />
+                <path d="M12 5v14M5 12h14" />
               </svg>
             )}
           </span>

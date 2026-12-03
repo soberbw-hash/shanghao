@@ -64,8 +64,13 @@ window.desktopApi = {
     },
   },
   storage: {
-    inspect: async () => [{ category: "models", bytes: 4 * 1024 ** 3, files: 3, complete: true }],
-    clearExpiredTemporary: async () => ({ removed: 2, removedBytes: 1024 ** 2 }),
+    inspect: async () => ({
+      usage: [{ category: "models", bytes: 4 * 1024 ** 3, files: 3, complete: true }],
+      candidates: [],
+      autoCleanupEnabled: false,
+      assetStudioInstalled: false,
+      unavailable: [],
+    }),
   },
 } as unknown as DesktopApi;
 const [{ PrivateRoomBrowser }, { StorageSettingsCard }, { useAccountStore }, { useSettingsStore }] =
@@ -100,7 +105,7 @@ function Fixture() {
       </section>
       <section>
         <SettingsNavigation activeSection={section} onSelect={setSection} />
-        <StorageSettingsCard isActive />
+        <StorageSettingsCard isActive onManage={setSection} />
       </section>
     </main>
   );

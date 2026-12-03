@@ -167,7 +167,7 @@ const RoomMemoryEditor = ({ roomId }: { roomId: string }) => {
               maxLength={ROOM_MEMORY_AUTO_TEXT_LIMIT}
               disabled={busy || !base}
               value={roomAutomaticMemoryText(draft)}
-              placeholder="暂无自动记忆"
+              placeholder="从本房间已保存的纪事和上传的录音整理中提取"
               className="w-full resize-y rounded-xl border border-blue-100 bg-white p-3 text-sm leading-relaxed outline-none focus:border-blue-400 disabled:opacity-60"
               onChange={(event) => {
                 setDraft({ ...draft, automaticText: event.target.value });

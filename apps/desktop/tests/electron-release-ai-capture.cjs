@@ -60,12 +60,12 @@ app.whenReady().then(async () => {
     await load("assistant-motion.html");
     await window.webContents.executeJavaScript(`(()=>{
       document.querySelector('main').style.width='100%';
-      document.querySelector('#fixture-open').click();document.querySelector('#fixture-open').style.cssText='display:none';
+      document.querySelector('#fixture-open .chat-ai-entry').click();document.querySelector('#fixture-open').style.cssText='display:none';
       const header=document.createElement('p');header.textContent='上号 AI 助手 · 演示';header.style.cssText='font-size:16px;font-weight:700;color:#263b56;margin:4px 0 20px';document.querySelector('main').prepend(header);
     })()`);
     await pause(350);
     await window.webContents.executeJavaScript(
-      `document.querySelector('.chat-ai-welcome-action').click()`,
+      `document.querySelector('[aria-label="改用键盘"]')?.click()`,
     );
     await capture("release-assistant.png");
     await window.webContents.executeJavaScript(`(()=>{

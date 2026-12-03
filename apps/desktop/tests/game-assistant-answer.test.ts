@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import ts from "typescript";
 import {
+  AI_PROMPT_GUIDANCE,
   RoomConnectionState,
   type ChatMessage,
   type VoiceMemorySearchResult,
@@ -13,11 +14,7 @@ import {
 import { AiVoiceMemoryService } from "../src/main/ai-voice-memory-service";
 import { createEmptyVoiceMemoryRecord } from "../src/main/voice-memory-record";
 import { splitAssistantShare } from "../src/renderer/src/features/chat/splitAssistantShare";
-import {
-  ASSISTANT_ANSWER_STYLE,
-  assistantAnswerText,
-  roomQuestionPrompt,
-} from "../src/main/voice-memory-question-prompt";
+import { assistantAnswerText, roomQuestionPrompt } from "../src/main/voice-memory-question-prompt";
 import {
   chatDisplayName,
   gameAssistantMessageId,
@@ -55,7 +52,7 @@ test("all kinds of questions use the same concise style without an empty-memory 
     "请详细解释每一步",
   ]) {
     const prompt = roomQuestionPrompt(question, []);
-    for (const rule of ASSISTANT_ANSWER_STYLE) assert.equal(prompt.includes(rule), true);
+    assert.ok(prompt.includes(AI_PROMPT_GUIDANCE.assistant));
     assert.equal(prompt.includes(`问题：${question}`), true);
     assert.equal(prompt.includes("可参考的语音片段："), false);
     assert.equal(prompt.includes("没有检索到相关语音记忆。"), false);
@@ -191,6 +188,7 @@ const shareHook = (
   }).outputText;
   const imports: Record<string, unknown> = {
     react: {
+      useCallback: (callback: unknown) => callback,
       useRef: (value: unknown) => ({ current: value }),
       useState: (value: unknown) => [value, () => undefined],
     },

@@ -22,12 +22,13 @@ export function useRoomChronicleCapture(transport?: RoomChronicleClient): string
   );
   const sessionId = useRoomStore((state) => state.chronicle?.state?.sessionId);
   const participants = useRoomStore((state) => state.chronicle?.state?.participants);
-  const participating = !!localId && !!participants?.includes(localId);
+  const paused = useRoomStore((state) => state.chronicle?.paused === true);
+  const participating = !paused && !!localId && !!participants?.includes(localId);
   const stream = useRoomStore((state) => state.localStream);
   const notifiedSession = useRef<string>(undefined);
   const [status, setStatus] = useState("");
   useEffect(() => {
-    if (!transport || !sessionId || !localId || !connected || participating) return;
+    if (!transport || !sessionId || !localId || !connected || participating || paused) return;
     let active = true;
     const join = () => {
       if (!stream?.getAudioTracks().some((track) => track.readyState === "live")) return;
@@ -41,7 +42,7 @@ export function useRoomChronicleCapture(transport?: RoomChronicleClient): string
       active = false;
       window.clearInterval(retry);
     };
-  }, [transport, sessionId, localId, connected, participating, stream]);
+  }, [transport, sessionId, localId, connected, participating, paused, stream]);
   useEffect(() => {
     setStatus("");
     const track = stream?.getAudioTracks().find((item) => item.readyState === "live");

@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { normalizeAudioDevicePresets } from "@private-voice/shared";
+import {
+  DEFAULT_ASSISTANT_STREAMING_MODEL,
+  isAssistantStreamingModel,
+} from "@private-voice/shared/constants/assistant-streaming";
 
 import {
   DEFAULT_ROOM_NAME,
@@ -66,10 +70,12 @@ export const defaultSettings: AppSettings = {
   recordingSaveDirectory: undefined,
   recordingLibraryQuotaGb: 20,
   isRecordingWasteAutoCleanupEnabled: true,
+  isStorageAutoCleanupEnabled: true,
   isRecordingShortAutoCleanupEnabled: true,
   aiAsrModel: DEFAULT_AI_ASR_MODEL_ID,
   aiAsrGameLexicon: [],
   aiTranscriptionProvider: "cloud",
+  assistantStreamingModel: DEFAULT_ASSISTANT_STREAMING_MODEL,
   isAiCloudLocalAssistEnabled: true,
   aiCloudLocalAsrModel: DEFAULT_CLOUD_LOCAL_ASR_MODEL_ID,
   aiOrganizerProvider: "cloud",
@@ -338,6 +344,7 @@ export const migrateSettings = (raw: RawSettings): MigrationResult => {
       raw.isRecordingWasteAutoCleanupEnabled,
       defaultSettings.isRecordingWasteAutoCleanupEnabled,
     ),
+    isStorageAutoCleanupEnabled: normalizeBoolean(raw.isStorageAutoCleanupEnabled, true),
     isRecordingShortAutoCleanupEnabled: normalizeBoolean(
       raw.isRecordingShortAutoCleanupEnabled,
       true,
@@ -367,6 +374,9 @@ export const migrateSettings = (raw: RawSettings): MigrationResult => {
       (raw.aiTranscriptionProvider === "local" || raw.aiTranscriptionProvider === "custom")
         ? raw.aiTranscriptionProvider
         : "cloud",
+    assistantStreamingModel: isAssistantStreamingModel(raw.assistantStreamingModel)
+      ? raw.assistantStreamingModel
+      : DEFAULT_ASSISTANT_STREAMING_MODEL,
     isAiCloudLocalAssistEnabled: normalizeBoolean(raw.isAiCloudLocalAssistEnabled, true),
     aiCloudLocalAsrModel:
       typeof raw.aiCloudLocalAsrModel === "string" &&

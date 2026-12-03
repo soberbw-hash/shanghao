@@ -1,17 +1,23 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, writeSync } from "node:fs";
 import path from "node:path";
 import { developmentBundlesReady } from "./desktop-dev-runtime.mjs";
 
 const repository = process.argv[2];
 if (!repository) throw new Error("需要指定上号源码目录");
-const directory = path.join(repository, "apps", "desktop");
+const directory = path.resolve(repository, "apps", "desktop");
+const identity = createHash("sha256")
+  .update(process.platform === "win32" ? directory.toLowerCase() : directory)
+  .digest("hex");
+const port = 5200 + (Number.parseInt(identity.slice(0, 4), 16) % 1000);
+const rendererUrl = `http://127.0.0.1:${port}`;
 const electron = path.join(directory, "node_modules", "electron", "dist", "electron.exe");
 const logs = path.join(process.env.LOCALAPPDATA, "Programs", "ShangHaoDev");
 mkdirSync(logs, { recursive: true });
 const output = openSync(path.join(logs, "start-dev.log"), "a");
 const nodeEnvironment = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
-const appEnvironment = { ...process.env };
+const appEnvironment = { ...process.env, VITE_DEV_SERVER_URL: rendererUrl };
 delete appEnvironment.ELECTRON_RUN_AS_NODE;
 
 function start(args, env, detached = true) {
@@ -27,17 +33,20 @@ function start(args, env, detached = true) {
 
 async function rendererReady() {
   try {
-    const response = await fetch("http://127.0.0.1:5173/@vite/client", {
+    const response = await fetch(`${rendererUrl}/_shanghao_dev_workspace`, {
       signal: AbortSignal.timeout(1_500),
     });
-    return response.ok && (await response.text()).includes("vite");
+    return response.ok && (await response.text()) === identity;
   } catch {
     return false;
   }
 }
 
 try {
-  writeSync(output, `[${new Date().toISOString()}] 正在打开上号开发版\n`);
+  writeSync(
+    output,
+    `[${new Date().toISOString()}] 正在打开上号开发版（${directory}，${rendererUrl}）\n`,
+  );
   if (!existsSync(electron)) throw new Error("开发依赖未安装，找不到 Electron");
   // The desktop shortcut bypasses package.json's dev/build:main pre-step.
   // Refresh changed native input helpers before opening the app; otherwise
@@ -54,9 +63,18 @@ try {
   if (nativeCode !== 0) throw new Error("电话模式组件更新失败，请查看 start-dev.log");
   // This optional audio feature must not make the voice app itself unopenable.
   // Main reports it unavailable if the helper is missing; keep existing user data intact.
-  await import("./build-chat-mix.mjs").catch(() => {
-    writeSync(output, "背景声音组件未能更新；继续打开上号，详情见上方构建日志。\n");
+  const chatMixBuild = start(
+    [path.join(repository, "scripts", "build-chat-mix.mjs")],
+    nodeEnvironment,
+    false,
+  );
+  const chatMixCode = await new Promise((resolve) => {
+    chatMixBuild.once("error", () => resolve(1));
+    chatMixBuild.once("exit", resolve);
   });
+  if (chatMixCode !== 0) {
+    writeSync(output, "背景声音组件未能更新；继续打开上号，详情见上方构建日志。\n");
+  }
   const hasRenderer = await rendererReady();
   if (!hasRenderer || !(await developmentBundlesReady(directory))) {
     const tsup = path.join(directory, "node_modules", "tsup", "dist", "cli-default.js");
@@ -73,7 +91,7 @@ try {
     watcher.unref();
     if (!hasRenderer) {
       const renderer = start(
-        [vite, "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
+        [vite, "--host", "127.0.0.1", "--port", String(port), "--strictPort"],
         nodeEnvironment,
       );
       renderer.unref();

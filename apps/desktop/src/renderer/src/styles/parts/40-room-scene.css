@@ -311,7 +311,6 @@
 }
 
 .scene-workstation.is-hovered .scene-workstation-screen {
-  transform: scale(1.008);
   filter: brightness(1.045);
 }
 

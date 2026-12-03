@@ -3,34 +3,80 @@ import type {
   ChronicleAudioMessage,
   ChronicleStateMessage,
   ChronicleHistoryMessage,
+  ChronicleArchiveRequest,
+  ChronicleArchiveMessage,
+  SignalEnvelope,
 } from "./protocol";
 import type { WebSocket } from "ws";
-import { getRoomChronicleDate } from "@private-voice/shared";
+import {
+  getRoomChronicleDate,
+  ROOM_CHRONICLE_PAGE_SIZE,
+  ROOM_CHRONICLE_SOLO_GRACE_MS,
+} from "@private-voice/shared";
 import type { RoomManager } from "./room-manager";
 import { RoomChronicleSessions, type ChronicleEntry } from "./room-chronicle-sessions";
 import { isTemporaryRoomSessionId } from "../../shared/src/types/temporary-room.types";
 import { RoomChronicleProcessor } from "./room-chronicle-processor";
 import { selectChronicleGameHint } from "./room-chronicle-game-hint";
+import { roomChronicleAdvice } from "./room-chronicle-almanac";
 import type { CloudAiRuntime } from "./cloud-ai-runtime";
 import { shiftShanghaiDate, type DailyRoomReportStore } from "./daily-room-report-store";
 
 /** Receives only the room and peer identity established by the signaling connection. */
 export class RoomChronicleController {
   readonly sessions = new RoomChronicleSessions();
+  private readonly stoppedRooms = new Set<string>();
+  private readonly soloTimers = new Map<string, NodeJS.Timeout>();
+  private changed?: (roomId: string, stopped?: boolean) => void;
   private processor?: RoomChronicleProcessor;
   private chronicleRolloverTimer?: NodeJS.Timeout;
   private history?: {
     rooms: RoomManager;
     store: DailyRoomReportStore;
-    send: (socket: WebSocket, message: ChronicleHistoryMessage | ChronicleStateMessage) => boolean;
+    send: (
+      socket: WebSocket,
+      message: ChronicleHistoryMessage | ChronicleStateMessage | ChronicleArchiveMessage,
+    ) => boolean;
   };
+
+  dispatch(
+    socket: WebSocket,
+    message: SignalEnvelope,
+    rooms: RoomManager,
+    send: (socket: WebSocket, response: ChronicleStateMessage) => boolean,
+  ): boolean {
+    if (message.type === "chronicle_archive_request") {
+      this.sendArchive(socket, message);
+      return true;
+    }
+    if (message.type !== "chronicle_control" && message.type !== "chronicle_audio") return false;
+    const { roomId, peerId } = message;
+    const peers = rooms.getRoom(roomId)?.peers;
+    if (message.type === "chronicle_audio") {
+      const peer = peers?.getPeer(peerId);
+      if (peer) void this.audio(message, peer.nickname, (response) => send(socket, response));
+    } else {
+      this.handle(
+        roomId,
+        peerId,
+        peers?.listConnectedPeers().map((peer) => peer.id),
+        message,
+        (target, response) => {
+          const recipient = peers?.getPeer(target);
+          if (recipient) send(recipient.socket, response);
+        },
+      );
+    }
+    return true;
+  }
 
   configure(
     runtime: Pick<CloudAiRuntime, "speechService" | "textService">,
-    changed: (roomId: string) => void,
+    changed: NonNullable<RoomChronicleController["changed"]>,
     reports?: Promise<DailyRoomReportStore>,
     speakerNames?: (roomId: string) => Promise<Map<string, string>>,
   ): void {
+    this.changed = changed;
     this.processor = new RoomChronicleProcessor(
       this.sessions,
       runtime.speechService,
@@ -55,6 +101,38 @@ export class RoomChronicleController {
 
   sync(roomId: string, members: readonly string[]): void {
     if (this.sessions.updateMembers(roomId, members)) this.processor?.cancelRoom(roomId);
+    if (members.length < 2) this.stoppedRooms.delete(roomId);
+    if (members.length !== 1) this.cancelSoloStop(roomId);
+    else this.scheduleSoloStop(roomId, members[0]!);
+    if (
+      members.length >= 2 &&
+      !isTemporaryRoomSessionId(roomId) &&
+      !this.stoppedRooms.has(roomId) &&
+      this.processor?.configured() &&
+      !this.sessions.snapshot(roomId, members[0]!)
+    ) {
+      this.sessions.start(roomId, members[0]!, members);
+    }
+  }
+
+  private scheduleSoloStop(roomId: string, memberId: string): void {
+    if (this.soloTimers.has(roomId)) return;
+    const sessionId = this.sessions.snapshot(roomId, memberId)?.sessionId;
+    if (!sessionId) return;
+    const timer = setTimeout(() => {
+      if (this.soloTimers.get(roomId) !== timer) return;
+      this.soloTimers.delete(roomId);
+      if (!this.sessions.stopIfAlone(roomId, sessionId)) return;
+      this.processor?.cancelRoom(roomId);
+      this.changed?.(roomId, true);
+    }, ROOM_CHRONICLE_SOLO_GRACE_MS);
+    timer.unref();
+    this.soloTimers.set(roomId, timer);
+  }
+
+  private cancelSoloStop(roomId: string): void {
+    clearTimeout(this.soloTimers.get(roomId));
+    this.soloTimers.delete(roomId);
   }
 
   async audio(
@@ -95,6 +173,8 @@ export class RoomChronicleController {
 
   dispose(): void {
     clearTimeout(this.chronicleRolloverTimer);
+    for (const timer of this.soloTimers.values()) clearTimeout(timer);
+    this.soloTimers.clear();
     this.processor?.dispose();
   }
 
@@ -118,14 +198,55 @@ export class RoomChronicleController {
     if (!history) return;
     const day = history.store.getChronicleDay(roomId, now);
     // Keep even large rooms' whole day within the existing per-message size limit.
-    for (let offset = 0; offset < Math.max(1, day.entries.length); offset += 32) {
+    for (
+      let offset = 0;
+      offset < Math.max(1, day.entries.length);
+      offset += ROOM_CHRONICLE_PAGE_SIZE
+    ) {
       if (
         !history.send(socket, {
           type: "chronicle_history",
           roomId,
           date: day.date,
-          entries: day.entries.slice(offset, offset + 32),
+          entries: day.entries.slice(offset, offset + ROOM_CHRONICLE_PAGE_SIZE),
           replace: offset === 0 ? true : undefined,
+        })
+      )
+        break;
+    }
+  }
+
+  sendArchive(socket: WebSocket, request: ChronicleArchiveRequest, now = Date.now()): void {
+    const { roomId, peerId, requestId, date } = request;
+    const history = this.history;
+    if (
+      !history ||
+      isTemporaryRoomSessionId(roomId) ||
+      history.rooms.getRoom(roomId)?.peers.getPeer(peerId)?.socket !== socket
+    )
+      return;
+    const base = { type: "chronicle_archive" as const, roomId, requestId };
+    if (date === undefined) {
+      const dates = history.store.getChronicleDates(roomId, now);
+      const cutoff = shiftShanghaiDate(getRoomChronicleDate(now), -6);
+      const recent = dates
+        .filter((day) => day.date >= cutoff)
+        .map((day) => history.store.getChronicleDay(roomId, now, day.date));
+      const advice = roomChronicleAdvice(
+        getRoomChronicleDate(now),
+        recent,
+        history.store.getRecentChronicleGames(roomId, now),
+      );
+      history.send(socket, { ...base, dates, advice, complete: true });
+      return;
+    }
+    const { entries } = history.store.getChronicleDay(roomId, now, date);
+    for (let offset = 0; offset < Math.max(1, entries.length); offset += ROOM_CHRONICLE_PAGE_SIZE) {
+      if (
+        !history.send(socket, {
+          ...base,
+          day: { date, entries: entries.slice(offset, offset + ROOM_CHRONICLE_PAGE_SIZE) },
+          complete: offset + ROOM_CHRONICLE_PAGE_SIZE >= entries.length,
         })
       )
         break;
@@ -187,10 +308,16 @@ export class RoomChronicleController {
       }
       if (message.action === "start") {
         const id = this.sessions.start(roomId, peerId, members);
+        this.stoppedRooms.delete(roomId);
         this.sessions.participate(roomId, id, peerId, true);
+        if (members.length === 1) this.scheduleSoloStop(roomId, peerId);
       } else if (message.action === "participate")
         this.sessions.participate(roomId, message.sessionId!, peerId, message.enabled!);
-      else if (message.action === "stop") this.sessions.stop(roomId, message.sessionId!, peerId);
+      else if (message.action === "stop") {
+        this.sessions.stop(roomId, message.sessionId!, peerId);
+        this.cancelSoloStop(roomId);
+        if (members.length >= 2) this.stoppedRooms.add(roomId);
+      }
       if (message.action === "stop" || (message.action === "participate" && !message.enabled))
         this.processor?.cancelRoom(roomId);
       for (const target of members) {

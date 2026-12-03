@@ -11,6 +11,9 @@ import { applyRoomMemoryNames, getRoomChronicleDate } from "@private-voice/share
 
 type Speech = Pick<CloudAsrService, "isConfigured" | "transcribe">;
 type Text = Pick<CloudAiService, "isConfigured" | "execute">;
+// Six 30-second clips per participant fit in a three-minute batch, plus
+// a minute of incoming clips from five seats while the text provider runs.
+const MAX_PENDING_SEGMENTS_PER_ROOM = 40;
 interface Segment {
   peerId: string;
   name: string;
@@ -61,7 +64,7 @@ export class RoomChronicleProcessor {
     if (this.seen.has(key)) return;
     if (
       this.jobs.size >= 2 ||
-      (this.backlog.get(roomId) ?? 0) >= 32 ||
+      (this.backlog.get(roomId) ?? 0) >= MAX_PENDING_SEGMENTS_PER_ROOM ||
       [...this.jobs.keys()].some((id) => id.startsWith(`${sessionId}:${peerId}:`))
     )
       throw Error("chronicle_busy");
@@ -84,7 +87,8 @@ export class RoomChronicleProcessor {
         this.seen.set(key, Date.now());
         return;
       }
-      if ((this.backlog.get(roomId) ?? 0) >= 32) throw Error("chronicle_busy");
+      if ((this.backlog.get(roomId) ?? 0) >= MAX_PENDING_SEGMENTS_PER_ROOM)
+        throw Error("chronicle_busy");
       let batch = this.batches.get(roomId);
       if (!batch) {
         const timer = setTimeout(() => {
@@ -166,6 +170,8 @@ export class RoomChronicleProcessor {
           ),
         },
         signal,
+        undefined,
+        "room-chronicle",
       );
       signal.throwIfAborted();
       const stories = readChronicleStories(content, segments);
@@ -254,7 +260,7 @@ export class RoomChronicleProcessor {
       () => {
         void this.flush(roomId);
       },
-      Math.max(this.batchMs, 1000),
+      Math.min(Math.max(this.batchMs, 1000), 15_000),
     );
     timer.unref();
     this.batches.set(roomId, { segments: retained, timer });

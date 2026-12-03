@@ -71,9 +71,14 @@ export const DEEPFILTER_BASE_SUPPRESSION_LEVEL = 34;
 export const DEEPFILTER_SPEECH_SUPPRESSION_LEVEL = 24;
 export const SPEECH_RAW_MIX = 0.12;
 export const SPEECH_PROCESSED_MIX = 0.88;
-const DEEPFILTER_RAW_ALIGNMENT_SECONDS = 0.01;
+// The pinned DeepFilter worklet delays both room suppression levels by 1,952
+// samples at 48 kHz, including its frame buffering in 128-sample render blocks.
+export const DEEPFILTER_RAW_ALIGNMENT_SAMPLES = 1_952;
+const DEEPFILTER_WARMUP_FRAMES = DEEPFILTER_RAW_ALIGNMENT_SAMPLES + 256;
 const PROCESSOR_CROSSFADE_SECONDS = 0.06;
 const SPEECH_MIX_ATTACK_SECONDS = 0.035;
+const DROPOUT_MIX_ATTACK_SECONDS = 0.012;
+const DROPOUT_SPEECH_HOLD_MS = 140;
 const SPEECH_MIX_RELEASE_SECONDS = 0.22;
 const PROTECTION_WORKLET_NAME = "shanghao-microphone-protection";
 const PROTECTION_ANALYSIS_FRAMES = 512;
@@ -87,13 +92,14 @@ const VOICE_SHAPER_DIAGNOSTICS_INTERVAL_FRAMES = DEEPFILTER_SAMPLE_RATE / 2;
  * deliberately avoids FFTs, allocations and model inference on the audio
  * thread.
  */
-const VOICE_SHAPER_WORKLET_SOURCE = `
+export const VOICE_SHAPER_WORKLET_SOURCE = `
 class ShangHaoCommunicationVoiceShaper extends AudioWorkletProcessor {
   constructor() {
     super();
     this.broadEnvelope = 0;
     this.compressorGain = 1;
     this.deEsserEnvelope = 0;
+    this.deEsserReference = 0;
     this.deEsserGain = 1;
     this.lowBandState = 0;
     this.processedFrames = 0;
@@ -105,10 +111,10 @@ class ShangHaoCommunicationVoiceShaper extends AudioWorkletProcessor {
     this.compressorRelease = Math.exp(-1 / (sampleRate * 0.145));
     this.deEsserAttack = Math.exp(-1 / (sampleRate * 0.0025));
     this.deEsserRelease = Math.exp(-1 / (sampleRate * 0.085));
-    this.lowBandCoefficient = 1 - Math.exp(-2 * Math.PI * 5200 / sampleRate);
-    this.compressorThreshold = Math.pow(10, -23 / 20);
-    this.deEsserThreshold = Math.pow(10, -27 / 20);
-    this.minimumDeEsserGain = Math.pow(10, -3.5 / 20);
+    this.lowBandCoefficient = 1 - Math.exp(-2 * Math.PI * 5600 / sampleRate);
+    this.compressorThreshold = Math.pow(10, -20 / 20);
+    this.deEsserThreshold = Math.pow(10, -28 / 20);
+    this.minimumDeEsserGain = Math.pow(10, -2.5 / 20);
   }
 
   follow(current, target, attack, release) {
@@ -136,7 +142,7 @@ class ShangHaoCommunicationVoiceShaper extends AudioWorkletProcessor {
         this.compressorRelease,
       );
       const compressionTarget = this.broadEnvelope > this.compressorThreshold
-        ? Math.pow(this.compressorThreshold / this.broadEnvelope, 1 - 1 / 2.15)
+        ? Math.pow(this.compressorThreshold / this.broadEnvelope, 1 - 1 / 1.75)
         : 1;
       const compressorCoefficient = compressionTarget < this.compressorGain
         ? this.compressorAttack
@@ -152,10 +158,19 @@ class ShangHaoCommunicationVoiceShaper extends AudioWorkletProcessor {
         this.deEsserAttack,
         this.deEsserRelease,
       );
-      const deEsserTarget = this.deEsserEnvelope > this.deEsserThreshold
+      this.deEsserReference = this.follow(
+        this.deEsserReference,
+        absoluteSample,
+        this.deEsserAttack,
+        this.deEsserRelease,
+      );
+      // Only tame highs that stand out against the whole signal. A loud syllable
+      // with normal high-frequency energy should not engage the de-esser.
+      const sibilanceThreshold = Math.max(this.deEsserThreshold, this.deEsserReference * 0.55);
+      const deEsserTarget = this.deEsserEnvelope > sibilanceThreshold
         ? Math.max(
             this.minimumDeEsserGain,
-            Math.pow(this.deEsserThreshold / this.deEsserEnvelope, 0.42),
+            Math.pow(sibilanceThreshold / this.deEsserEnvelope, 0.65),
           )
         : 1;
       const deEsserCoefficient = deEsserTarget < this.deEsserGain
@@ -165,11 +180,8 @@ class ShangHaoCommunicationVoiceShaper extends AudioWorkletProcessor {
         + deEsserCoefficient * (this.deEsserGain - deEsserTarget);
 
       const deEssed = this.lowBandState + highBand * this.deEsserGain;
-      const voicePresent = this.broadEnvelope >= 0.008;
-      const saturatedHigh = Math.tanh(highBand * 3.2) / 3.2;
-      const harmonicDetail = voicePresent ? (saturatedHigh - highBand) * -0.055 : 0;
-      const makeup = voicePresent ? 1.16 : 1;
-      const shaped = (deEssed + harmonicDetail) * this.compressorGain * makeup;
+      const makeup = 1 + 0.1 * Math.min(1, Math.max(0, (this.broadEnvelope - 0.008) / 0.016));
+      const shaped = deEssed * this.compressorGain * makeup;
       output[index] = Math.max(-1.15, Math.min(1.15, shaped));
     }
 
@@ -209,6 +221,8 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
     this.processedMix = 0;
     this.rawTarget = 1;
     this.processedTarget = 0;
+    this.adaptiveMix = false;
+    this.warmupFrames = 0;
     this.mixSmoothing = 1 - Math.exp(-1 / (sampleRate * 0.22));
     this.remoteLevel = 0;
     this.previousRms = 0;
@@ -222,6 +236,9 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
     this.previousSuppression = 34;
     this.frames = 0;
     this.squareTotal = 0;
+    this.processedSquareTotal = 0;
+    this.dropoutWindows = 0;
+    this.lastClearSpeechAt = -Infinity;
     this.zeroCrossings = 0;
     this.previousRawSample = 0;
     this.hasPreviousRawSample = false;
@@ -237,8 +254,12 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
       if (message.type === "remote-level") {
         this.remoteLevel = Number.isFinite(message.level) ? Math.max(0, message.level) : 0;
       } else if (message.type === "mix") {
-        this.rawTarget = Math.max(0, Math.min(1, message.raw));
-        this.processedTarget = Math.max(0, Math.min(1, message.processed));
+        this.adaptiveMix = message.adaptive === true;
+        this.warmupFrames = this.adaptiveMix ? ${DEEPFILTER_WARMUP_FRAMES} : 0;
+        this.dropoutWindows = 0;
+        this.lastClearSpeechAt = -Infinity;
+        this.rawTarget = this.adaptiveMix ? 1 : Math.max(0, Math.min(1, message.raw));
+        this.processedTarget = this.adaptiveMix ? 0 : Math.max(0, Math.min(1, message.processed));
         const timeConstant = Math.max(0.008, message.timeConstant || 0.22);
         // process() advances this envelope for every sample, not once per 128-frame block.
         this.mixSmoothing = 1 - Math.exp(-1 / (sampleRate * timeConstant));
@@ -283,6 +304,7 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
     const processed = inputs[1]?.[0];
     const output = outputs[0]?.[0];
     if (!output) return true;
+    if (processed) this.warmupFrames = Math.max(0, this.warmupFrames - output.length);
     for (let index = 0; index < output.length; index += 1) {
       this.rawMix = this.smooth(this.rawMix, this.rawTarget);
       this.processedMix = this.smooth(this.processedMix, this.processedTarget);
@@ -293,6 +315,7 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
       // Preserve the established protection input: measure filtered microphone
       // audio, not the already mixed DeepFilter output.
       this.squareTotal += rawSample * rawSample;
+      this.processedSquareTotal += processedSample * processedSample;
       if (this.hasPreviousRawSample && this.previousRawSample * rawSample < 0) {
         this.zeroCrossings += 1;
       }
@@ -303,6 +326,7 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
         this.analyzeWindow(startedAt, output.length);
         this.frames = 0;
         this.squareTotal = 0;
+        this.processedSquareTotal = 0;
         this.zeroCrossings = 0;
       }
     }
@@ -354,7 +378,32 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
         : 0;
       const mode = this.classify(rms, speechProbability, this.remoteLevel, echoCorrelation, now);
       const targetSuppression = mode === "near_speech" || mode === "double_talk" ? 24 : 34;
-      const rawTarget = mode === "near_speech" ? 0.12 : mode === "double_talk" ? 0.16 : 0;
+      if (this.adaptiveMix && this.warmupFrames === 0) {
+        const remoteActive = this.remoteLevel >= 0.018;
+        const echoRisk = remoteActive && echoCorrelation >= 0.38;
+        if (echoRisk) this.lastClearSpeechAt = -Infinity;
+        else if (speechProbability >= 0.58 && rms >= 0.006) this.lastClearSpeechAt = now;
+        const speechEdge = now - this.lastClearSpeechAt <= ${DROPOUT_SPEECH_HOLD_MS}
+          && rms >= Math.max(0.0045, this.noiseFloor * 1.2);
+        const processedRms = Math.sqrt(this.processedSquareTotal / this.frames);
+        // Two analysis windows catch short words before the slower mode transition.
+        this.dropoutWindows = speechEdge && processedRms < rms * 0.08
+          ? Math.min(2, this.dropoutWindows + 1)
+          : 0;
+        const protectingDropout = this.dropoutWindows === 2;
+        const rawTarget = echoRisk ? 0
+          : protectingDropout ? (remoteActive ? 0.18 : 0.29)
+          : mode === "near_speech" && !remoteActive ? ${SPEECH_RAW_MIX}
+          : mode === "double_talk" ? 0.08 : 0;
+        if (rawTarget !== this.rawTarget) {
+          const timeConstant = echoRisk || (protectingDropout && rawTarget > this.rawTarget)
+            ? ${DROPOUT_MIX_ATTACK_SECONDS}
+            : rawTarget > this.rawTarget ? ${SPEECH_MIX_ATTACK_SECONDS} : ${SPEECH_MIX_RELEASE_SECONDS};
+          this.mixSmoothing = 1 - Math.exp(-1 / (sampleRate * timeConstant));
+          this.rawTarget = rawTarget;
+          this.processedTarget = 1 - rawTarget;
+        }
+      }
       const suppressionSmoothing = this.protectionActive ? 0.68 : 0.12;
       this.previousSuppression += (targetSuppression - this.previousSuppression) * suppressionSmoothing;
       const processingMs = (globalThis.performance?.now?.() ?? startedAt) - startedAt;
@@ -601,12 +650,12 @@ const connectCommunicationVoiceShaper = async (
   mudCut.type = "peaking";
   mudCut.frequency.value = 240;
   mudCut.Q.value = 0.82;
-  mudCut.gain.value = -1.8;
+  mudCut.gain.value = -0.8;
   const clarity = context.createBiquadFilter();
   clarity.type = "peaking";
-  clarity.frequency.value = 2_900;
-  clarity.Q.value = 0.78;
-  clarity.gain.value = 1.7;
+  clarity.frequency.value = 2_200;
+  clarity.Q.value = 0.75;
+  clarity.gain.value = 1.2;
   const processedGain = context.createGain();
   const bypassGain = context.createGain();
   const merge = context.createGain();
@@ -723,7 +772,8 @@ export const createProcessedMicrophoneStream = async (
     const filtered = connectMicrophoneLowCut(context, source, settings.lowCutFrequency);
     const blendBus = context.createGain();
     const rawInputAnalyser = context.createAnalyser();
-    rawInputAnalyser.fftSize = 1024;
+    // Cover the full 100 ms polling interval at 48 kHz, including transient peaks.
+    rawInputAnalyser.fftSize = 8192;
     rawInputAnalyser.smoothingTimeConstant = 0;
     const rawInputMonitorSilence = context.createGain();
     rawInputMonitorSilence.gain.value = 0;
@@ -765,7 +815,7 @@ export const createProcessedMicrophoneStream = async (
     rawGain.gain.value = 1;
     const rawDelay = settings.isNoiseSuppressionEnabled ? context.createDelay(0.05) : undefined;
     if (rawDelay) {
-      rawDelay.delayTime.value = DEEPFILTER_RAW_ALIGNMENT_SECONDS;
+      rawDelay.delayTime.value = DEEPFILTER_RAW_ALIGNMENT_SAMPLES / DEEPFILTER_SAMPLE_RATE;
       filtered.connect(rawDelay);
       rawDelay.connect(rawGain);
     } else {
@@ -792,8 +842,11 @@ export const createProcessedMicrophoneStream = async (
         overloadFrames += 1;
         recoveryFrames = 0;
       } else if (peak < 0.94) {
-        overloadFrames = Math.max(0, overloadFrames - 1);
+        overloadFrames = 0;
         recoveryFrames += 1;
+      } else {
+        overloadFrames = 0;
+        recoveryFrames = 0;
       }
       if (overloadFrames >= 5 && processorDiagnostics.inputOverload !== "warning") {
         processorDiagnostics.inputOverload = "warning";
@@ -804,30 +857,6 @@ export const createProcessedMicrophoneStream = async (
         publishDiagnostics(true);
       }
     }, 100);
-    const setMix = (protectingSpeech: boolean, immediate = false, rawTargetOverride?: number) => {
-      const timeConstant = immediate
-        ? 0.008
-        : protectingSpeech
-          ? SPEECH_MIX_ATTACK_SECONDS
-          : SPEECH_MIX_RELEASE_SECONDS;
-      const rawTarget = rawTargetOverride ?? (protectingSpeech ? SPEECH_RAW_MIX : 0);
-      const processedTarget = Math.max(0, 1 - rawTarget);
-      if (protectionWorklet) {
-        protectionWorklet.port.postMessage({
-          type: "mix",
-          raw: rawTarget,
-          processed: processedTarget,
-          timeConstant,
-        });
-      } else if (processedGain) {
-        const now = context.currentTime;
-        rawGain.gain.cancelScheduledValues(now);
-        processedGain.gain.cancelScheduledValues(now);
-        rawGain.gain.setTargetAtTime(rawTarget, now, timeConstant);
-        processedGain.gain.setTargetAtTime(processedTarget, now, timeConstant);
-      }
-      processorDiagnostics.rawProcessedMix = { raw: rawTarget, processed: processedTarget };
-    };
     const fallbackToRaw = (reason: string) => {
       if (disposed || processorDiagnostics.noiseProcessor === "deepfilter_unavailable") return;
       processorDiagnostics.noiseProcessor = "deepfilter_unavailable";
@@ -953,7 +982,14 @@ export const createProcessedMicrophoneStream = async (
           currentSuppressionLevel = DEEPFILTER_BASE_SUPPRESSION_LEVEL;
           lastAppliedSuppressionLevel = Math.round(currentSuppressionLevel);
           processor.core.setSuppressionLevel(lastAppliedSuppressionLevel);
-          setMix(false, true);
+          if (protectionWorklet) {
+            protectionWorklet.port.postMessage({ type: "mix", adaptive: true });
+          } else {
+            const start = context.currentTime + DEEPFILTER_WARMUP_FRAMES / DEEPFILTER_SAMPLE_RATE;
+            rawGain.gain.setTargetAtTime(0, start, PROCESSOR_CROSSFADE_SECONDS);
+            gain.gain.setTargetAtTime(1, start, PROCESSOR_CROSSFADE_SECONDS);
+            processorDiagnostics.rawProcessedMix = { raw: 0, processed: 1 };
+          }
           processorDiagnostics.currentSuppressionLevel = lastAppliedSuppressionLevel;
           publishDiagnostics(true);
           resolveReady?.({ ...processorDiagnostics });

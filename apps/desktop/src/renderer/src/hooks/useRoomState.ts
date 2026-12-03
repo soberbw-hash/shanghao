@@ -24,12 +24,14 @@ import {
 import { createSpeakingDetector, type ScreenShareEncodingProfile } from "@private-voice/webrtc";
 import { randomRoomAvatar } from "../features/room/randomRoomAvatar";
 import { decodeMemberAvailability } from "../features/room/memberAvailability";
+import { readGreetingTarget, readTossTarget } from "../features/voice-scene/roomGestures";
 import { rememberRoomDirectory } from "../features/room/usePrivateRoomDirectory";
 
 import type { ProcessedMicrophoneStream } from "../features/audio/microphoneProcessor";
 import { createRoomMicrophoneProcessor } from "../features/audio/roomMicrophoneProcessor";
 import { acquireAudioSource, releaseAcquiredAudioSource } from "../features/audio/audioSource";
 import { createListenOnlyMicrophone } from "../features/audio/listenOnlyMicrophone";
+import { RoomInputSwitchQueue } from "../features/audio/RoomInputSwitchQueue";
 import { createAudioRuntimeSnapshot } from "../features/audio/audioRuntimeSnapshot";
 import { getRemoteAudioMixer, REMOTE_AUDIO_LEVEL_EVENT } from "../features/audio/RemoteAudioMixer";
 import { setAudioSendEnabled } from "../features/audio/audioSendGate";
@@ -64,6 +66,7 @@ import {
   describeChatNotification,
   openNotifiedRoom,
   playSceneReactionSound,
+  presentRoomGreeting,
   sendSystemNotification,
 } from "../features/room/roomNotifications";
 import { messageLinkCard } from "../features/chat/linkPreview";
@@ -106,8 +109,11 @@ let activeSpeakingDetector = previousRuntime?.activeSpeakingDetector ?? null;
 let activeProcessedMicrophone: ProcessedMicrophoneStream | null =
   previousRuntime?.activeProcessedMicrophone ?? null;
 let activeInputSourceId = previousRuntime?.activeInputSourceId;
-let inputDeviceSwitchQueue: Promise<unknown> =
-  previousRuntime?.inputDeviceSwitchQueue ?? Promise.resolve();
+const previousInputQueue = previousRuntime?.inputDeviceSwitchQueue;
+const inputDeviceSwitchQueue =
+  previousInputQueue && typeof previousInputQueue.enqueue === "function"
+    ? previousInputQueue
+    : new RoomInputSwitchQueue();
 let activeLeavePromise = previousRuntime?.activeLeavePromise;
 let accountLossLeave: (() => Promise<void>) | undefined;
 const closeRoomAudio = (): void => {
@@ -247,17 +253,11 @@ export const useRoomState = () => {
   const profileNickname = useSettingsStore(
     (state) => accountDisplayName || state.settings?.nickname,
   );
-  const profileAvatarId = useSettingsStore((state) => state.settings?.avatarId);
   useEffect(() => {
     if (!profileNickname || useRoomStore.getState().room.temporaryRoom) return;
 
-    activeClientRef.current?.updateProfile(
-      profileNickname,
-      avatarDataUrl,
-      useRoomStore.getState().room.members.find((member) => member.isLocal)?.avatarId ??
-        profileAvatarId,
-    );
-  }, [avatarDataUrl, profileAvatarId, profileNickname]);
+    activeClientRef.current?.updateProfile(profileNickname, avatarDataUrl);
+  }, [avatarDataUrl, profileNickname]);
 
   const startSpeakingDetector = (stream: MediaStream) => {
     const previousDetector = activeSpeakingDetector;
@@ -407,7 +407,7 @@ export const useRoomState = () => {
         currentSettings?.nickname ||
         "访客",
       avatarDataUrl: temporary?.avatarDataUrl,
-      avatarId: temporary?.avatarId ?? randomRoomAvatar(currentSettings?.avatarId),
+      avatarId: randomRoomAvatar(),
       localStream: placeholder.stream,
       appVersion: runtimeInfo?.version ?? "0.0.0",
       protocolVersion: runtimeInfo?.protocolVersion ?? APP_PROTOCOL_VERSION,
@@ -508,23 +508,6 @@ export const useRoomState = () => {
         if (!isCurrentSession()) return;
         useAppStore.getState().requireUpdate(requiredVersion, currentVersion);
       },
-      onAvatarConflict: (availableAvatarIds) => {
-        if (!isCurrentSession()) return;
-        const localMember = useRoomStore
-          .getState()
-          .room.members.find((member) => member.isLocal && !member.isEmptySlot);
-        if (localMember?.avatarId) {
-          void useSettingsStore.getState().saveSettings({ avatarId: localMember.avatarId });
-        }
-        pushToast({
-          tone: "warning",
-          title: "角色已被朋友选择",
-          description:
-            availableAvatarIds.length > 0
-              ? "已保留你原来的角色；下次更换时请选择未占用的角色。"
-              : "频道里的角色都已被占用。",
-        });
-      },
       onSnapshotRevision: (revision) => {
         if (!isCurrentSession()) return;
         setConnectionHealth({ lastUpdatedAt: new Date().toISOString() });
@@ -595,6 +578,9 @@ export const useRoomState = () => {
         if (reaction.targetPeerId === peerId && reaction.peerId !== peerId) {
           playSceneReactionSound("receive-message");
         }
+      },
+      onGreeting: (author) => {
+        if (isCurrentSession()) presentRoomGreeting(author, channelId, roomName);
       },
       onQuickMessage: (message) => {
         if (!isCurrentSession() || activeLeavePromise) return;
@@ -675,15 +661,19 @@ export const useRoomState = () => {
         if (replace) setCollectionItems(items);
         else mergeCollectionItems(items);
       },
-      onKnock: (message) => {
-        if (!isCurrentSession()) return;
-        addChatMessage(message);
-        persistChatHistory(serverUrl, channelId);
-        playUiSound("knock-bell");
-        window.setTimeout(() => {
-          if (isCurrentSession()) playUiSound("knock-bell");
-        }, 190);
-        if (!message.isLocal) {
+      onKnock: (message, impactDelayMs) => {
+        const presentKnock = () => {
+          if (!isCurrentSession()) return;
+          addChatMessage(message);
+          persistChatHistory(serverUrl, channelId);
+          playUiSound("knock-bell");
+          window.setTimeout(() => {
+            if (isCurrentSession()) playUiSound("knock-bell");
+          }, 190);
+          if (message.isLocal) {
+            if (impactDelayMs) pushToast({ tone: "neutral", title: message.content });
+            return;
+          }
           pushToast({
             tone: "warning",
             title: `${message.nickname} 敲了敲你`,
@@ -701,7 +691,10 @@ export const useRoomState = () => {
             showNotification:
               useSettingsStore.getState().settings?.isSystemNotificationEnabled !== false,
           });
-        }
+        };
+        if (impactDelayMs && !window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+          window.setTimeout(presentKnock, impactDelayMs);
+        else presentKnock();
       },
       onDiagnosticEvent: (payload) => {
         if (!isCurrentSession()) return;
@@ -919,7 +912,7 @@ export const useRoomState = () => {
       activeClientRef.current === client &&
       roomSessionOwnership.owns(generation) &&
       useRoomStore.getState().room.lifecycleState === RoomLifecycleState.Open;
-    const operation = inputDeviceSwitchQueue.then(async () => {
+    const operation = inputDeviceSwitchQueue.enqueue(generation, async () => {
       const currentSettings = useSettingsStore.getState().settings;
       if (!client || !ownsSwitch() || !currentSettings) {
         return false;
@@ -1047,7 +1040,6 @@ export const useRoomState = () => {
         else if (pendingSource) releaseAcquiredAudioSource(pendingSource);
       }
     });
-    inputDeviceSwitchQueue = operation.catch(() => undefined);
     return operation;
   };
 
@@ -1115,9 +1107,9 @@ export const useRoomState = () => {
       });
       await window.desktopApi.clipboard.writeText(inviteText);
       playUiSound("copy-success");
-      await writeRendererLog("app", "info", "Copied room invite", {
+      void writeRendererLog("app", "info", "Copied room invite", {
         channelId: room.roomId,
-      });
+      }).catch(() => undefined);
       pushToast({
         tone: "success",
         title: "邀请链接已复制",
@@ -1244,11 +1236,13 @@ export const useRoomState = () => {
     emoji: import("@private-voice/shared").SceneReaction["emoji"],
   ) => {
     if (!activeClientRef.current?.canSendChat()) {
-      if (decodeMemberAvailability(targetPeerId)) throw new Error("signaling_not_connected");
+      if (decodeMemberAvailability(targetPeerId) || readGreetingTarget(targetPeerId))
+        throw new Error("signaling_not_connected");
       return;
     }
     await activeClientRef.current.sendSceneReaction(targetPeerId, emoji);
-    if (!decodeMemberAvailability(targetPeerId)) playSceneReactionSound("send-message");
+    if (!readTossTarget(targetPeerId) && !decodeMemberAvailability(targetPeerId))
+      playSceneReactionSound("send-message");
   };
 
   const sendConfiguredQuickMessage = async (presetId: string) => {
@@ -1287,7 +1281,12 @@ export const useRoomState = () => {
         },
       );
     }
-    await activeClientRef.current.sendSceneReaction(targetPeerId, "👍");
+    try {
+      await activeClientRef.current.sendSceneReaction(targetPeerId, "👍");
+    } catch (error) {
+      if (lastQuickMessageSentAt === now) lastQuickMessageSentAt = 0;
+      throw error;
+    }
   };
 
   const stopSharedQuickMessageMusic = async (source: {
@@ -1328,7 +1327,12 @@ export const useRoomState = () => {
     if (now - lastQuickMessageSentAt < QUICK_REPLY_COOLDOWN_MS) return;
     lastQuickMessageSentAt = now;
     lastQuickMessageCooldownMs = QUICK_REPLY_COOLDOWN_MS;
-    await activeClientRef.current.sendSceneReaction(targetPeerId, "👍");
+    try {
+      await activeClientRef.current.sendSceneReaction(targetPeerId, "👍");
+    } catch (error) {
+      if (lastQuickMessageSentAt === now) lastQuickMessageSentAt = 0;
+      throw error;
+    }
   };
 
   const quickMessageShortcutHandlerRef = useRef<QuickMessageShortcutHandler>(() => undefined);
@@ -1475,6 +1479,12 @@ export const useRoomState = () => {
     });
   };
 
+  const requestRoomGameLibrary = useCallback(async () => {
+    const client = activeClientRef.current;
+    const games = await client?.requestRoomGameLibrary();
+    return activeClientRef.current === client ? games : undefined;
+  }, []);
+
   const removeRoomCollectionItem = async (itemId: string) => {
     if (!activeClientRef.current) throw new Error("signaling_not_connected");
     await activeClientRef.current.removeRoomCollectionItem(itemId);
@@ -1511,5 +1521,6 @@ export const useRoomState = () => {
     setMemberVolume,
     addRoomCollectionItem,
     removeRoomCollectionItem,
+    requestRoomGameLibrary,
   };
 };

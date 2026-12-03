@@ -6,12 +6,14 @@ import type {
 } from "./ai.types";
 import type { WeatherEffectMode, WeatherLocationMode } from "./weather.types";
 import type { QuickMessageSettings } from "./quick-message.types";
+import type { AssistantStreamingModelId } from "../constants/assistant-streaming";
 
 export type MicMonitorMode = "processed" | "raw";
 // Keep legacy values readable during migration; current builds always normalize to 75 Hz.
 export type LowCutFrequency = "75" | "off" | "90" | "120";
 export type UiScale = 100 | 110 | 125;
-export type BuiltInAvatarId = "fox" | "cat" | "duck" | "panda" | "corgi";
+export type BuiltInAvatarId =
+  "fox" | "cat" | "duck" | "panda" | "corgi" | "capybara" | "penguin" | "otter" | "owl";
 export type MicEqualizerGains = [number, number, number, number, number];
 
 export interface AsrGameLexiconEntry {
@@ -59,11 +61,13 @@ export interface AppSettings {
   recordingSaveDirectory?: string;
   recordingLibraryQuotaGb: number;
   isRecordingWasteAutoCleanupEnabled: boolean;
+  isStorageAutoCleanupEnabled?: boolean;
   isRecordingShortAutoCleanupEnabled?: boolean;
   aiAsrModel: AiAsrModelId;
   /** Personal, local-only game vocabulary used when the recording game matches. */
   aiAsrGameLexicon?: AsrGameLexiconEntry[];
   aiTranscriptionProvider?: AiTranscriptionProvider;
+  assistantStreamingModel?: AssistantStreamingModelId;
   isAiCloudLocalAssistEnabled?: boolean;
   aiCloudLocalAsrModel?: AiAsrModelId;
   aiTextModelPreset?: "cloud" | "glm" | "deepseek" | "custom";
@@ -169,9 +173,4 @@ export interface OnboardingStep {
   id: string;
   title: string;
   description: string;
-}
-
-export interface ProfileAvatarSelection {
-  avatarPath: string;
-  avatarDataUrl: string;
 }

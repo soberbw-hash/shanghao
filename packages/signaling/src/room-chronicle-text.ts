@@ -1,5 +1,6 @@
 const MAX_STORIES = 3;
-export const MAX_CHRONICLE_STORY_LENGTH = 140;
+import { MAX_CHRONICLE_STORY_LENGTH } from "../../shared/src/constants/ai-prompt-template-rules";
+export { MAX_CHRONICLE_STORY_LENGTH };
 
 export function cleanChronicleSpeech(text: string): string {
   const clean = text

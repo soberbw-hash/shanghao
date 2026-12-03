@@ -77,6 +77,8 @@ interface RoomStoreState {
   setLifecycleState: (state: RoomLifecycleState) => void;
   setRoom: (room: Partial<RoomSummary>) => void;
   setMembers: (members: RoomMember[]) => void;
+  localAvailability?: { roomId: string; status: RoomMember["availabilityStatus"] };
+  setLocalAvailability: (status: RoomMember["availabilityStatus"]) => void;
   setLocalStream: (stream?: MediaStream) => void;
   setRemoteStream: (peerId: string, stream?: MediaStream) => void;
   setRemoteScreenFrame: (peerId: string, frame?: RemoteScreenFrame) => void;
@@ -333,6 +335,9 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
     })),
   setRoom: (roomPatch) =>
     set((state) => ({
+      ...(roomPatch.roomId !== undefined && roomPatch.roomId !== state.room.roomId
+        ? { localAvailability: undefined }
+        : {}),
       room: {
         ...state.room,
         ...roomPatch,
@@ -351,6 +356,10 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
           return {
             ...member,
             latencyMs: member.latencyMs ?? previous?.latencyMs,
+            availabilityStatus:
+              member.isLocal && state.localAvailability?.roomId === state.room.roomId
+                ? state.localAvailability.status
+                : member.availabilityStatus,
           };
         }),
       );
@@ -368,6 +377,18 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
         },
       };
     }),
+  setLocalAvailability: (status) =>
+    set((state) => ({
+      localAvailability: { roomId: state.room.roomId, status },
+      room: {
+        ...state.room,
+        members: state.room.members.map((member) =>
+          member.isLocal && member.availabilityStatus !== status
+            ? { ...member, availabilityStatus: status }
+            : member,
+        ),
+      },
+    })),
   setLocalStream: (localStream) =>
     set((state) => (state.localStream === localStream ? state : { localStream })),
   setRemoteStream: (peerId, stream) =>
@@ -680,6 +701,7 @@ export const useRoomStore = create<RoomStoreState>((set) => ({
   resetRoom: () =>
     set({
       room: initialRoomState(),
+      localAvailability: undefined,
       localStream: undefined,
       remoteStreams: {},
       remoteScreenFrames: {},

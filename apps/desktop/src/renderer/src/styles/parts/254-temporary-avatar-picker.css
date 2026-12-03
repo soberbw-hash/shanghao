@@ -1,18 +1,14 @@
 .temporary-avatar-picker {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-}
-.temporary-avatar-portraits {
-  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   max-height: 132px;
+  min-width: 0;
   overflow-y: auto;
+  padding: 3px;
 }
-.temporary-avatar-portraits > * {
+.temporary-avatar-picker > * {
   flex: 0 0 auto;
 }
 .temporary-avatar-option {
@@ -28,31 +24,10 @@
   display: block;
   border-radius: 8px;
 }
-.temporary-avatar-option:focus-visible,
-.temporary-avatar-upload:focus-within {
+.temporary-avatar-option:focus-visible {
   outline: 2px solid #4b98eb;
   outline-offset: 1px;
 }
 .temporary-avatar-option:disabled {
   opacity: 0.5;
-}
-.temporary-entry .temporary-avatar-upload {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  margin-left: auto;
-  min-height: 36px;
-  padding: 7px 10px;
-  border: 1px solid #c7daf1;
-  border-radius: 10px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.temporary-entry .temporary-avatar-upload input {
-  position: absolute;
-  inset: 0;
-  padding: 0;
-  opacity: 0;
-  cursor: pointer;
 }

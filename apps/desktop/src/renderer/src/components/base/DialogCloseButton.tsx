@@ -13,6 +13,7 @@ export const DialogCloseButton = ({
 }) => (
   <button
     type="button"
+    data-dialog-close
     aria-label={label}
     title={label}
     disabled={disabled}

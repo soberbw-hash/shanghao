@@ -12,16 +12,20 @@ export function createSignalingStorage(
     ? undefined
     : (process.env.ROOM_COLLECTION_FILE ??
       (historyFile ? `${historyFile}.collection.json` : undefined));
-  const dailyFile = options.temporaryOnly
-    ? undefined
-    : options.dailyRoomReportFile?.trim() ||
-      process.env.DAILY_ROOM_REPORT_FILE ||
-      (historyFile ? `${historyFile}.daily-reports.json` : undefined);
   const privateRoomFile = options.temporaryOnly
     ? undefined
     : (options.privateRoomFile ??
       process.env.ROOM_DIRECTORY_FILE ??
       (historyFile ? `${historyFile}.private-rooms.json` : undefined));
+  const dailyFile = options.temporaryOnly
+    ? undefined
+    : options.dailyRoomReportFile?.trim() ||
+      process.env.DAILY_ROOM_REPORT_FILE ||
+      (historyFile
+        ? `${historyFile}.daily-reports.json`
+        : process.env.NODE_ENV === "production" && privateRoomFile
+          ? `${privateRoomFile}.daily-reports.json`
+          : undefined);
   if (!options.temporaryOnly && process.env.NODE_ENV === "production" && !privateRoomFile)
     throw Error("private_room_durable_storage_required");
   if (!options.temporaryOnly && process.env.NODE_ENV === "production" && !dailyFile)

@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { VoiceMemoryRecord, VoiceMemoryProcessRequest } from "@private-voice/shared";
+import {
+  RECORDING_ORGANIZATION_PIPELINE_VERSION,
+  type VoiceMemoryRecord,
+  type VoiceMemoryProcessRequest,
+} from "@private-voice/shared";
 import { AiVoiceMemoryService } from "../src/main/ai-voice-memory-service";
 import { createEmptyVoiceMemoryRecord } from "../src/main/voice-memory-record";
 import { RecordingOverview } from "../src/renderer/src/components/settings/RecordingOverview";
@@ -43,7 +47,32 @@ test("a saved legacy summary remains readable without new organization checkpoin
     createElement(RecordingOverview, { record, busy: false, onRetry() {}, onSeek() {} }),
   );
   assert.match(html, /已经保存的历史摘要/);
+  assert.match(html, /重新生成摘要/);
   assert.doesNotMatch(html, /正在准备录音摘要|补生成摘要/);
+});
+
+test("a current recap shows both prose paragraphs under one heading", () => {
+  const record = ready();
+  record.organizedAt = record.updatedAt;
+  record.organization = {
+    pipelineVersion: RECORDING_ORGANIZATION_PIPELINE_VERSION,
+    status: "completed",
+    finalResult: {
+      description: "大家先试玩了新关卡，边玩边熟悉操作。\n\n后来一起排查通知问题，约好晚上再联机。",
+    },
+  } as NonNullable<VoiceMemoryRecord["organization"]>;
+  const html = renderToStaticMarkup(
+    createElement(RecordingOverview, { record, busy: false, onRetry() {} }),
+  );
+  assert.match(
+    html,
+    /<p class="recording-overview-copy">大家先试玩了新关卡，边玩边熟悉操作。<\/p>/,
+  );
+  assert.match(
+    html,
+    /<p class="recording-overview-copy">后来一起排查通知问题，约好晚上再联机。<\/p>/,
+  );
+  assert.match(html, /重新生成摘要/);
 });
 
 test("an old completion date without any saved summary offers recovery", () => {

@@ -7,6 +7,7 @@ function startStudio({
   root = __dirname,
   profile = path.join(app.getPath("appData"), "ShangHaoAssetStudio"),
   show = true,
+  openContent,
 } = {}) {
   // Electron requires overridden paths to exist before the first session starts.
   mkdirSync(path.join(profile, "session"), { recursive: true });
@@ -14,7 +15,7 @@ function startStudio({
   app.setPath("userData", profile);
   app.setPath("sessionData", path.join(profile, "session"));
   app.setAppUserModelId("ShangHao.AssetStudio");
-  const entry = pathToFileURL(path.join(root, "index.html")).href;
+  const sourceRoot = root;
   const quitForInstall = process.argv.includes("--shanghao-quit-for-install");
   let window;
   if (!app.requestSingleInstanceLock()) app.quit();
@@ -34,6 +35,19 @@ function startStudio({
     app
       .whenReady()
       .then(async () => {
+        const install = await openContent?.();
+        if (openContent && !install) {
+          app.quit();
+          return;
+        }
+        if (install) {
+          root = install.directory;
+          app.once("will-quit", (event) => {
+            event.preventDefault();
+            void install.release().finally(() => app.quit());
+          });
+        }
+        const entry = pathToFileURL(path.join(root, "index.html")).href;
         const manifest = JSON.parse(await fs.readFile(path.join(root, "manifest.json"), "utf8"));
         const assets = new Map(manifest.assets.map((asset) => [asset.relative, asset]));
         const notePath = path.join(app.getPath("userData"), "reviews.json");
@@ -169,11 +183,11 @@ function startStudio({
           const shared = assets.get(relative).bundledFile;
           if (
             shared &&
-            (!manifest.packaged || !/^[a-zA-Z0-9_.-]+\.(png|jpe?g|webp|svg|ico)$/i.test(shared))
+            (!manifest.packaged || !/^[a-zA-Z0-9_.-]+\.(png|jpe?g|webp|gif|svg|ico)$/i.test(shared))
           )
             throw Error("无效素材路径");
           const allowed = shared
-            ? path.resolve(root, "../app.asar/dist/assets")
+            ? (install?.sharedAssetsDirectory ?? path.resolve(sourceRoot, "../app.asar/dist/assets"))
             : path.join(root, "assets");
           const file = shared ? path.join(allowed, shared) : path.resolve(allowed, relative),
             real = await fs.realpath(file);
@@ -222,7 +236,7 @@ function startStudio({
           backgroundColor: "#f5f7fa",
           icon: windowIcon,
           webPreferences: {
-            preload: path.join(root, "preload.cjs"),
+            preload: path.join(sourceRoot, "preload.cjs"),
             contextIsolation: true,
             nodeIntegration: false,
             sandbox: true,
@@ -264,6 +278,7 @@ function startStudio({
           if (url !== entry) event.preventDefault();
         });
         await window.loadFile(path.join(root, "index.html"));
+        await install?.markOpened();
       })
       .catch((error) => {
         dialog.showErrorBox("上号素材无法打开", error.message);

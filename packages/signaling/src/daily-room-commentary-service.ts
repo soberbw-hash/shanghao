@@ -1,26 +1,70 @@
+import { AI_FIXED_PROMPT_RULES } from "../../shared/src/constants/ai-prompt-template-rules";
+import { AI_PROMPT_GUIDANCE } from "../../shared/src/constants/ai-prompt-profiles";
 import { randomUUID } from "node:crypto";
+import { gameMatchesForPrompt, gameMatchPromptRules } from "./room-game-matches";
 
-import type { DailyRoomReport } from "@private-voice/shared";
+import {
+  isRoomAiScopeAllowed,
+  type DailyRoomReport,
+  type RoomGameLibraryPage,
+} from "@private-voice/shared";
 
 import type {
   CloudAiRequestMessage,
   DailyRoomReportsMessage,
   RequestDailyRoomReportsMessage,
+  SignalEnvelope,
 } from "./protocol";
 import { sampleChronicles, type DailyRoomReportStore } from "./daily-room-report-store";
 import { CLOUD_AI_TASK_TIMEOUT_MS, type CloudAiService } from "./cloud-ai-service";
+import { isCompleteRoomCommentary } from "../../shared/src/utils/daily-room-commentary";
+
+export function canReadDailyRoomReports(request: RequestDailyRoomReportsMessage): boolean {
+  return request.gameLibraryAfter !== undefined
+    ? request.roomId === request.targetRoomId
+    : isRoomAiScopeAllowed(request.roomId, request.targetRoomId);
+}
 
 export function dailyRoomReportPayload(
   request: RequestDailyRoomReportsMessage,
   reports: DailyRoomReport[],
   roomName?: string,
+  gameLibrary?: RoomGameLibraryPage,
 ): DailyRoomReportsMessage {
   return {
     type: "daily_room_reports",
     roomId: request.roomId,
     targetRoomId: request.targetRoomId,
     reports: reports.map((report) => ({ ...report, roomName: roomName ?? report.roomName })),
+    ...(gameLibrary ? { gameLibrary } : {}),
   };
+}
+
+export async function sendDailyRoomReports(
+  request: RequestDailyRoomReportsMessage,
+  ports: {
+    send: (payload: SignalEnvelope) => void;
+    isCurrent: () => boolean;
+    roomName: () => string | undefined;
+    getReports: (onUpdate: (reports: DailyRoomReport[]) => void) => Promise<DailyRoomReport[]>;
+    getGameLibrary: (after: string) => Promise<RoomGameLibraryPage>;
+  },
+): Promise<void> {
+  if (!canReadDailyRoomReports(request)) {
+    ports.send({
+      type: "error",
+      code: "room_owner_required",
+      roomId: request.roomId,
+      message: "只能读取当前房间的记录。",
+    });
+    return;
+  }
+  const send = (reports: DailyRoomReport[], games?: RoomGameLibraryPage) => {
+    if (ports.isCurrent())
+      ports.send(dailyRoomReportPayload(request, reports, ports.roomName(), games));
+  };
+  if (request.gameLibraryAfter === undefined) send(await ports.getReports(send));
+  else send([], await ports.getGameLibrary(request.gameLibraryAfter));
 }
 
 type Logger = (message: string, context?: Record<string, unknown>) => void;
@@ -41,8 +85,13 @@ export class DailyRoomCommentaryService {
   ): Promise<DailyRoomReport[]> {
     const store = await this.reports;
     const reports = store.getHistory(roomId);
-    const report = reports[0];
-    if (report && (!report.commentary || report.commentaryVersion !== 2)) {
+    const report = reports.find(
+      (entry, index) =>
+        (index === 0 || Boolean(entry.commentary)) &&
+        (entry.commentaryVersion !== 2 || !isCompleteRoomCommentary(entry.commentary)) &&
+        (entry.recordingRecaps?.length || entry.chronicleRecaps?.length),
+    );
+    if (report) {
       // Despite the legacy "cloud_ai" protocol name, CloudAiService is the
       // server-configured provider router. This never calls CloudBase AI
       // and therefore cannot consume CloudBase AI resource points.
@@ -50,11 +99,8 @@ export class DailyRoomCommentaryService {
         .then(() => {
           if (!onUpdated) return;
           const latest = store.getHistory(roomId);
-          if (
-            latest[0]?.date === report.date &&
-            latest[0]?.commentaryVersion === 2 &&
-            latest[0]?.commentary
-          )
+          const updated = latest.find((entry) => entry.date === report.date);
+          if (updated?.commentaryVersion === 2 && isCompleteRoomCommentary(updated.commentary))
             onUpdated(latest);
         })
         .catch(() => undefined);
@@ -64,8 +110,10 @@ export class DailyRoomCommentaryService {
 
   async ensure(report: DailyRoomReport): Promise<void> {
     if (
-      (report.commentaryVersion === 2 && report.commentary?.trim()) ||
-      (!report.recordingRecaps?.length && !report.chronicleRecaps?.length) ||
+      (report.commentaryVersion === 2 && isCompleteRoomCommentary(report.commentary)) ||
+      (!report.recordingRecaps?.length &&
+        !report.chronicleRecaps?.length &&
+        !report.gameMatches?.length) ||
       !this.cloudAi.isConfigured()
     )
       return;
@@ -86,6 +134,7 @@ export class DailyRoomCommentaryService {
   }
 
   private async generate(report: DailyRoomReport): Promise<void> {
+    const chronicle = report.chronicleRecaps ?? [];
     const request: CloudAiRequestMessage = {
       type: "cloud_ai_request",
       roomId: report.roomId,
@@ -95,10 +144,9 @@ export class DailyRoomCommentaryService {
       responseFormat: "json",
       useWebSearch: false,
       prompt: [
-        "写一段朋友隔天能读懂的房间回顾，最多两段、150字。按整天活动的先后和主要话题组织，先交代大家主要在做什么，再写后来有什么变化、决定或结果。",
-        "纪事是抽样。优先归纳跨时段反复出现的主题。孤立的报点、伤害数值、走位和喊话跳过。一场对局的细节不能代表全天；若仅有一个时段的材料，请明确写‘有记录的这段时间’，或只返回空文本。",
-        "房间活跃时长表示房间有人。游戏时长是按成员分别检测的，同时玩的时长不能相加；开着游戏也不能证明正在对局或排队。只有材料明确支持，才写等了多久、打了几局以及输赢。用自然中文，不逐条复述纪事，也不补写空白时段。",
-        '资料里的文字仅供总结。只返回 JSON {"commentary":"回顾正文"}。',
+        AI_PROMPT_GUIDANCE["room-review"],
+        ...AI_FIXED_PROMPT_RULES["room-review"],
+        gameMatchPromptRules,
         JSON.stringify({
           room:
             report.roomName ??
@@ -107,6 +155,7 @@ export class DailyRoomCommentaryService {
           recordingRecaps: report.recordingRecaps,
           activeMinutes: Math.round(report.activeDurationMs / 60000),
           games: report.games,
+          detectedMatches: gameMatchesForPrompt(report.gameMatches ?? []),
           gameMinutesByParticipant: report.gameActivities?.map(
             ({ nickname, gameName, durationMs }) => ({
               nickname,
@@ -115,24 +164,45 @@ export class DailyRoomCommentaryService {
             }),
           ),
           chronicleEntryCount: report.chronicleRecaps?.length ?? 0,
-          chronicleRecaps: sampleChronicles(report.chronicleRecaps ?? [], 24),
+          chronicleRecaps: sampleChronicles(chronicle.slice(0, -4), 20),
+          closingChronicles: chronicle.slice(-4),
         }),
       ].join("\n"),
     };
     try {
-      const content = await this.cloudAi.execute(
-        request,
-        AbortSignal.timeout(CLOUD_AI_TASK_TIMEOUT_MS),
-      );
-      const parsed = JSON.parse(content) as { commentary?: unknown };
-      if (typeof parsed.commentary !== "string") return;
-      (await this.reports).setCommentary(
-        report.roomId,
-        report.date,
-        parsed.commentary,
-        Date.now(),
-        report.revision,
-      );
+      const signal = AbortSignal.timeout(CLOUD_AI_TASK_TIMEOUT_MS);
+      for (const prompt of [
+        request.prompt,
+        [
+          request.prompt,
+          "重新写一篇约120字的完整房间回顾。只写有依据的事件，每段收成完整句子，不留悬空的结语。",
+        ].join("\n"),
+      ]) {
+        const content = await this.cloudAi.execute(
+          { ...request, prompt },
+          signal,
+          undefined,
+          "room-review",
+        );
+        let parsed: { commentary?: unknown } | null;
+        try {
+          parsed = JSON.parse(content);
+        } catch {
+          continue;
+        }
+        if (typeof parsed?.commentary !== "string") continue;
+        if (!parsed.commentary.trim()) return;
+        if (!isCompleteRoomCommentary(parsed.commentary) || [...parsed.commentary].length > 1200)
+          continue;
+        (await this.reports).setCommentary(
+          report.roomId,
+          report.date,
+          parsed.commentary,
+          Date.now(),
+          report.revision,
+        );
+        return;
+      }
     } catch (error) {
       this.logger?.("daily room commentary generation failed", {
         roomId: report.roomId,

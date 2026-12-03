@@ -2,9 +2,10 @@ import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "elect
 import {
   IPC_CHANNELS,
   type TemporaryRoomManageRequest,
-  type TemporaryRoomProfile,
+  type TemporaryProfileSelection,
 } from "@private-voice/shared";
-import { TemporaryIdentityStore, normalizeTemporaryAvatar } from "./temporary-identity-store";
+import { TemporaryIdentityStore } from "./temporary-identity-store";
+import { temporaryAvatarPresetId } from "../../../../packages/shared/src/constants/temporary-avatar-portraits";
 import { TemporaryRoomClient } from "./temporary-room-client";
 import type { SignalingClientBridge } from "./signaling-client";
 import { TemporaryLanDiscovery } from "./temporary-lan-discovery";
@@ -36,17 +37,19 @@ export function registerTemporaryRoomsIpc(options: {
     if (window && !window.isDestroyed())
       window.webContents.send(IPC_CHANNELS.temporaryRooms.changed, state);
   });
-  ipcMain.handle(IPC_CHANNELS.temporaryRooms.getProfile, (event) => {
+  ipcMain.handle(IPC_CHANNELS.temporaryRooms.getProfile, async (event) => {
     requireOwner(event);
-    return identity.getProfile();
-  });
-  ipcMain.handle(IPC_CHANNELS.temporaryRooms.prepareAvatar, (event, dataUrl: string) => {
-    requireOwner(event);
-    return normalizeTemporaryAvatar(dataUrl);
+    const profile = await identity.getProfile();
+    if (!profile) return undefined;
+    return {
+      nickname: profile.nickname,
+      avatarId: profile.avatarId,
+      accountAvatarPresetId: temporaryAvatarPresetId(profile.avatarDataUrl),
+    } satisfies TemporaryProfileSelection;
   });
   ipcMain.handle(
     IPC_CHANNELS.temporaryRooms.saveProfile,
-    (event, profile: TemporaryRoomProfile) => {
+    (event, profile: TemporaryProfileSelection) => {
       requireOwner(event);
       return identity.saveProfile(profile);
     },

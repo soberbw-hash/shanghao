@@ -1,5 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, History, Send, Square, Trash2 } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { ArrowUp, Check, History, Keyboard, Mic, Send, Square, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import type { VoiceMemoryAnswer } from "@private-voice/shared";
@@ -12,6 +19,9 @@ import { useRoomAiShare } from "../../features/room/useRoomAiShare";
 import { formatRoomSourceTime, roomQuestionSources } from "../../features/room/roomQuestionSource";
 import { AssistantBotAvatar } from "./AssistantBotAvatar";
 import type { AssistantBotMood } from "../../features/ai/useAssistantBotState";
+import type { AssistantMicrophone } from "../../features/ai/captureAssistantSpeech";
+import { useAssistantDictation } from "../../features/ai/useAssistantDictation";
+import "./RoomAssistantDictation.css";
 
 import {
   readQuestionHistory,
@@ -24,6 +34,7 @@ interface RoomAskDialogProps {
   isOpen: boolean;
   inline?: boolean;
   reduceMotion: boolean;
+  microphone?: AssistantMicrophone;
   onClose: () => void;
   onOpenResult: (target: { filePath: string; startMs: number }) => void;
   onSendToChat: (content: string, clientMessageId: string) => Promise<void>;
@@ -39,6 +50,7 @@ export const RoomAskDialog = ({
   isOpen,
   inline = false,
   reduceMotion,
+  microphone,
   onClose,
   onOpenResult,
   onSendToChat,
@@ -46,10 +58,10 @@ export const RoomAskDialog = ({
   onAssistantMoodChange,
 }: RoomAskDialogProps) => {
   const sharing = useRoomAiShare(onSendToChat, roomId);
+  const { clearNotice } = sharing;
   const inputRef = useRef<HTMLInputElement>(null);
   const askSequenceRef = useRef(0);
   const requestPendingRef = useRef(false);
-  const cancelledOnCloseRef = useRef(false);
   const [query, setQuery] = useState("");
   const [submittedQuestion, setSubmittedQuestion] = useState("");
   const [pending, setPending] = useState<PendingAction>();
@@ -59,63 +71,49 @@ export const RoomAskDialog = ({
   const [error, setError] = useState<string>();
   const [questionHistory, setQuestionHistory] = useState(() => readQuestionHistory(roomId));
   const [retainedOpen, setRetainedOpen] = useState(isOpen);
-  useEffect(
-    () => () => {
-      askSequenceRef.current += 1;
-      if (requestPendingRef.current) {
-        requestPendingRef.current = false;
-        void window.desktopApi.ai.cancelQuestion().catch(() => undefined);
-      }
-    },
-    [],
-  );
-  useEffect(() => {
+  const cancelActiveQuestion = useCallback(() => {
+    askSequenceRef.current += 1;
+    if (!requestPendingRef.current) return false;
+    requestPendingRef.current = false;
+    void window.desktopApi.ai.cancelQuestion().catch(() => undefined);
+    return true;
+  }, []);
+  useLayoutEffect(() => {
     if (isOpen) {
+      setQuery("");
+      setSubmittedQuestion("");
+      setAnswer(undefined);
+      setError(undefined);
+      setPending(undefined);
+      setStopping(false);
+      setPendingSeconds(0);
+      clearNotice();
       setRetainedOpen(true);
       return;
     }
     const timer = window.setTimeout(() => setRetainedOpen(false), inline ? 280 : 0);
     return () => window.clearTimeout(timer);
-  }, [inline, isOpen]);
-
-  const closeDialog = useCallback(() => {
-    if (pending === "ask") {
-      askSequenceRef.current += 1;
-      requestPendingRef.current = false;
-      void window.desktopApi.ai.cancelQuestion();
-      onAssistantMoodChange("idle");
-    }
-    onClose();
-  }, [onAssistantMoodChange, onClose, pending]);
+  }, [clearNotice, inline, isOpen]);
+  useLayoutEffect(() => {
+    if (!isOpen && cancelActiveQuestion()) onAssistantMoodChange("idle");
+  }, [cancelActiveQuestion, isOpen, onAssistantMoodChange]);
+  useLayoutEffect(
+    () => () => {
+      cancelActiveQuestion();
+    },
+    [cancelActiveQuestion],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
-    const timer = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 80);
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeDialog();
+      if (event.key === "Escape") onClose();
     };
     document.addEventListener("keydown", closeOnEscape);
     return () => {
-      window.clearTimeout(timer);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [closeDialog, isOpen]);
-
-  useEffect(() => {
-    if (isOpen && cancelledOnCloseRef.current) {
-      cancelledOnCloseRef.current = false;
-      setPending(undefined);
-      return;
-    }
-    if (isOpen || pending !== "ask") return;
-    cancelledOnCloseRef.current = true;
-    askSequenceRef.current += 1;
-    requestPendingRef.current = false;
-    void window.desktopApi.ai.cancelQuestion();
-    onAssistantMoodChange("idle");
-    const timer = window.setTimeout(() => setPending(undefined), inline ? 280 : 0);
-    return () => window.clearTimeout(timer);
-  }, [inline, isOpen, onAssistantMoodChange, pending]);
+  }, [onClose, isOpen]);
 
   useEffect(() => {
     if (pending !== "ask") {
@@ -129,9 +127,9 @@ export const RoomAskDialog = ({
     return () => window.clearInterval(timer);
   }, [pending]);
 
-  const ask = async () => {
-    const value = query.trim();
-    if (!value || pending || sharing.sending) return;
+  const ask = async (question: string) => {
+    const value = question.trim();
+    if (!isOpen || !value || requestPendingRef.current || pending || sharing.sending) return;
     const sequence = ++askSequenceRef.current;
     requestPendingRef.current = true;
     setSubmittedQuestion(value);
@@ -167,22 +165,42 @@ export const RoomAskDialog = ({
     }
   };
 
+  const dictation = useAssistantDictation(inline && isOpen, microphone, (text, origin) => {
+    if (!isOpen) return;
+    if (origin === "on-open" && !query.trim()) {
+      const question = text.slice(0, 500).trimEnd();
+      setQuery(question);
+      void ask(question);
+      return;
+    }
+    setQuery((current) => [current.trim(), text].filter(Boolean).join(" ").slice(0, 500));
+  });
+  const isDictating = inline && dictation.stage !== "typing";
+  useEffect(() => {
+    if (!isOpen || isDictating || pending) return;
+    const timer = window.setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 60);
+    return () => window.clearTimeout(timer);
+  }, [isDictating, isOpen, pending]);
+
   const stopAsk = async () => {
     if (pending !== "ask" || stopping) return;
+    const sequence = askSequenceRef.current;
     setStopping(true);
     try {
       const stopped = await window.desktopApi.ai.cancelQuestion();
-      if (!stopped) return;
+      if (!stopped || sequence !== askSequenceRef.current) return;
+      setStopping(false);
       askSequenceRef.current += 1;
       requestPendingRef.current = false;
       setPending(undefined);
       setError("已经停止这次回答，可以继续使用房间或重新提问。");
       onAssistantMoodChange("idle");
     } catch {
+      if (sequence !== askSequenceRef.current) return;
       setError("停止回答没有成功，请关闭提问窗口后重试。");
       onAssistantMoodChange("error");
     } finally {
-      setStopping(false);
+      if (sequence === askSequenceRef.current) setStopping(false);
     }
   };
 
@@ -215,7 +233,7 @@ export const RoomAskDialog = ({
                 <small>{inline ? "直接提问，查看房间语音记录" : "游戏助手"}</small>
               </span>
             </div>
-            <DialogCloseButton label={inline ? "关闭提问" : "关闭提问浮窗"} onClick={closeDialog} />
+            <DialogCloseButton label={inline ? "关闭提问" : "关闭提问浮窗"} onClick={onClose} />
           </header>
 
           <div className="room-ask-popover-body">
@@ -223,29 +241,93 @@ export const RoomAskDialog = ({
               <p className="room-ai-user-question">{submittedQuestion}</p>
             ) : null}
 
-            <div className="room-ai-composer" data-pending={pending === "ask" ? "true" : "false"}>
-              <input
-                ref={inputRef}
-                value={query}
-                maxLength={500}
-                disabled={pending === "ask" || sharing.sending}
-                aria-label="输入问题"
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) void ask();
-                }}
-                placeholder="输入问题"
-              />
-              <button
-                type="button"
-                className="room-ai-send"
-                disabled={!query.trim() || Boolean(pending) || sharing.sending}
-                onClick={() => void ask()}
-                aria-label="发送问题"
-              >
-                <ArrowUp aria-hidden="true" />
-              </button>
-            </div>
+            {isDictating ? (
+              <div className="room-ai-dictation" data-stage={dictation.stage}>
+                <div className="room-ai-dictation-status" role="status">
+                  <span className="room-ai-dictation-wave" ref={dictation.wave} aria-hidden="true">
+                    {Array.from({ length: 15 }, (_, index) => (
+                      <i
+                        key={index}
+                        style={{ "--wave-height": [0.5, 0.8, 0.65, 1][index % 4] } as CSSProperties}
+                      />
+                    ))}
+                  </span>
+                  <span>
+                    {dictation.stage === "opening"
+                      ? "正在连接麦克风"
+                      : dictation.stage === "listening"
+                        ? "正在听，请说"
+                        : "正在转成文字"}
+                  </span>
+                </div>
+                <div className="room-ai-dictation-controls">
+                  <button
+                    type="button"
+                    className="room-ai-type-instead"
+                    onClick={dictation.typeInstead}
+                    aria-label="改用键盘"
+                    title="停止听写，改用键盘"
+                  >
+                    <Keyboard aria-hidden="true" />
+                    <span>改用键盘</span>
+                  </button>
+                  {dictation.stage === "listening" ? (
+                    <button
+                      type="button"
+                      onClick={dictation.finish}
+                      aria-label="说完了"
+                      title="说完了"
+                    >
+                      <Check aria-hidden="true" />
+                    </button>
+                  ) : null}
+                </div>
+                {dictation.liveText ? (
+                  <p className="room-ai-dictation-transcript">{dictation.liveText}</p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="room-ai-composer" data-pending={pending === "ask" ? "true" : "false"}>
+                <input
+                  ref={inputRef}
+                  value={query}
+                  maxLength={500}
+                  disabled={pending === "ask" || sharing.sending}
+                  aria-label="输入问题"
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) void ask(query);
+                  }}
+                  placeholder="输入问题"
+                />
+                {inline ? (
+                  <button
+                    type="button"
+                    className="room-ai-dictate"
+                    disabled={Boolean(pending) || sharing.sending}
+                    onClick={dictation.start}
+                    aria-label="语音输入"
+                    title="语音输入"
+                  >
+                    <Mic aria-hidden="true" />
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="room-ai-send"
+                  disabled={!query.trim() || Boolean(pending) || sharing.sending}
+                  onClick={() => void ask(query)}
+                  aria-label="发送问题"
+                >
+                  <ArrowUp aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            {inline && dictation.notice ? (
+              <p className="room-ai-dictation-notice" role="status">
+                {dictation.notice}
+              </p>
+            ) : null}
             {pending === "ask" ? (
               <div className="room-ai-working" role="status" aria-live="polite">
                 <span className="room-ai-working-icon" aria-hidden="true">
@@ -279,7 +361,7 @@ export const RoomAskDialog = ({
               <div className="mt-4 flex items-center gap-3 rounded-[14px] bg-[#fff1f1] px-4 py-3 text-sm font-medium text-[#d94b54]">
                 <p className="min-w-0 flex-1">{error}</p>
                 {query.trim() ? (
-                  <Button variant="secondary" onClick={() => void ask()}>
+                  <Button variant="secondary" onClick={() => void ask(query)}>
                     重试
                   </Button>
                 ) : null}
@@ -362,8 +444,8 @@ export const RoomAskDialog = ({
               </article>
             ) : null}
 
-            {questionHistory.length ? (
-              <details className="room-question-history" aria-label="最近提问">
+            {!isDictating && questionHistory.length ? (
+              <details className="room-question-history" aria-label="最近提问" key={String(isOpen)}>
                 <summary>
                   <History aria-hidden="true" />
                   最近提问 · {questionHistory.length}

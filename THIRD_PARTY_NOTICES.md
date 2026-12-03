@@ -59,3 +59,43 @@ a locally detected game on a member's workstation monitor. Game names, logos,
 trademarks, and artwork remain the property of their respective publishers and
 are not used to imply sponsorship or endorsement. Source details are recorded in
 `apps/desktop/src/renderer/src/assets/games/SOURCES.md`.
+
+## Traditional almanac
+
+- Package: `lunar-typescript` `1.8.7`
+- Source: https://github.com/6tail/lunar-typescript
+- Purpose: computes lunar dates, solar terms and traditional almanac entries locally.
+
+```text
+MIT License
+
+Copyright (c) 2020 6tail
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Local live dictation
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3), version 2.0.3,
+  runs streaming speech recognition on the Windows desktop. See `sherpa-onnx-Apache-2.0.txt`.
+- Its Windows binaries include ONNX Runtime 1.28.2. See `ONNXRuntime-MIT.txt`
+  and `ONNXRuntime-ThirdPartyNotices.txt`.
+- The desktop downloads the [Zipformer bilingual weights](https://huggingface.co/csukuangfj/k2fsa-zipformer-bilingual-zh-en-t/tree/e2382758de9a0219b4efe682b95af30b399db3b8)
+  and the [Paraformer bilingual weights](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-paraformer-bilingual-zh-en/tree/8e40c43232a1c5c66c82111efc5820d3accca11b)
+  separately from the install package.

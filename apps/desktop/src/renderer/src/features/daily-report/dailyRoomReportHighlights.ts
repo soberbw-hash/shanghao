@@ -1,4 +1,8 @@
 import type { DailyRoomReport } from "@private-voice/shared";
+import {
+  completeRoomCommentarySentences,
+  roomCommentaryLines,
+} from "@private-voice/shared/utils/daily-room-commentary";
 
 export interface DailyRoomReportHighlight {
   id: string;
@@ -47,14 +51,19 @@ export const buildDailyRoomReportFacts = (report: DailyRoomReport): string[] => 
 export const buildDailyRoomReportHighlights = (
   report: DailyRoomReport,
 ): DailyRoomReportHighlight[] => {
-  const lines =
-    report.commentaryVersion === 2
-      ? (report.commentary
-          ?.split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean) ?? [])
-      : [];
-  return [...new Set(lines)]
-    .slice(0, 3)
-    .map((value, index) => ({ id: `overview-${index}`, value }));
+  if (report.commentaryVersion !== 2 || !report.commentary) return [];
+  const paragraphs: string[] = [];
+  for (const line of roomCommentaryLines(report.commentary)) {
+    const sentences = completeRoomCommentarySentences(line);
+    let paragraph = "";
+    for (const sentence of sentences) {
+      if (paragraph && paragraph.length + sentence.length > 75) {
+        paragraphs.push(paragraph.trim());
+        paragraph = "";
+      }
+      paragraph += sentence;
+    }
+    if (paragraph.trim()) paragraphs.push(paragraph.trim());
+  }
+  return paragraphs.map((value, index) => ({ id: `overview-${index}`, value }));
 };

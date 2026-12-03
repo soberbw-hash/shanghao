@@ -17,6 +17,8 @@ import { RoomContentTabs } from "./RoomContentTabs";
 import type { RoomContentTab } from "../../features/chat/roomContentUnread";
 import { useVoiceReplay } from "../../features/recording/useVoiceReplay";
 import { VoiceReplayControl } from "../audio/VoiceReplayControl";
+import { ChatComposerDictation } from "./ChatComposerDictation";
+import type { AssistantMicrophone } from "../../features/ai/captureAssistantSpeech";
 
 interface RoomChatPanelProps {
   chronicle?: RoomChronicleClient;
@@ -37,6 +39,7 @@ interface RoomChatPanelProps {
   assistantMood: AssistantBotMood;
   onAssistantMoodChange: (mood: AssistantBotMood) => void;
   canSend: boolean;
+  microphone?: AssistantMicrophone;
   reduceMotion: boolean;
 }
 
@@ -57,6 +60,7 @@ export const RoomChatPanel = memo(
     assistantMood,
     onAssistantMoodChange,
     canSend,
+    microphone,
     reduceMotion,
   }: RoomChatPanelProps) => {
     const chronicleStatus = useRoomChronicleCapture(chronicle);
@@ -187,6 +191,18 @@ export const RoomChatPanel = memo(
           await sendChatMessage(message.content, message.image, message.clientMessageId);
         }}
         canSend={canSend}
+        composerVoice={
+          microphone ? (
+            <ChatComposerDictation
+              key={roomId}
+              enabled={canSend && tab === "chat" && !isRoomAskOpen}
+              microphone={microphone}
+              onText={(text) =>
+                setChatInput((draft) => [draft.trim(), text].filter(Boolean).join(" "))
+              }
+            />
+          ) : null
+        }
         unavailableLabel="连接恢复后可发送"
         reduceMotion={reduceMotion}
       />

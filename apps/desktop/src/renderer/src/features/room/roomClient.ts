@@ -54,8 +54,13 @@ import { logPeerConnectionDiagnostic } from "./PeerStatsMonitor";
 import { PeerOperationQueue } from "./PeerOperationQueue";
 import { PeerRecoveryCoordinator } from "./PeerRecoveryCoordinator";
 import { SignalingBridge } from "./SignalingBridge";
+import { legacyJoinAvatarFor } from "./legacyJoinAvatar";
 import { buildRoomDiagnosticsFromSources } from "./RoomDiagnostics";
-import { collectAudioRelayTargets, isPeerAudioPathReady } from "./peerAudioPath";
+import {
+  collectAudioRelayTargets,
+  isPeerAudioPathReady,
+  sendAudioPathAnnouncement,
+} from "./peerAudioPath";
 import { PresenceCoordinator } from "./PresenceCoordinator";
 import { RoomMemberEventCoordinator } from "./RoomMemberEventCoordinator";
 import { decodeMemberAvailability } from "./memberAvailability";
@@ -117,7 +122,6 @@ export class RoomClient {
   private readonly presenceCoordinator: PresenceCoordinator;
   private lastPublishedNickname: string;
   private lastPublishedAvatarDataUrl?: string;
-  private lastPublishedAvatarId?: BuiltInAvatarId;
   private pendingConnection?: PendingConnection;
   private hasJoinedOnce = false;
   private serverBuildNumber?: string;
@@ -131,6 +135,7 @@ export class RoomClient {
   private readonly webrtcScreenPeerIds = new Set<string>();
   private readonly relayRequestedByPeerIds = new Set<string>();
   private readonly advertisedRelayNeeds = new Map<string, boolean>();
+  private readonly pendingAudioPathAnnouncements = new Map<string, object>();
   private readonly peerRecovery: PeerRecoveryCoordinator;
   private readonly peerOperationQueue = new PeerOperationQueue();
   private readonly pendingIceCandidates = new Map<string, IceCandidateMessage["candidate"][]>();
@@ -182,7 +187,6 @@ export class RoomClient {
     this.avatarId = options.avatarId;
     this.lastPublishedNickname = options.nickname;
     this.lastPublishedAvatarDataUrl = options.avatarDataUrl;
-    this.lastPublishedAvatarId = options.avatarId;
     this.presenceCoordinator = new PresenceCoordinator({
       roomId: options.roomId,
       peerId: options.peerId,
@@ -195,6 +199,7 @@ export class RoomClient {
       onCollection: options.onRoomCollection,
       onKnock: options.onKnock,
       onReaction: options.onSceneReaction,
+      onGreeting: options.onGreeting,
       onQuickMessage: options.onQuickMessage,
       onQuickMessageControl: options.onQuickMessageControl,
     });
@@ -434,21 +439,18 @@ export class RoomClient {
     );
   }
 
-  updateProfile(nickname: string, avatarDataUrl?: string, avatarId?: BuiltInAvatarId): void {
+  updateProfile(nickname: string, avatarDataUrl?: string): void {
     if (
       this.lastPublishedNickname === nickname &&
-      this.lastPublishedAvatarDataUrl === avatarDataUrl &&
-      this.lastPublishedAvatarId === avatarId
+      this.lastPublishedAvatarDataUrl === avatarDataUrl
     ) {
       return;
     }
 
     this.nickname = nickname;
     this.avatarDataUrl = avatarDataUrl;
-    this.avatarId = avatarId;
     this.lastPublishedNickname = nickname;
     this.lastPublishedAvatarDataUrl = avatarDataUrl;
-    this.lastPublishedAvatarId = avatarId;
 
     void this.safeSend(
       this.presenceCoordinator.enrichPartialMessage({
@@ -456,7 +458,6 @@ export class RoomClient {
         roomId: this.options.roomId,
         peerId: this.options.peerId,
         nickname,
-        avatarId,
       }),
     );
   }
@@ -552,7 +553,8 @@ export class RoomClient {
         peerId: this.options.peerId,
         profileId: this.options.profileId,
         nickname: this.nickname,
-        avatarId: this.avatarId ?? "fox",
+        avatarId: legacyJoinAvatarFor(this.avatarId, this.options.avatarId),
+        randomizeAvatar: true,
         appVersion: this.options.appVersion,
         protocolVersion: this.options.protocolVersion,
         buildNumber: this.options.buildNumber,
@@ -652,10 +654,9 @@ export class RoomClient {
   private async handleSignal(payload: SignalEnvelope): Promise<void> {
     switch (payload.type) {
       case "chronicle_state":
-        this.chronicle.receive(payload);
-        return;
       case "chronicle_history":
-        this.chronicle.receiveHistory(payload);
+      case "chronicle_archive":
+        this.chronicle.acceptSignal(payload);
         return;
       case "replay_state":
         this.replay.receive(payload);
@@ -704,7 +705,9 @@ export class RoomClient {
         this.options.onChannelCounts?.(payload.counts);
         return;
       case "daily_room_reports":
-        this.options.onDailyRoomReports(payload.targetRoomId, payload.reports);
+        if (payload.gameLibrary)
+          this.socialTransport.acceptGameLibraryPage(payload.targetRoomId, payload.gameLibrary);
+        else this.options.onDailyRoomReports(payload.targetRoomId, payload.reports);
         return;
       case "room_collection_snapshot":
         this.memberEvents.handleCollection(payload);
@@ -737,6 +740,9 @@ export class RoomClient {
         this.memberEvents.handleReaction(payload);
         return;
       case "member_state":
+        if (payload.peerId === this.options.peerId && payload.avatarId) {
+          this.avatarId = payload.avatarId;
+        }
         this.memberEvents.handleMemberState(payload);
         return;
       case "avatar_update":
@@ -821,7 +827,7 @@ export class RoomClient {
 
     this.joinAckReceived = true;
     this.serverBuildNumber = payload.buildNumber;
-    this.chronicle.capability(payload.chronicleSupported === true, payload.chronicleDay);
+    this.chronicle.acceptJoin(payload);
     this.replay.capability(payload.replaySupported === true);
     this.reconnectSessionToken = payload.sessionToken;
     this.joinStage = "join_ack_received";
@@ -874,6 +880,8 @@ export class RoomClient {
       this.options.peerId,
       (peerId) => this.memberEvents.getAvatar(peerId)?.avatarDataUrl,
     );
+    const selectedAvatar = normalizedMembers.find((member) => member.isLocal)?.avatarId;
+    if (selectedAvatar) this.avatarId = selectedAvatar;
 
     this.memberEvents.setMembers(normalizedMembers);
     this.options.onMembers(this.memberEvents.currentMembers);
@@ -1071,6 +1079,8 @@ export class RoomClient {
     return this.socialTransport.requestDailyRoomReports(targetRoomId);
   }
 
+  requestRoomGameLibrary = () => this.socialTransport.requestGameLibrary();
+
   async recallChatMessage(messageId: string): Promise<void> {
     await this.socialTransport.recall(messageId);
   }
@@ -1096,6 +1106,7 @@ export class RoomClient {
     if (status)
       this.memberEvents.updateLocalAvailability(status === "available" ? undefined : status);
     await this.socialTransport.react(targetPeerId, emoji);
+    this.memberEvents.previewGreeting(targetPeerId, emoji);
   }
 
   private handleAudioChunk(payload: AudioChunkMessage): void {
@@ -1375,18 +1386,22 @@ export class RoomClient {
     force = false,
   ): void {
     if (!this.isSignalingConnected || !this.remotePeerIds.has(targetPeerId)) return;
-    if (!force && this.advertisedRelayNeeds.get(targetPeerId) === needsRelay) return;
-    this.advertisedRelayNeeds.set(targetPeerId, needsRelay);
-    void this.safeSend({
-      type: "audio_path_state",
-      roomId: this.options.roomId,
-      peerId: this.options.peerId,
+    void sendAudioPathAnnouncement(
       targetPeerId,
       needsRelay,
-      reason,
-    }).catch(() => {
-      this.advertisedRelayNeeds.delete(targetPeerId);
-    });
+      this.advertisedRelayNeeds,
+      this.pendingAudioPathAnnouncements,
+      () =>
+        this.safeSend({
+          type: "audio_path_state",
+          roomId: this.options.roomId,
+          peerId: this.options.peerId,
+          targetPeerId,
+          needsRelay,
+          reason,
+        }),
+      force,
+    );
   }
 
   private async send(payload: SignalEnvelope): Promise<void> {

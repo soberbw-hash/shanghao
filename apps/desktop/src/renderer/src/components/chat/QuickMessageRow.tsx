@@ -101,8 +101,13 @@ export const QuickMessageRow = ({
             key={`${item.preset.id}-${index}`}
             type="button"
             className={`chat-quick-reply interactive-surface inline-flex items-center gap-1 rounded-[9px] border bg-white font-medium disabled:opacity-35 ${music ? "chat-quick-music" : ""}`}
-            disabled={!canSend || (coolingDown && !playing && !resumable)}
-            title={`${item.preset.content}${item.enabled && item.shortcut ? ` · ${item.shortcut}` : ""}`}
+            disabled={canSend && coolingDown && !playing && !resumable}
+            data-connection-waiting={!canSend || undefined}
+            title={
+              canSend
+                ? `${item.preset.content}${item.enabled && item.shortcut ? ` · ${item.shortcut}` : ""}`
+                : "房间连接尚未恢复"
+            }
             onClick={(event) => onSend(item, event.currentTarget)}
           >
             {music ? (

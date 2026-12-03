@@ -54,6 +54,12 @@ interface AudioStoreState {
 
 let beforePhone: { isMuted: boolean; isDeafened: boolean; isManuallyMuted: boolean } | undefined;
 const deviceRefreshVersion = createDeviceRefreshVersion();
+export const resumeRoomAudioEvent = "shanghao:resume-room-audio";
+export const requestRoomAudioResume = (): boolean =>
+  typeof window !== "undefined" &&
+  typeof window.dispatchEvent === "function" &&
+  !window.dispatchEvent(new Event(resumeRoomAudioEvent, { cancelable: true }));
+
 export const useAudioStore = create<AudioStoreState>((set, get) => ({
   listenOnly: false,
   setListenOnly: (enabled) =>
@@ -131,28 +137,23 @@ export const useAudioStore = create<AudioStoreState>((set, get) => ({
     }
   },
   toggleMicrophone: () => {
-    if (
-      get().isMuted &&
-      !get().listenOnly &&
-      typeof window !== "undefined" &&
-      typeof window.dispatchEvent === "function" &&
-      !window.dispatchEvent(new Event("shanghao:resume-microphone", { cancelable: true }))
-    )
-      return;
+    if (get().isMuted && !get().listenOnly && requestRoomAudioResume()) return;
     set((state) =>
       state.phoneModeActive || state.isDeafened || state.listenOnly
         ? state
         : { isMuted: !state.isMuted, isManuallyMuted: !state.isMuted },
     );
   },
-  toggleDeafen: () =>
+  toggleDeafen: () => {
+    if (get().isDeafened && requestRoomAudioResume()) return;
     set((state) =>
       state.phoneModeActive
         ? state
         : state.isDeafened
           ? { isMuted: state.listenOnly, isDeafened: false, isManuallyMuted: false }
           : { isMuted: true, isDeafened: true, isManuallyMuted: false },
-    ),
+    );
+  },
   deafenAndMute: () => set({ isMuted: true, isDeafened: true, isManuallyMuted: false }),
   undeafenAndUnmute: () =>
     set((state) =>

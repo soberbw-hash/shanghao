@@ -461,6 +461,30 @@ test("the low-level AI service ignores DeepSeek environment values unless select
   }
 });
 
+test("assistant dictation sends WebM directly with account authentication", async () => {
+  const audio = Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 0x01);
+  const calls: string[] = [];
+  const client = new BuiltInAiClient(
+    () => "wss://example.com",
+    async () => "synthetic-token",
+    async (url, init) => {
+      calls.push(String(url));
+      const headers = new Headers(init?.headers);
+      assert.equal(init?.method, "POST");
+      assert.equal(headers.get("authorization"), "Bearer synthetic-token");
+      assert.equal(headers.get("content-type"), "audio/webm");
+      assert.equal(headers.get("x-shanghao-duration-ms"), "900");
+      assert.deepEqual(new Uint8Array(init?.body as ArrayBuffer), audio);
+      return Response.json({ text: "语音问题", modelName: "test-asr" });
+    },
+  );
+  assert.equal(
+    await client.transcribeAssistantInput(audio, 900, new AbortController().signal),
+    "语音问题",
+  );
+  assert.deepEqual(calls, ["https://example.com/api/ai/transcriptions"]);
+});
+
 test("server-network failures and busy replies stay retryable without losing a saved transcript", async () => {
   const failed = new BuiltInAiClient(
     () => "wss://example.com",

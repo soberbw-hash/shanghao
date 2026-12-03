@@ -297,72 +297,13 @@ body::before {
   height: 72px;
 }
 
-.room-character-label {
-  box-sizing: border-box;
-  width: 148px;
-  min-width: 148px;
-  max-width: 148px;
-  padding-inline: 9px;
-}
-
-.room-character-identity {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  width: 100%;
-  min-height: 16px;
-  flex: 0 0 16px;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.room-character-nickname {
-  min-width: min-content;
-  max-width: 150px;
-  overflow: visible;
-  text-align: center;
-  text-overflow: clip;
-  white-space: nowrap;
-}
-
-.room-character-nickname[data-length="medium"] {
-  font-size: 11px;
-}
-
-.room-character-nickname[data-length="long"] {
-  max-width: 132px;
-  font-size: 10px;
-  line-height: 12px;
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.room-character-latency {
-  min-width: max-content;
-  text-align: center;
-}
-
-.room-character-state {
-  height: 16px;
-  flex: 0 0 16px;
-  min-height: 16px;
-}
-
 .voice-action-group
-  .voice-action-button-with-text:not(.screen-share-active-button):not(.overlay-active-button):not(
-    .is-recording
-  ):not(.voice-exit-button) {
+  .voice-action-button-with-text:not(
+    :where(.screen-share-active-button, .overlay-active-button, .is-recording, .voice-exit-button)
+  ) {
   border-color: transparent !important;
   background: transparent !important;
   box-shadow: none !important;
-}
-
-.voice-action-group .voice-action-button-with-text:not(:disabled):hover {
-  border-color: rgba(176, 201, 229, 0.62) !important;
-  background: rgba(255, 255, 255, 0.62) !important;
-  box-shadow: 0 8px 20px rgba(67, 104, 148, 0.1) !important;
-  transform: translateY(-1px);
 }
 
 .voice-action-group .voice-action-button-with-text {
@@ -609,6 +550,7 @@ body::before {
   z-index: 46;
   width: clamp(142px, 13.8%, 188px);
   aspect-ratio: 1.48;
+  container-type: inline-size;
 }
 
 .room-collection-shelf {
@@ -630,8 +572,7 @@ body::before {
 
 .room-collection-shelf:hover,
 .room-collection-shelf:focus-visible,
-.room-collection-shelf.is-open,
-.room-collection-shelf.is-drop-target {
+.room-collection-shelf.is-open {
   opacity: 0.94;
   transform: translateY(-2px) scale(1.01);
 }
@@ -826,30 +767,35 @@ body::before {
 
 .room-collection-drop-feedback {
   position: absolute;
-  inset: 23% 11% 20%;
+  /* Follow the inset shelf opening in cabinet.png, above the drawer. */
+  inset: 43.4% 19.6% 34.6% 15.5%;
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border: 1px solid rgba(112, 172, 228, 0.58);
-  border-radius: 12px;
-  color: #397fc1;
-  background: rgba(241, 248, 254, 0.94);
-  box-shadow: 0 6px 14px rgba(59, 105, 151, 0.1);
-  font-size: 10px;
+  gap: clamp(3px, 2.4cqw, 6px);
+  border: 1px solid rgba(222, 239, 255, 0.85);
+  border-radius: 6% 6% 2% 2% / 20% 20% 8% 8%;
+  color: #265681;
+  background: linear-gradient(170deg, #eef7fff7, #d0e3f8f2);
+  box-shadow:
+    0 1px 2px #20395c66,
+    2px 4px 7px #20395c4d,
+    inset 0 1px 0 #fff9,
+    inset 0 -3px 7px #7ca4cb26;
+  font-size: clamp(7px, 5.6cqw, 13px);
   font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(4px) scale(0.96);
-  transition:
-    transform 160ms ease-out,
-    opacity 160ms ease-out;
+  transition: opacity 150ms ease-out;
 }
 
 .room-collection-drop-feedback svg {
-  width: 14px;
-  height: 14px;
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
   stroke-width: 1.9;
 }
 
@@ -879,9 +825,8 @@ body::before {
     opacity 160ms ease-out;
 }
 
-.room-collection-shelf:hover .room-collection-shelf-tooltip,
-.room-collection-shelf:focus-visible .room-collection-shelf-tooltip,
-.room-collection-shelf.is-drop-target .room-collection-shelf-tooltip {
+.room-collection-shelf:not(.is-drop-target):is(:hover, :focus-visible)
+  .room-collection-shelf-tooltip {
   opacity: 1;
   transform: translateY(0);
 }
@@ -898,22 +843,20 @@ body::before {
   box-shadow: 0 2px 7px rgba(180, 39, 53, 0.35);
 }
 
-.room-collection-shelf.is-drop-target .room-collection-shelf-body {
-  border-color: rgba(77, 163, 255, 0.78);
-  transform: translateY(-2px) scale(1.015);
+.room-collection-shelf.is-drop-target {
+  transform: none;
 }
 
-.room-collection-shelf.is-drop-target .room-collection-shelf-top,
-.room-collection-shelf.is-drop-target .room-collection-shelf-display,
-.room-collection-shelf.is-drop-target .room-collection-shelf-board,
-.room-collection-shelf.is-drop-target .room-collection-shelf-base {
-  opacity: 0.2;
-  transform: translateY(-2px) scale(0.98);
+.room-collection-shelf > .room-accent-lamp.is-cabinet {
+  transition: opacity 150ms ease-out;
+}
+
+.room-collection-shelf.is-drop-target > .room-accent-lamp.is-cabinet {
+  opacity: 0;
 }
 
 .room-collection-shelf.is-drop-target .room-collection-drop-feedback {
   opacity: 1;
-  transform: translateY(0) scale(1);
 }
 
 .overlay-position-tools {

@@ -5,6 +5,10 @@ import corgiAvatar from "../assets/avatars/corgi-scene.png";
 import duckAvatar from "../assets/avatars/duck-scene.png";
 import foxAvatar from "../assets/avatars/fox-scene.png";
 import pandaAvatar from "../assets/avatars/panda-scene.png";
+import capybaraAvatar from "../assets/avatars/capybara-scene.webp";
+import penguinAvatar from "../assets/avatars/penguin-scene.webp";
+import otterAvatar from "../assets/avatars/otter-scene.webp";
+import owlAvatar from "../assets/avatars/owl-scene.webp";
 
 export const avatarOptions: Array<{ id: BuiltInAvatarId; label: string; src: string }> = [
   { id: "fox", label: "狐狸", src: foxAvatar },
@@ -12,6 +16,10 @@ export const avatarOptions: Array<{ id: BuiltInAvatarId; label: string; src: str
   { id: "duck", label: "鸭子", src: duckAvatar },
   { id: "panda", label: "熊猫", src: pandaAvatar },
   { id: "corgi", label: "柯基", src: corgiAvatar },
+  { id: "capybara", label: "水豚", src: capybaraAvatar },
+  { id: "penguin", label: "小企鹅", src: penguinAvatar },
+  { id: "otter", label: "小海獭", src: otterAvatar },
+  { id: "owl", label: "小猫头鹰", src: owlAvatar },
 ];
 
 export const getAvatarSrc = (avatarId?: BuiltInAvatarId): string =>
@@ -24,6 +32,10 @@ export const getAvatarEmoji = (avatarId?: BuiltInAvatarId): string => {
     duck: "🐤",
     panda: "🐼",
     corgi: "🐶",
+    capybara: "🦫",
+    penguin: "🐧",
+    otter: "🦦",
+    owl: "🦉",
   };
   return emojis[avatarId ?? "fox"] ?? emojis.fox;
 };
@@ -44,6 +56,10 @@ export const getAvatarFaceStyle = (avatarId?: BuiltInAvatarId) => {
     duck: "50% 31%",
     panda: "50% 30%",
     corgi: "50% 30%",
+    capybara: "53% 31%",
+    penguin: "50% 30%",
+    otter: "50% 29%",
+    owl: "50% 29%",
   };
   return {
     width: "100%",

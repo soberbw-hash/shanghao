@@ -26,6 +26,8 @@ interface AccountStoreState {
   logout: () => Promise<AccountSnapshot>;
   continueAsGuest: () => Promise<AccountSnapshot>;
   clearError: () => void;
+  signIntroUserId?: string;
+  dismissSignIntro: () => void;
 }
 
 const initialSnapshot: AccountSnapshot = {
@@ -120,7 +122,11 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
       return hydration;
     },
     login: (request) => run(() => window.desktopApi.account.login(request)),
-    register: (request) => run(() => window.desktopApi.account.register(request)),
+    register: async (request) => {
+      const snapshot = await run(() => window.desktopApi.account.register(request));
+      if (snapshot.status === "signed_in") set({ signIntroUserId: snapshot.profile?.userId });
+      return snapshot;
+    },
     requestVerificationCode: async (phone) => {
       set({ isBusy: true, errorCode: undefined });
       try {
@@ -143,8 +149,12 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
     },
     updateProfile: (request) => run(() => window.desktopApi.account.updateProfile(request)),
     updateAvatar: (request) => run(() => window.desktopApi.account.updateAvatar(request)),
-    logout: () => run(() => window.desktopApi.account.logout()),
+    logout: () => {
+      set({ signIntroUserId: undefined });
+      return run(() => window.desktopApi.account.logout());
+    },
     continueAsGuest: () => run(() => window.desktopApi.account.continueAsGuest()),
     clearError: () => set({ errorCode: undefined }),
+    dismissSignIntro: () => set({ signIntroUserId: undefined }),
   };
 });

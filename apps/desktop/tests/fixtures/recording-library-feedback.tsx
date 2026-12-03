@@ -10,6 +10,7 @@ import {
 import { RecordingLibrarySettingsCard } from "../../src/renderer/src/components/settings/RecordingLibrarySettingsCard";
 import { SettingsPageHeader } from "../../src/renderer/src/components/settings/SettingsPageHeader";
 import { SettingsNavigation } from "../../src/renderer/src/components/settings/SettingsNavigation";
+import { SettingsPage } from "../../src/renderer/src/pages/SettingsPage";
 import { useSettingsStore } from "../../src/renderer/src/store/settingsStore";
 import "../../src/renderer/src/styles/index.css";
 
@@ -60,6 +61,30 @@ HTMLMediaElement.prototype.play = async function () {
 
 const date = "2026-10-19T11:30:00+08:00";
 const cardLayout = new URLSearchParams(location.search).has("cards");
+const navigationFixture = new URLSearchParams(location.search).has("navigation");
+let libraryFailure = new URLSearchParams(location.search).has("failLibrary");
+const gates = new Map<string, Promise<void>>();
+const deferRead = (key: string) => {
+  gates.set(
+    key,
+    new Promise((resolve) => {
+      window.addEventListener(`fixture:release-${key}`, () => resolve(), { once: true });
+    }),
+  );
+};
+if (navigationFixture) {
+  for (const key of ["library", "statuses", "transcript", "ai-snapshot", "ai-provider"]) {
+    deferRead(key);
+  }
+  window.addEventListener("fixture:defer-transcript", () => deferRead("transcript"));
+  window.addEventListener("fixture:recover-library", () => {
+    libraryFailure = false;
+  });
+}
+const afterRead = async <T,>(key: string, result: () => T): Promise<T> => {
+  await gates.get(key);
+  return result();
+};
 const markers = [
   { id: "start", offsetMs: 0, label: "演示 · 开场集合", createdAt: date },
   { id: "game", offsetMs: 61000, label: "演示 · 09:47 启动了英雄联盟", createdAt: date },
@@ -149,6 +174,7 @@ const record: VoiceMemoryRecord = {
       text: "演示：先集合、补足河道视野，再统一推进；标记精彩配合，方便赛后回看。",
       sourceStartMs: 50000,
     },
+    { text: "成员约好下次开局先沟通路线，再一起行动。", sourceStartMs: 68000 },
   ],
   chapters: [{ id: "demo-chapter", startMs: 50000, title: "演示 · 团队集合与推进" }],
   highlights: [{ id: "demo-highlight", startMs: 400000, endMs: 418000, title: "演示 · 中场配合" }],
@@ -165,9 +191,17 @@ const settings = {
   isAiAutoTranscribeEnabled: true,
   isAiAutoOrganizeEnabled: true,
   isAiAutoUploadEnabled: false,
+  soundVolume: 0.5,
+  weatherManualCity: "",
+  weatherLocationMode: "auto",
 } as AppSettings;
 useSettingsStore.setState({ settings });
 const statusListeners = new Set<(value: VoiceMemoryRecord) => void>();
+let currentRecord = record;
+const publishRecord = (value: VoiceMemoryRecord) => {
+  currentRecord = value;
+  for (const listener of statusListeners) listener(value);
+};
 window.addEventListener("recording-fixture-state", (event) => {
   const state = (event as CustomEvent<string>).detail;
   if (state === "dense") {
@@ -178,7 +212,20 @@ window.addEventListener("recording-fixture-state", (event) => {
       endMs: index * 30_000 + 15_000,
       words: undefined,
     }));
-    for (const listener of statusListeners) listener({ ...record, transcript });
+    publishRecord({
+      ...record,
+      transcript,
+      transcriptionFusion: {
+        status: "failed",
+        verificationPolicy: "agreement-v1",
+        sourceSignature: "a".repeat(64),
+        completedBatches: 1,
+        totalBatches: 1,
+        speakers: record.speakers,
+        transcript: [],
+        errorCode: "fusion_unreviewed",
+      },
+    });
     return;
   }
   const next: VoiceMemoryRecord =
@@ -203,77 +250,87 @@ window.addEventListener("recording-fixture-state", (event) => {
             updatedAt: date,
           },
         };
-  for (const listener of statusListeners) listener(next);
+  publishRecord(next);
 });
 window.desktopApi = {
   app: { writeLog: async () => {} },
+  storage: { assetStudioStatus: async () => ({ installed: false, canInstall: false }) },
+  weather: { getSnapshot: async () => ({ source: "fallback" }) },
   recording: {
     exportClip: async (request: unknown) => {
       document.documentElement.dataset.clipRequest = JSON.stringify(request);
       return { filePath: "demo-only/clip.m4a", fileName: "演示片段.m4a" };
     },
-    list: async () => ({
-      directory: "演示录音库",
-      totalBytes: item.fileSize,
-      quotaBytes: 20 * 1024 ** 3,
-      items: [
-        item,
-        {
-          ...item,
-          id: "demo-2",
-          recordingId: "demo-2",
-          title: "演示 · 双人语音练习",
-          isFavorite: false,
-          markers: [],
-          fileSize: 6_800_000,
-          mediaUrl: cardLayout ? `${mediaUrl}#long` : mediaUrl,
-          createdAt: cardLayout ? date : "2026-10-18T20:10:00+08:00",
-        },
-      ],
-    }),
-  },
-  ai: {
-    getVoiceMemory: async (recordingId: string) =>
-      cardLayout
-        ? {
-            ...record,
-            recordingId,
-            phase: "error",
-            taskStatus: "failed",
-            progress: recordingId === item.recordingId ? 11 : 1,
-            errorMessage: "cloud_asr_temporarily_unavailable",
-          }
-        : record,
-    listVoiceMemories: async () =>
-      cardLayout
-        ? [item.recordingId, "demo-2"].map((recordingId, index) => ({
-            ...record,
-            recordingId,
-            phase: "error",
-            taskStatus: "failed",
-            progress: index ? 1 : 11,
-            transcriptCount: 3,
-            errorMessage: "cloud_asr_temporarily_unavailable",
-          }))
-        : [
+    list: () =>
+      afterRead("library", () => {
+        if (libraryFailure) throw new Error("fixture_library_read_failed");
+        return {
+          directory: "演示录音库",
+          totalBytes: item.fileSize,
+          quotaBytes: 20 * 1024 ** 3,
+          items: [
+            item,
             {
-              recordingId: item.recordingId,
-              filePath: item.filePath,
-              roomId: item.roomId,
-              createdAt: date,
-              updatedAt: date,
-              phase: "ready",
-              progress: 100,
-              transcriptCount: record.transcript.length,
-              speakerCount: 2,
-              chapterCount: 1,
-              highlightCount: 1,
-              markerCount: markers.length,
-              transcriptionComplete: true,
-              invalidResult: false,
-              transcriptionModel: record.transcriptionModel,
+              ...item,
+              id: "demo-2",
+              recordingId: "demo-2",
+              title: "演示 · 双人语音练习",
+              isFavorite: false,
+              markers: [],
+              fileSize: 6_800_000,
+              mediaUrl: cardLayout ? `${mediaUrl}#long` : mediaUrl,
+              createdAt: cardLayout ? date : "2026-10-18T20:10:00+08:00",
             },
           ],
+        };
+      }),
+  },
+  ai: {
+    getVoiceMemory: (recordingId: string) =>
+      afterRead("transcript", () =>
+        cardLayout
+          ? {
+              ...record,
+              recordingId,
+              phase: "error",
+              taskStatus: "failed",
+              progress: recordingId === item.recordingId ? 11 : 1,
+              errorMessage: "cloud_asr_temporarily_unavailable",
+            }
+          : currentRecord,
+      ),
+    listVoiceMemories: () =>
+      afterRead("statuses", () =>
+        cardLayout
+          ? [item.recordingId, "demo-2"].map((recordingId, index) => ({
+              ...record,
+              recordingId,
+              phase: "error",
+              taskStatus: "failed",
+              progress: index ? 1 : 11,
+              transcriptCount: 3,
+              errorMessage: "cloud_asr_temporarily_unavailable",
+            }))
+          : [
+              {
+                recordingId: item.recordingId,
+                filePath: item.filePath,
+                roomId: item.roomId,
+                createdAt: date,
+                updatedAt: date,
+                phase: "ready",
+                progress: 100,
+                transcriptCount: record.transcript.length,
+                speakerCount: 2,
+                chapterCount: 1,
+                highlightCount: 1,
+                markerCount: markers.length,
+                transcriptionComplete: true,
+                invalidResult: false,
+                transcriptionModel: record.transcriptionModel,
+              },
+            ],
+      ),
     searchMemory: async ({ query }: { query: string }) => {
       document.documentElement.dataset.searchCount = String(
         Number(document.documentElement.dataset.searchCount ?? 0) + 1,
@@ -302,7 +359,11 @@ window.desktopApi = {
       statusListeners.add(listener);
       return () => statusListeners.delete(listener);
     },
-    getSnapshot: async () => ({ models: [], scheduler: { gameActive: false } }),
+    getSnapshot: () =>
+      afterRead("ai-snapshot", () => ({ models: [], scheduler: { gameActive: false } })),
+    getCustomProvider: () =>
+      afterRead("ai-provider", () => ({ configured: false, hasApiKey: false })),
+    getTranscriptionProvider: () => afterRead("ai-provider", () => ({ cloudConfigured: true })),
     onStatus: () => () => {},
   },
 } as unknown as DesktopApi;
@@ -374,4 +435,6 @@ const Fixture = () => {
     </main>
   );
 };
-createRoot(document.getElementById("root")!).render(<Fixture />);
+createRoot(document.getElementById("root")!).render(
+  navigationFixture ? <SettingsPage /> : <Fixture />,
+);

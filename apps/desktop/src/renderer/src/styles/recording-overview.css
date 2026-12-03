@@ -1,0 +1,70 @@
+.recording-overview-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.recording-overview-copy {
+  margin: 5px 0 0;
+  font-size: 14px;
+  line-height: 1.72;
+  letter-spacing: 0.012em;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.recording-overview-pending {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 28px;
+  padding-block: 6px;
+}
+.recording-overview svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.recording-overview-pending button,
+.recording-overview-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  color: #3978bd;
+  font-size: 12px;
+}
+
+.recording-overview .recording-overview-status {
+  color: #526b87;
+  font-size: 12px;
+}
+
+.recording-library-page .voice-memory-organization > summary {
+  color: #60728a;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.recording-summary-provider {
+  color: #60728a;
+  font-size: 12px;
+}
+.recording-library-page .voice-memory-working {
+  margin: 4px 0;
+  gap: 4px;
+}
+
+@media (min-width: 1250px) {
+  .recording-library-workspace {
+    grid-template-columns: minmax(260px, 300px) minmax(0, 1fr);
+  }
+}
+
+@media (max-height: 800px) {
+  .settings-recording-content .recording-overview {
+    padding-block: 5px 6px;
+  }
+}

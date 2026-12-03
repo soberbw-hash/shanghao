@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { KNOCK_COOLDOWN_MS } from "../src/renderer/src/features/voice-scene/roomGestures";
 import { resolveMemberSceneZones } from "../src/renderer/src/features/voice-scene/sceneZones";
 import { readRendererCss } from "./helpers/read-renderer-css";
 
@@ -182,8 +183,13 @@ test("room page uses the V5 island, light responses, and voice dock", () => {
   );
   assert.equal(audioPopoverSource.includes("MIC_TEST_DURATION_SECONDS"), true);
   assert.equal(audioPopoverSource.includes("audio-control-mic-test-countdown tabular-nums"), true);
-  assert.equal(audioPopoverSource.includes("还剩 {microphoneTest.remainingSeconds} 秒"), true);
-  assert.equal(audioPopoverSource.includes("data-active={isRecordingMicTest}"), true);
+  assert.equal(
+    audioPopoverSource.includes(
+      "还剩 {microphoneTest.remainingSeconds ?? MIC_TEST_DURATION_SECONDS} 秒",
+    ),
+    true,
+  );
+  assert.equal(audioPopoverSource.includes('role="meter"'), true);
   assert.equal(audioPopoverSource.includes("听原声"), true);
   assert.equal(audioPopoverSource.includes("听处理后"), true);
   assert.equal(micTestSource.includes("MIC_TEST_DURATION_SECONDS = 3"), true);
@@ -257,7 +263,9 @@ test("room uses a real always-on-top overlay and a ten-second knock cooldown", (
   const characterMotionSource = readFileSync(characterMotionPath, "utf8");
   const sceneZonesSource = readFileSync(sceneZonesPath, "utf8");
 
-  assert.equal(roomSource.includes("KNOCK_COOLDOWN_MS = 10_000"), true);
+  assert.equal(KNOCK_COOLDOWN_MS, 10_000);
+  assert.match(roomSource, /if \(!claimKnock\(\)\) return;/);
+  assert.match(roomSource, /readTossTarget\(targetPeerId\) && !claimKnock\(\)/);
   assert.equal(roomSource.includes("desktopApi.overlay.toggle"), true);
   assert.equal(overlaySource.includes("alwaysOnTop: true"), true);
   assert.equal(overlaySource.includes("skipTaskbar: true"), true);
@@ -301,7 +309,7 @@ test("room uses a real always-on-top overlay and a ten-second knock cooldown", (
     stylesSource,
     /\.team-island\.is-character-motion-active[\s\S]*\.scene-character-motion:is\(\.phase-idle, \.phase-away-idle\)/,
   );
-  assert.equal(stylesSource.includes(".collection-modal-panel.modal-surface"), true);
+  assert.match(stylesSource, /\.collection-modal-panel\s*\{[^}]*--dialog-width: 720px/);
   assert.equal(stylesSource.includes("contain-intrinsic-size: auto 86px"), true);
   assert.equal(rendererMainSource.includes("overlay-renderer"), true);
   assert.equal(stylesSource.includes("html.overlay-renderer"), true);
@@ -327,7 +335,7 @@ test("room uses a real always-on-top overlay and a ten-second knock cooldown", (
   assert.equal(roomSource.includes("chatBubbles={characterChatBubbles}"), false);
   assert.equal(teamIslandSource.includes("useCharacterChatBubbles()"), true);
   assert.equal(teamIslandSource.includes("chatBubbleByPeerId.get(member.id)"), true);
-  assert.equal(sceneCharacterSource.includes("CharacterChatBubble"), true);
+  assert.equal(sceneCharacterSource.includes("<SceneCharacterCues"), true);
   assert.equal(stylesSource.includes(".scene-character-chat-bubble"), true);
   assert.equal(roomStateSource.includes("sendSystemNotification({"), true);
   assert.equal(roomStateSource.includes("sendQuickMessage"), true);
@@ -373,7 +381,8 @@ test("each remote member has compact local-only volume and mute controls", () =>
   assert.equal(sceneCharacterSource.includes("member-audio-popover"), true);
   assert.equal(sceneCharacterLabelSource.includes("room-character-volume-hint"), false);
   assert.equal(sceneCharacterLabelSource.includes("room-character-volume-entry"), false);
-  assert.equal(sceneCharacterSource.includes("点击调整${member.nickname}在本机的音量"), true);
+  assert.equal(sceneCharacterSource.includes("和${member.nickname}打招呼或调整音量"), true);
+  assert.equal(sceneCharacterSource.includes("${member.nickname}本地播放音量"), true);
   assert.equal(sceneCharacterSource.includes("member-audio-mute-toggle"), true);
   assert.equal(sceneCharacterSource.includes("max={300}"), true);
   assert.equal(sceneCharacterSource.includes("只调整你听到的声音"), false);
@@ -407,6 +416,10 @@ test("each remote member has compact local-only volume and mute controls", () =>
 test("music activity stays attached to a member while seats change", () => {
   const teamIslandSource = readFileSync(teamIslandPath, "utf8");
   const badgeSource = readFileSync(musicActivityBadgePath, "utf8");
+  const cuesSource = readFileSync(
+    "src/renderer/src/components/room/SceneCharacterCues.tsx",
+    "utf8",
+  );
   const roomSource = readFileSync(roomPagePath, "utf8");
   const activityDetectionSource = readFileSync(roomActivityDetectionPath, "utf8");
   const stylesSource = readRendererCss();
@@ -416,7 +429,9 @@ test("music activity stays attached to a member while seats change", () => {
   assert.equal(teamIslandSource.includes("if (member) bySeat.set(zone, member)"), true);
   assert.equal(teamIslandSource.includes("settledMemberBySeat.get(slot.id)"), true);
   assert.equal(teamIslandSource.includes("onSettled={handleMemberSettled}"), true);
-  assert.equal(teamIslandSource.includes("occupant.musicActivity"), true);
+  assert.match(teamIslandSource, /activeQuickMusic\?\.peerId === member\.id/);
+  assert.match(cuesSource, /atDesk \? member\.musicActivity : undefined/);
+  assert.equal(cuesSource.includes("<MusicActivityBadge"), true);
   assert.equal(badgeSource.includes("is-tooltip-open"), true);
   assert.equal(badgeSource.includes("scheduleTooltipClose"), true);
   assert.equal(badgeSource.includes('activity.provider === "applemusic"'), true);
@@ -484,7 +499,7 @@ test("scene seats align with the marked workstation positions", () => {
   assert.equal(dateCalendarSource.includes('new Intl.DateTimeFormat("en-US"'), true);
   assert.equal(dateCalendarSource.includes("room-date-calendar"), true);
   assert.equal(dateCalendarSource.includes("room-date-calendar-month"), true);
-  assert.equal(dateCalendarSource.includes("WEEKDAY_FORMATTER.format(today)"), true);
+  assert.equal(dateCalendarSource.includes("WEEKDAY_FORMATTER.format(date)"), true);
   assert.equal(dateCalendarSource.includes("FULL_DATE_FORMATTER"), true);
   assert.equal(dateCalendarSource.includes("room-date-calendar-tooltip"), true);
   assert.equal(teamIslandSource.includes("SceneWallClock"), true);
@@ -681,7 +696,7 @@ test("screen sharing is wired through the room page and WebRTC peer layer", () =
   assert.equal(mainWindowSource.includes("workArea.height * 0.85"), true);
   assert.equal(mainWindowSource.includes("setContentProtection(true)"), true);
   assert.equal(mainWindowSource.includes("setScreenCaptureContentProtection"), true);
-  assert.equal(screenCaptureServiceSource.includes("appWindowSourceIds"), true);
+  assert.equal(screenCaptureServiceSource.includes("window.getMediaSourceId()"), true);
   assert.equal(mainWindowSource.includes("sendScreenShareViewerSignal"), true);
   assert.equal(managerSource.includes("DetachedScreenSharePublisher"), true);
   assert.equal(managerSource.includes("toDataURL"), false);
@@ -702,12 +717,9 @@ test("screen sharing is wired through the room page and WebRTC peer layer", () =
   assert.equal(screenPanelSource.includes("screen-share-drag-handle"), true);
   assert.equal(mainWindowSource.includes("setDisplayMediaRequestHandler"), true);
   assert.equal(screenCaptureServiceSource.includes("desktopCapturer.getSources"), true);
-  assert.equal(screenCaptureServiceSource.includes("this.waitForSources(withPreviews)"), true);
-  assert.equal(
-    screenCaptureServiceSource.includes(
-      "thumbnailSize: withThumbnails ? { width: 320, height: 180 }",
-    ),
-    true,
+  assert.match(
+    screenCaptureServiceSource,
+    /platformService\.isWindows \? queryScreenSourcesInChild/,
   );
   assert.equal(mainWindowSource.includes('"loopback"'), true);
   assert.equal(roomSource.includes("startSharingScreen(sourceId, quality, origin)"), true);
@@ -778,7 +790,7 @@ test("entering a channel uses one lightweight route transition without replaying
   assert.equal(appSource.includes('basePage === "room" ? { opacity: 0 } : false'), false);
   assert.equal(appSource.includes("<motion.div"), true);
   assert.equal(appSource.includes("key={basePage}"), true);
-  assert.match(appSource, /reduceMotion \? false : \{ opacity: 0\.78, y: 3 \}/);
+  assert.match(appSource, /reduceMotion \? false : \{ opacity: 0\.9 \}/);
   assert.equal(roomSource.includes("[data-gsap-room='island']"), false);
 });
 

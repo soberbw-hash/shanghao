@@ -331,7 +331,7 @@ export const captureUi = async (
       useRoomStore.getState().syncLocalProfile({nickname: '一起上号', avatarId: 'corgi'});
       useRoomStore.getState().setRoom({ roomName: '一起上号', connectionState: 'idle' });
       useAppStore.getState().setSettingsReturnTo('room');
-      useAppStore.getState().navigate(${JSON.stringify(options.mode.startsWith("settings") ? "settings" : "room")});
+      useAppStore.getState().navigate(${JSON.stringify(options.mode.startsWith("settings") ? "settings" : options.mode === "home" ? "home" : "room")});
     })()`,
       true,
     );
@@ -464,6 +464,16 @@ export const captureUi = async (
       await clickButtonByLabel(window, "更新");
       await sleep(300);
     }
+    if (
+      !(await waitForVisibleSelector(
+        window,
+        '.settings-section-motion[aria-hidden="false"]',
+        12_000,
+      ))
+    ) {
+      throw new Error("设置内容没有在预期时间内完成加载");
+    }
+    await sleep(350);
     if (options.mode === "settings-detail") {
       await clickButtonByLabel(window, "查看详细信息");
       await sleep(300);

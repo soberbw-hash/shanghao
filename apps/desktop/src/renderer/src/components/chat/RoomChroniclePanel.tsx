@@ -11,6 +11,7 @@ import { useScrollEdgeFade } from "../../features/motion/useScrollEdgeFade";
 import {
   applyRoomMemoryNames,
   isPrivateRoomId,
+  ROOM_CHRONICLE_SOLO_GRACE_MS,
   roomAutomaticMemoryText,
   roomMemoryNames,
 } from "@private-voice/shared";
@@ -18,10 +19,12 @@ import { BookOpen, Download, Info, Mic, MicOff } from "lucide-react";
 import { useRoomStore } from "../../store/roomStore";
 import type { RoomChronicleClient } from "../../features/room/RoomChronicleClient";
 import { useChronicleArchive } from "../../features/room/useChronicleArchive";
+import { RoomChronicleHistory } from "./RoomChronicleHistory";
 
 const EMPTY_ENTRIES: [] = [];
 const EMPTY_NAMES = new Map<string, string>();
 const chronicleTimeFormat = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
   hour: "2-digit",
   minute: "2-digit",
 });
@@ -39,7 +42,8 @@ export function RoomChroniclePanel({
   const room = useRoomStore((state) => state.room);
   const localId = useRoomStore((state) => state.room.members.find((member) => member.isLocal)?.id);
   const state = message?.state;
-  const participating = !!localId && !!state?.participants.includes(localId);
+  const paused = message?.paused === true;
+  const participating = !paused && !!localId && !!state?.participants.includes(localId);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const helpId = useId();
@@ -104,13 +108,12 @@ export function RoomChroniclePanel({
   const members = room.members.filter((member) => !member.isEmptySlot);
   const heard = members.filter((member) => state?.participants.includes(member.id));
   const act = async () => {
-    if (pendingRef.current) return;
+    if (pendingRef.current || !transport || !state) return;
     pendingRef.current = true;
     setPending(true);
     setError("");
     try {
-      if (!transport) throw Error();
-      await transport.control(state ? "participate" : "start", state?.sessionId, !participating);
+      await transport.control("participate", state.sessionId, paused);
     } catch {
       setError("当前连接暂不可用，请稍后再试");
     } finally {
@@ -132,35 +135,21 @@ export function RoomChroniclePanel({
           <Download size={14} />
           导出聊天纪事
         </button>
-        <button
-          type="button"
-          className="chronicle-transcription-control"
-          aria-label={
-            pending
-              ? "正在处理转录请求"
-              : participating
-                ? "停止我的转录"
-                : state
-                  ? "加入转录"
-                  : "开始转录"
-          }
-          disabled={!available || pending}
-          aria-pressed={participating}
-          title={!available ? "服务器尚未启用纪事" : "房间语音会发送至云端转录，可随时停止提供"}
-          onClick={() => void act()}
-        >
-          {participating ? <MicOff size={14} /> : <Mic size={14} />}
-          {pending
-            ? "正在处理…"
-            : state
-              ? participating
-                ? "停止我的转录"
-                : "加入转录"
-              : "开始转录"}
-        </button>
+        {available && state && (participating || paused) ? (
+          <button
+            type="button"
+            className="chronicle-transcription-control"
+            disabled={pending}
+            title="仅控制自己的语音"
+            onClick={() => void act()}
+          >
+            {paused ? <Mic size={14} /> : <MicOff size={14} />}
+            {paused ? "恢复我的转录" : "暂停我的转录"}
+          </button>
+        ) : null}
       </div>
       <div className="chronicle-source-status">
-        <span>{state ? "房间转录中" : "转录未开启"}</span>
+        <span>{state ? "房间转录中" : available ? "等待自动转录" : "转录未开启"}</span>
         <span
           className="chronicle-source-help"
           data-dismissed={helpDismissed}
@@ -184,10 +173,13 @@ export function RoomChroniclePanel({
           </button>
           <span id={helpId} className="chronicle-source-tooltip" role="tooltip">
             <span className="chronicle-source-tooltip-line">
-              {message?.day
-                ? "云端转录，可退出。全员可看，北京时间零点清空。"
-                : "一人开启，语音发送至云端转录，可随时退出。"}
+              {available ? "语音发送至云端转录，可随时暂停。" : "当前房间的服务器未提供转录。"}
             </span>
+            {available ? (
+              <span>
+                两人在线自动开始，独处满 {ROOM_CHRONICLE_SOLO_GRACE_MS / 60_000} 分钟结束。
+              </span>
+            ) : null}
             {heard.length ? (
               <span>
                 参与：
@@ -202,6 +194,9 @@ export function RoomChroniclePanel({
           <span className="chronicle-source-count">
             {heard.length}/{members.length} 人参与转录
           </span>
+        ) : null}
+        {transport && message?.archiveAvailable ? (
+          <RoomChronicleHistory key={room.roomId} transport={transport} />
         ) : null}
       </div>
       {archive.error ? (
@@ -247,7 +242,7 @@ export function RoomChroniclePanel({
                   ? "收到语音后，纪事会分段出现。"
                   : message?.day
                     ? "今天还没有纪事。"
-                    : "开始转录后，可以在这里查看房间纪事。"}
+                    : "房间有两人在线时会自动开始转录。"}
               </p>
             </div>
           )}

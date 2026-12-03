@@ -1,9 +1,12 @@
 export interface PeerAudioStats {
   inboundStreamId?: string;
   receivedSamplesDelta?: number;
+  outboundStreamId?: string;
   outboundPacketsSent?: number;
   outboundPacketsSentDelta?: number;
   outboundPacketLossPercent?: number;
+  outboundLossReportAtMs?: number;
+  outboundLossReportIsNew?: boolean;
   jitterMs?: number;
   packetsLost?: number;
   packetsReceived?: number;
@@ -169,6 +172,7 @@ export const collectPeerAudioStats = async (
       report.isRemote !== true
     ) {
       outboundId = report.id;
+      snapshot.outboundStreamId = outboundId;
       snapshot.outboundPacketsSent =
         typeof report.packetsSent === "number" ? report.packetsSent : undefined;
     }
@@ -241,8 +245,13 @@ export const collectPeerAudioStats = async (
   const remote =
     remoteAudio.find((entry) => entry.localId === outboundId) ??
     (!outboundId ? remoteAudio[0] : undefined);
-  if (remote && typeof remote.fractionLost === "number")
+  if (remote && typeof remote.fractionLost === "number") {
     snapshot.outboundPacketLossPercent = Math.max(0, Math.min(100, remote.fractionLost * 100));
+    snapshot.outboundLossReportAtMs =
+      typeof remote.timestamp === "number" && Number.isFinite(remote.timestamp)
+        ? remote.timestamp
+        : undefined;
+  }
 
   const selectedId = audioTransportId
     ? selectedPairs.get(audioTransportId)

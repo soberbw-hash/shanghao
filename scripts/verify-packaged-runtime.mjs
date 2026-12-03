@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { access, readFile, readdir, stat } from "node:fs/promises";
 import path from "node:path";
@@ -18,12 +19,18 @@ const studioManifest = JSON.parse(
   await readFile(path.join(studioDirectory, "manifest.json"), "utf8"),
 );
 const desktopPackage = JSON.parse(extractFile(archivePath, "package.json").toString());
-if (
-  !studioManifest.packaged ||
-  studioManifest.version !== desktopPackage.version ||
-  studioManifest.games.length !== 60
-)
-  throw new Error("Bundled asset studio version or catalog is invalid");
+if (!studioManifest.packaged || studioManifest.version !== desktopPackage.version)
+  throw new Error("Bundled asset studio version is invalid");
+const sourceCatalog = JSON.parse(
+  await readFile(
+    path.resolve(
+      import.meta.dirname,
+      "../apps/desktop/src/renderer/src/assets/games/monitor-artwork/catalog.json",
+    ),
+    "utf8",
+  ),
+);
+assert.deepEqual(studioManifest.games, sourceCatalog, "Bundled asset studio game catalog differs");
 for (const name of [
   "desktop.cjs",
   "preload.cjs",

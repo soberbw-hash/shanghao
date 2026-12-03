@@ -41,8 +41,6 @@ const desktopApi: DesktopApi = {
     },
   },
   temporaryRooms: {
-    prepareAvatar: (dataUrl) =>
-      ipcRenderer.invoke(IPC_CHANNELS.temporaryRooms.prepareAvatar, dataUrl),
     getProfile: () => ipcRenderer.invoke(IPC_CHANNELS.temporaryRooms.getProfile),
     saveProfile: (profile) => ipcRenderer.invoke(IPC_CHANNELS.temporaryRooms.saveProfile, profile),
     create: (mode) => ipcRenderer.invoke(IPC_CHANNELS.temporaryRooms.create, mode),
@@ -61,8 +59,12 @@ const desktopApi: DesktopApi = {
     save: (request) => ipcRenderer.invoke(IPC_CHANNELS.roomMemory.save, request),
   },
   storage: {
-    inspect: () => ipcRenderer.invoke(IPC_CHANNELS.storage.inspect),
-    clearExpiredTemporary: () => ipcRenderer.invoke(IPC_CHANNELS.storage.clearExpiredTemporary),
+    inspect: (mode) => ipcRenderer.invoke(IPC_CHANNELS.storage.inspect, mode),
+    clean: (items, mode) => ipcRenderer.invoke(IPC_CHANNELS.storage.clean, items, mode),
+    setAutomaticCleanup: (enabled) =>
+      ipcRenderer.invoke(IPC_CHANNELS.storage.setAutomaticCleanup, enabled),
+    assetStudioStatus: () => ipcRenderer.invoke(IPC_CHANNELS.storage.assetStudioStatus),
+    installAssetStudio: () => ipcRenderer.invoke(IPC_CHANNELS.storage.installAssetStudio),
   },
   rooms: {
     mine: () => ipcRenderer.invoke(IPC_CHANNELS.rooms.mine),
@@ -265,6 +267,19 @@ const desktopApi: DesktopApi = {
     askRecording: (request) => ipcRenderer.invoke(IPC_CHANNELS.ai.askRecording, request),
     askMemory: (request) => ipcRenderer.invoke(IPC_CHANNELS.ai.askMemory, request),
     cancelQuestion: () => ipcRenderer.invoke(IPC_CHANNELS.ai.cancelQuestion),
+    transcribeAssistantInput: (request) =>
+      ipcRenderer.invoke(IPC_CHANNELS.ai.transcribeAssistantInput, request),
+    cancelAssistantInput: (id) => ipcRenderer.invoke(IPC_CHANNELS.ai.cancelAssistantInput, id),
+    getAssistantStreamingStatus: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.ai.getAssistantStreamingStatus),
+    installAssistantStreamingModel: (id) =>
+      ipcRenderer.invoke(IPC_CHANNELS.ai.installAssistantStreamingModel, id),
+    startAssistantStreaming: (id) =>
+      ipcRenderer.invoke(IPC_CHANNELS.ai.startAssistantStreaming, id),
+    pushAssistantStreaming: (chunk) =>
+      ipcRenderer.invoke(IPC_CHANNELS.ai.pushAssistantStreaming, chunk),
+    finishAssistantStreaming: (id) =>
+      ipcRenderer.invoke(IPC_CHANNELS.ai.finishAssistantStreaming, id),
     getCustomProvider: () => ipcRenderer.invoke(IPC_CHANNELS.ai.getCustomProvider),
     saveCustomProvider: (input) => ipcRenderer.invoke(IPC_CHANNELS.ai.saveCustomProvider, input),
     clearCustomProvider: () => ipcRenderer.invoke(IPC_CHANNELS.ai.clearCustomProvider),
@@ -313,6 +328,7 @@ const desktopApi: DesktopApi = {
       ipcRenderer.invoke(IPC_CHANNELS.account.requestPasswordReset, request),
     updateProfile: (request) => ipcRenderer.invoke(IPC_CHANNELS.account.updateProfile, request),
     updateAvatar: (request) => ipcRenderer.invoke(IPC_CHANNELS.account.updateAvatar, request),
+    personalAlmanac: (request) => ipcRenderer.invoke(IPC_CHANNELS.account.personalAlmanac, request),
     logout: () => ipcRenderer.invoke(IPC_CHANNELS.account.logout),
     continueAsGuest: () => ipcRenderer.invoke(IPC_CHANNELS.account.continueAsGuest),
     onChanged: (listener) => {
@@ -322,11 +338,6 @@ const desktopApi: DesktopApi = {
       ipcRenderer.on(IPC_CHANNELS.account.changed, wrapped);
       return () => ipcRenderer.removeListener(IPC_CHANNELS.account.changed, wrapped);
     },
-  },
-  profile: {
-    pickAvatar: () => ipcRenderer.invoke(IPC_CHANNELS.profile.pickAvatar),
-    readAvatar: (avatarPath) => ipcRenderer.invoke(IPC_CHANNELS.profile.readAvatar, avatarPath),
-    clearAvatar: (avatarPath) => ipcRenderer.invoke(IPC_CHANNELS.profile.clearAvatar, avatarPath),
   },
   diagnostics: {
     snapshot: () => ipcRenderer.invoke(IPC_CHANNELS.diagnostics.snapshot),
@@ -442,6 +453,7 @@ const desktopApi: DesktopApi = {
       ),
     applyAutomaticCleanup: (filePath) =>
       ipcRenderer.invoke(IPC_CHANNELS.recording.applyAutomaticCleanup, filePath),
+    markPlayed: (recordingId) => ipcRenderer.invoke(IPC_CHANNELS.recording.markPlayed, recordingId),
     list: () => ipcRenderer.invoke(IPC_CHANNELS.recording.list),
     scanWaste: () => ipcRenderer.invoke(IPC_CHANNELS.recording.scanWaste),
     cleanWaste: (filePaths) => ipcRenderer.invoke(IPC_CHANNELS.recording.cleanWaste, filePaths),

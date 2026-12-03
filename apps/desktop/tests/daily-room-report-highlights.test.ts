@@ -27,6 +27,19 @@ test("a stats-only report has verifiable facts and no invented highlights", () =
   assert.deepEqual(buildDailyRoomReportFacts(base), ["房间活跃 1 分钟", "1 人来过"]);
 });
 
+test("long saved commentary is divided at sentence boundaries without losing content", () => {
+  const first = "大家一起玩游戏，聊了很久关于配合和下一局的想法。".repeat(3);
+  const second = "后来聊到了日常安排，大家约好下次继续。";
+  const text = `${first}${second}\n最后补了一句。\n第四段也要显示。`;
+  const highlights = buildDailyRoomReportHighlights({
+    ...base,
+    commentaryVersion: 2,
+    commentary: text,
+  });
+  assert(highlights.length > 3);
+  assert.equal(highlights.map((item) => item.value).join(""), text.replaceAll("\n", ""));
+});
+
 test("room activity facts use measured values and ignore saved prose", () => {
   const facts = buildDailyRoomReportFacts({
     ...base,
@@ -38,6 +51,18 @@ test("room activity facts use measured values and ignore saved prose", () => {
     gameActivities: [{ nickname: "小明", gameName: "英雄联盟", durationMs: 7 * 60 * 60_000 }],
   });
   assert.deepEqual(facts, ["房间活跃 23 小时 9 分钟", "3 人来过", "检测到《英雄联盟》"]);
+});
+
+test("a stored overview shows its last complete sentence and drops a dangling closing line", () => {
+  const highlights = buildDailyRoomReportHighlights({
+    ...base,
+    commentaryVersion: 2,
+    commentary: "下午一起打游戏。\n晚上聊了下次联机时间。后来他们又确认了\n最后",
+  });
+  assert.deepEqual(
+    highlights.map(({ value }) => value),
+    ["下午一起打游戏。", "晚上聊了下次联机时间。"],
+  );
 });
 
 test("a tiny legacy game fragment is not promoted as the main game of an all-day room", () => {

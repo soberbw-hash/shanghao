@@ -125,7 +125,7 @@ export class UpdateService {
   private statusListener?: (status: UpdateStatus) => void;
   private installStarted = false;
   private downloadStarted = false;
-  private downloadReady = false;
+  private downloadedVersion?: string;
   private pendingBackgroundDownload = false;
   private backgroundDownloadRetryTimer?: NodeJS.Timeout;
   private deferBackgroundDownload?: () => boolean;
@@ -137,7 +137,7 @@ export class UpdateService {
     private readonly beforeInstall?: () => void | Promise<void>,
   ) {
     autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.on("download-progress", (progress) => {
       const speedMb = Math.max(0, progress.bytesPerSecond / 1024 ** 2);
       this.emit({
@@ -149,13 +149,13 @@ export class UpdateService {
         forceUpdate: this.lastResult?.forceUpdate,
       });
     });
-    autoUpdater.on("update-downloaded", () => {
-      this.downloadReady = true;
+    autoUpdater.on("update-downloaded", ({ version }) => {
+      this.downloadedVersion = version;
       this.emit({
         phase: "ready_to_restart",
-        message: "新版已下载，等你确认后安装。",
+        message: "新版已下载，退出上号后会自动安装。",
         percent: 100,
-        latestVersion: this.lastResult?.latestVersion,
+        latestVersion: version,
         forceUpdate: this.lastResult?.forceUpdate,
       });
     });
@@ -164,8 +164,18 @@ export class UpdateService {
       void this.log("info", "automatic update requested app quit");
     });
     autoUpdater.on("error", (error) => {
-      this.downloadStarted = false;
-      this.emit({ phase: "error", message: "更新失败，请稍后重试。" });
+      const version = this.downloadedVersion;
+      if (this.installStarted && version) {
+        this.installStarted = false;
+        this.emit({
+          phase: "ready_to_restart",
+          message: "安装没有启动，请重试。",
+          latestVersion: version,
+          forceUpdate: this.lastResult?.forceUpdate,
+        });
+      } else {
+        this.emit({ phase: "error", message: "更新失败，请稍后重试。" });
+      }
       void this.log("warn", "automatic update failed", { error: error.message });
     });
   }
@@ -179,7 +189,9 @@ export class UpdateService {
   }
 
   async check(): Promise<UpdateCheckResult> {
-    this.emit({ phase: "checking", message: "正在检查更新…" });
+    if (!this.downloadStarted && !this.downloadedVersion) {
+      this.emit({ phase: "checking", message: "正在检查更新…" });
+    }
     try {
       const response = await fetchLatestRelease(this.cachedRelease?.etag);
       const release = response.release ?? this.cachedRelease?.release;
@@ -190,16 +202,7 @@ export class UpdateService {
         checkedAt: Date.now(),
       };
       const result = this.resultFromRelease(release);
-      this.lastResult = result;
-      this.emit({
-        phase: result.hasUpdate ? "available" : "idle",
-        message: result.message,
-        latestVersion: result.latestVersion,
-        forceUpdate: result.forceUpdate,
-      });
-      if (result.hasUpdate && app.isPackaged) {
-        void this.download(false).catch(() => undefined);
-      }
+      this.applyCheckResult(result);
       await this.log("info", "update check completed", {
         currentVersion: result.currentVersion,
         latestVersion: result.latestVersion,
@@ -213,13 +216,7 @@ export class UpdateService {
       const cached = this.cachedRelease;
       if (cached && Date.now() - cached.checkedAt < RELEASE_CACHE_MAX_AGE_MS) {
         const result = this.resultFromRelease(cached.release, true);
-        this.lastResult = result;
-        this.emit({
-          phase: result.hasUpdate ? "available" : "idle",
-          message: result.message,
-          latestVersion: result.latestVersion,
-          forceUpdate: result.forceUpdate,
-        });
+        this.applyCheckResult(result);
         await this.log("warn", "update check used recent cache", {
           currentVersion: result.currentVersion,
           latestVersion: result.latestVersion,
@@ -241,12 +238,28 @@ export class UpdateService {
             ? "更新服务请求过于频繁，请稍后再试。"
             : "检查更新失败，请稍后再试。",
       };
-      this.emit({ phase: "error", message: result.message });
+      if (!this.downloadStarted && !this.downloadedVersion) {
+        this.emit({ phase: "error", message: result.message });
+      }
       await this.log("warn", "update check failed", {
         errorCode: error instanceof UpdateCheckHttpError ? error.code : "update_network_error",
         httpStatus: error instanceof UpdateCheckHttpError ? error.status : undefined,
       });
       return result;
+    }
+  }
+
+  private applyCheckResult(result: UpdateCheckResult): void {
+    this.lastResult = result;
+    if (this.downloadStarted || this.downloadedVersion) return;
+    this.emit({
+      phase: result.hasUpdate ? "available" : "idle",
+      message: result.message,
+      latestVersion: result.latestVersion,
+      forceUpdate: result.forceUpdate,
+    });
+    if (result.hasUpdate && app.isPackaged) {
+      void this.download(false).catch(() => undefined);
     }
   }
 
@@ -287,7 +300,7 @@ export class UpdateService {
     if (!app.isPackaged) {
       throw new Error("开发环境不会下载真实更新");
     }
-    if (this.downloadReady || this.downloadStarted) return;
+    if (this.downloadedVersion || this.downloadStarted) return;
     if (!manual && this.deferBackgroundDownload?.()) {
       this.pendingBackgroundDownload = true;
       this.scheduleBackgroundDownloadRetry();
@@ -313,11 +326,17 @@ export class UpdateService {
       forceUpdate: this.lastResult?.forceUpdate,
     });
     try {
-      await autoUpdater.checkForUpdates();
-      await autoUpdater.downloadUpdate();
-    } catch (error) {
+      const update = await autoUpdater.checkForUpdates();
+      if (update?.isUpdateAvailable) {
+        await autoUpdater.downloadUpdate(update.cancellationToken);
+      } else {
+        this.emit({
+          phase: "error",
+          message: "新版安装包暂不可用，请稍后重试。",
+        });
+      }
+    } finally {
       this.downloadStarted = false;
-      throw error;
     }
   }
 
@@ -339,7 +358,7 @@ export class UpdateService {
     if (!app.isPackaged || this.installStarted) {
       return;
     }
-    if (!this.downloadReady) {
+    if (!this.downloadedVersion) {
       this.emit({
         phase: "error",
         message: "新版还没有下载完成，请稍后再试。",
@@ -361,7 +380,12 @@ export class UpdateService {
       autoUpdater.quitAndInstall(true, true);
     } catch (error) {
       this.installStarted = false;
-      this.emit({ phase: "error", message: "自动安装没有启动，请稍后重试。" });
+      this.emit({
+        phase: "ready_to_restart",
+        message: "安装没有启动，请重试。",
+        latestVersion: this.downloadedVersion,
+        forceUpdate: this.lastResult?.forceUpdate,
+      });
       void this.log("error", "silent automatic update install failed", {
         error: error instanceof Error ? error.message : String(error),
       });

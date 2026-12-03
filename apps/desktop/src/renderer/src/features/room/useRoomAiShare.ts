@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { RoomConnectionState } from "@private-voice/shared";
 import { useRoomStore } from "../../store/roomStore";
 import { playUiSound } from "../audio/uiSound";
@@ -15,6 +15,7 @@ export const useRoomAiShare = (
   const busy = useRef(false);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
+  const clearNotice = useCallback(() => setNotice(""), []);
   const share = async (text: string) => {
     if (busy.current || !text.trim()) return;
     const initialRoom = useRoomStore.getState().room;
@@ -72,5 +73,5 @@ export const useRoomAiShare = (
       setSending(false);
     }
   };
-  return { share, sending, notice, clearNotice: () => setNotice("") };
+  return { share, sending, notice, clearNotice };
 };

@@ -92,10 +92,10 @@ test("communication voice shaping runs after DeepFilter blend without lookahead 
   assert.match(source, /protectionWorklet\.connect\(blendBus\)/);
   assert.equal(source.includes("gain.connect(outputGain)"), false);
   assert.match(source, /registerProcessor\("\$\{VOICE_SHAPER_WORKLET_NAME\}"/);
-  assert.match(source, /mudCut\.gain\.value = -1\.8/);
-  assert.match(source, /clarity\.gain\.value = 1\.7/);
-  assert.match(source, /this\.compressorThreshold = Math\.pow\(10, -23 \/ 20\)/);
-  assert.match(source, /this\.minimumDeEsserGain = Math\.pow\(10, -3\.5 \/ 20\)/);
+  assert.match(source, /mudCut\.frequency\.value = 240/);
+  assert.match(source, /mudCut\.gain\.value = -0\.8/);
+  assert.match(source, /clarity\.frequency\.value = 2_200/);
+  assert.match(source, /clarity\.gain\.value = 1\.2/);
   assert.equal(source.includes("connectNaturalVoiceEnhancer"), false);
 });
 

@@ -228,7 +228,7 @@ test("character pose handoff always selects one visible layer with a short safet
     "utf8",
   );
 
-  assert.match(source, /const activeCharacterPose = isWalkingVisual[\s\S]*?"away";/);
+  assert.match(source, /const activeCharacterPose\s*=\s*isWalkingVisual[\s\S]*?"away";/);
   assert.equal((source.match(/activeCharacterPose === "walking"/g) ?? []).length, 1);
   assert.equal((source.match(/activeCharacterPose === "seated"/g) ?? []).length, 1);
   assert.equal((source.match(/activeCharacterPose === "away"/g) ?? []).length, 1);
@@ -252,7 +252,7 @@ test("idle characters share one room scheduler capped at two simultaneous action
     "utf8",
   );
   assert.equal(islandSource.includes("useCoordinatedIdleActions"), true);
-  assert.equal(characterSource.includes("idleAction={idleAction}"), true);
+  assert.match(characterSource, /idleAction=\{hasDeskStatus \? "none" : idleAction\}/);
   assert.equal(schedulerSource.includes('document.visibilityState === "hidden"'), true);
   assert.equal(schedulerSource.includes("2 - active.size"), true);
   assert.equal(schedulerSource.includes("setIdleAction(nextAction)"), false);

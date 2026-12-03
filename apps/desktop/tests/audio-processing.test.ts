@@ -268,7 +268,10 @@ test("DeepFilterNet is the only suppression engine and keeps raw audio on model 
   assert.equal(processor.includes('registerProcessor("${PROTECTION_WORKLET_NAME}"'), true);
   assert.equal(processor.includes("requestAnimationFrame"), false);
   assert.equal(processor.includes('type: "remote-level"'), true);
-  assert.equal(processor.includes("DEEPFILTER_RAW_ALIGNMENT_SECONDS"), true);
+  assert.equal(
+    processor.includes("DEEPFILTER_RAW_ALIGNMENT_SAMPLES / DEEPFILTER_SAMPLE_RATE"),
+    true,
+  );
   assert.equal(processor.includes("rawProcessedMix"), true);
   assert.equal(processor.includes("getDeepFilterAssets"), true);
   assert.equal(processor.includes('noiseProcessor = "deepfilter_active"'), true);

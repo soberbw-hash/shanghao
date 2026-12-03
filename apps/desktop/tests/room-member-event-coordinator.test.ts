@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { MemberPresenceState, MemberSpeakingState, type RoomMember } from "@private-voice/shared";
+import {
+  MemberPresenceState,
+  MemberSpeakingState,
+  type ChatMessage,
+  type RoomMember,
+  type SceneReaction,
+} from "@private-voice/shared";
 
 import { RoomMemberEventCoordinator } from "../src/renderer/src/features/room/RoomMemberEventCoordinator";
 import {
@@ -9,6 +15,12 @@ import {
   encodeQuickMessageControlTarget,
 } from "../src/renderer/src/features/chat/quickReplies";
 import { isSignalEnvelope } from "@private-voice/signaling";
+import {
+  greetingTarget,
+  KNOCK_COOLDOWN_MS,
+  ROOM_BALL_IMPACT_MS,
+  tossTarget,
+} from "../src/renderer/src/features/voice-scene/roomGestures";
 
 const createMember = (
   id: string,
@@ -27,6 +39,124 @@ const createMember = (
   volume: 1,
   joinedAt: "2026-08-15T00:00:00.000Z",
   connectionQuality: "excellent",
+});
+
+test("greetings preview before the echo and notify only the addressed friend", () => {
+  const members = [
+    createMember("sender", false, "gameDesk1"),
+    createMember("friend", false, "gameDesk2"),
+    createMember("observer", false, "gameDesk3"),
+  ];
+  const makeClient = (localPeerId: string) => {
+    const reactions: SceneReaction[] = [];
+    const notifications: string[] = [];
+    const coordinator = new RoomMemberEventCoordinator({
+      localPeerId,
+      onMembers: () => undefined,
+      onCollection: () => undefined,
+      onKnock: () => undefined,
+      onReaction: (reaction) => reactions.push(reaction),
+      onGreeting: (member) => notifications.push(member.id),
+      onQuickMessage: () => undefined,
+    });
+    coordinator.setMembers(members);
+    return { coordinator, reactions, notifications };
+  };
+  const sender = makeClient("sender");
+  const friend = makeClient("friend");
+  const observer = makeClient("observer");
+  const targetPeerId = greetingTarget("friend");
+  const greeting = {
+    type: "scene_reaction",
+    roomId: "main",
+    peerId: "sender",
+    targetPeerId,
+    emoji: "👍",
+    createdAt: "2026-08-01T00:00:00.000Z",
+  } as const;
+  assert.ok(isSignalEnvelope(greeting));
+  sender.coordinator.previewGreeting(targetPeerId, "👍");
+  assert.equal(sender.reactions.length, 1);
+  for (const client of [sender, friend, observer]) {
+    client.coordinator.handleReaction(greeting);
+    client.coordinator.handleReaction(greeting);
+    assert.equal(client.reactions.length, 1);
+    assert.ok(Math.abs(Date.now() - Date.parse(client.reactions[0]!.createdAt)) < 1000);
+  }
+  assert.deepEqual(friend.notifications, ["sender"]);
+  assert.deepEqual(sender.notifications, []);
+  assert.deepEqual(observer.notifications, []);
+  friend.coordinator.handleReaction({ ...greeting, peerId: "departed" });
+  friend.coordinator.handleReaction({ ...greeting, peerId: "friend" });
+  assert.equal(friend.reactions.length, 1);
+});
+
+test("a ball hit uses the knock callback for the sender and target while everyone sees the toss", () => {
+  const members = [
+    createMember("sender", false, "gameDesk1"),
+    createMember("target", false, "gameDesk2"),
+    createMember("observer", false, "gameDesk3"),
+  ];
+  const createClient = (localPeerId: string) => {
+    const knocks: Array<[ChatMessage, number | undefined]> = [];
+    const reactions: SceneReaction[] = [];
+    const coordinator = new RoomMemberEventCoordinator({
+      localPeerId,
+      onMembers: () => undefined,
+      onCollection: () => undefined,
+      onKnock: (message, delay) => knocks.push([message, delay]),
+      onReaction: (reaction) => reactions.push(reaction),
+      onQuickMessage: () => undefined,
+    });
+    coordinator.setMembers(members);
+    return { coordinator, knocks, reactions };
+  };
+  const sender = createClient("sender");
+  const target = createClient("target");
+  const observer = createClient("observer");
+  const sentAt = Date.UTC(2026, 10, 28);
+  const toss = {
+    type: "scene_reaction",
+    roomId: "main",
+    peerId: "sender",
+    targetPeerId: tossTarget("target"),
+    emoji: "👍",
+    createdAt: new Date(sentAt).toISOString(),
+  } as const;
+  assert.ok(isSignalEnvelope(toss));
+  for (const client of [sender, target, observer]) {
+    client.coordinator.handleReaction(toss);
+    assert.equal(client.reactions.length, 1);
+  }
+  assert.equal(sender.knocks[0]?.[0].content, "你敲了敲 target");
+  assert.equal(sender.knocks[0]?.[0].isLocal, true);
+  assert.equal(target.knocks[0]?.[0].content, "sender 敲了敲你");
+  assert.equal(target.knocks[0]?.[0].isLocal, false);
+  assert.equal(target.knocks[0]?.[1], ROOM_BALL_IMPACT_MS);
+  assert.equal(observer.knocks.length, 0);
+
+  target.coordinator.handleReaction(toss);
+  target.coordinator.handleReaction({ ...toss, createdAt: new Date(sentAt + 1000).toISOString() });
+  assert.equal(target.knocks.length, 1);
+  target.coordinator.handleKnock({
+    type: "knock_event",
+    roomId: "main",
+    peerId: "sender",
+    nickname: "sender",
+    createdAt: new Date(sentAt + KNOCK_COOLDOWN_MS).toISOString(),
+  });
+  assert.equal(target.knocks[1]?.[0].content, "sender 敲了一下");
+  assert.equal(target.knocks[1]?.[1], undefined);
+  const next = { ...toss, createdAt: new Date(sentAt + 2 * KNOCK_COOLDOWN_MS).toISOString() };
+  target.coordinator.handleReaction({ ...next, targetPeerId: tossTarget("sender") });
+  target.coordinator.handleReaction({ ...next, peerId: "departed" });
+  target.coordinator.handleReaction({
+    ...toss,
+    createdAt: new Date(sentAt + KNOCK_COOLDOWN_MS + 1000).toISOString(),
+  });
+  assert.equal(target.knocks.length, 2);
+  target.coordinator.handleReaction(next);
+  assert.equal(target.knocks.length, 3);
 });
 
 test("remote member events cannot replay the local member's previous seat", () => {

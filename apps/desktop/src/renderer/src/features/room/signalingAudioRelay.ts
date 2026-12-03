@@ -7,6 +7,7 @@ import type {
 import { getRemoteAudioMixer } from "../audio/RemoteAudioMixer";
 import { RelayVoiceActivityGate } from "../audio/RelayVoiceActivityGate";
 import { RelayCapturePump } from "../audio/RelayCapturePump";
+import { StreamingVoiceResampler } from "../audio/StreamingVoiceResampler";
 import { shouldRequestRelayResync } from "./peerAudioPath";
 
 export type AudioRelayMessage =
@@ -171,30 +172,6 @@ const decodeRelaySamples = (message: AudioChunkMessage): Float32Array => {
   return int16ToFloat(new Int16Array(aligned.buffer, aligned.byteOffset, aligned.byteLength / 2));
 };
 
-const downsampleMono = (
-  input: Float32Array,
-  sourceSampleRate: number,
-  targetSampleRate: number,
-): Float32Array => {
-  if (sourceSampleRate <= targetSampleRate) {
-    return new Float32Array(input);
-  }
-
-  const ratio = sourceSampleRate / targetSampleRate;
-  const outputLength = Math.max(1, Math.round(input.length / ratio));
-  const output = new Float32Array(outputLength);
-  for (let outputIndex = 0; outputIndex < outputLength; outputIndex += 1) {
-    const start = Math.floor(outputIndex * ratio);
-    const end = Math.min(input.length, Math.max(start + 1, Math.floor((outputIndex + 1) * ratio)));
-    let sum = 0;
-    for (let inputIndex = start; inputIndex < end; inputIndex += 1) {
-      sum += input[inputIndex] ?? 0;
-    }
-    output[outputIndex] = sum / Math.max(1, end - start);
-  }
-  return output;
-};
-
 class FallbackAudioPlayer {
   private readonly mixer = getRemoteAudioMixer();
   private volume = 1;
@@ -244,6 +221,7 @@ class FallbackAudioPlayer {
 export class SignalingAudioRelay {
   private readonly mixer = getRemoteAudioMixer();
   private readonly activityGate = new RelayVoiceActivityGate();
+  private readonly resampler = new StreamingVoiceResampler(RELAY_SAMPLE_RATE);
   private context?: AudioContext;
   private processor?: ScriptProcessorNode;
   private workletNode?: AudioWorkletNode;
@@ -345,6 +323,7 @@ export class SignalingAudioRelay {
     if (isMuted) {
       this.activityGate.reset();
       this.capturePump.reset();
+      this.resampler.reset();
     }
   }
 
@@ -532,6 +511,7 @@ export class SignalingAudioRelay {
     }
     this.isDestroyed = true;
     this.capturePump.reset();
+    this.resampler.reset();
     if (this.watchdogTimer) {
       window.clearInterval(this.watchdogTimer);
     }
@@ -581,11 +561,13 @@ export class SignalingAudioRelay {
     const targetPeerIds = this.options.getTargetPeerIds();
     if (targetPeerIds.length === 0) {
       this.activityGate.reset();
+      this.resampler.reset();
       return;
     }
     const durationMs = (input.length / sourceSampleRate) * 1_000;
     const gated = this.activityGate.process(input, durationMs);
     if (!gated.samples) {
+      this.resampler.reset();
       return;
     }
     if (gated.opened || gated.closed) {
@@ -593,7 +575,7 @@ export class SignalingAudioRelay {
         reason: `level_db:${this.activityGate.getDiagnostics().lastLevelDb.toFixed(1)}`,
       });
     }
-    const relaySamples = downsampleMono(gated.samples, sourceSampleRate, RELAY_SAMPLE_RATE);
+    const relaySamples = this.resampler.process(gated.samples, sourceSampleRate);
     const gatedDurationMs = (gated.samples.length / sourceSampleRate) * 1_000;
     this.sentSinceMetricsLog += 1;
     await this.options
@@ -711,6 +693,7 @@ export class SignalingAudioRelay {
 
   private bumpEpoch(reason: string): void {
     this.capturePump.reset();
+    this.resampler.reset();
     this.audioStreamEpoch += 1;
     this.sequence = 0;
     this.options.onLog?.("info", "audio stream epoch advanced", {

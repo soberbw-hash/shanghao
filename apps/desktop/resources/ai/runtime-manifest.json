@@ -40,7 +40,7 @@
   "asr": {
     "runner": {
       "path": "asr-runner.py",
-      "sha256": "9a69c5dc30d3abe0d77cf26677ffd919db89a1ac580438de39aa98d316985aec"
+      "sha256": "7c6186ef41318036825e062dd861c8e0a55468616be4c2725b05490215dfba60"
     }
   }
 }

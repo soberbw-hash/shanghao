@@ -97,7 +97,7 @@ export const TopStatusBar = ({
               <PrivateRoomIcon
                 icon={room.privateRoom.icon}
                 color={room.privateRoom.iconColor}
-                className="size-4 shrink-0"
+                className="topbar-room-icon size-4 shrink-0"
               />
             )}
             <span className="truncate">{room.roomName}</span>
@@ -126,7 +126,7 @@ export const TopStatusBar = ({
           ) : (
             <Button
               variant="ghost"
-              className="topbar-action topbar-room-switch !h-7 !w-7 !rounded-[9px] !border !border-[#cddced] !bg-white/55 !p-0"
+              className="topbar-action topbar-room-switch !h-7 !w-7 !rounded-[9px] !border !p-0"
               title="切换房间"
               aria-label="切换房间"
               disabled={isSwitchingChannel}

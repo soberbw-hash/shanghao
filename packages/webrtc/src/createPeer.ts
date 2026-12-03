@@ -115,8 +115,8 @@ const OPUS_FMTP_PARAMETERS = [
   "stereo=0",
   "sprop-stereo=0",
   "maxaveragebitrate=24000",
-  "maxplaybackrate=32000",
-  "sprop-maxcapturerate=32000",
+  "maxplaybackrate=48000",
+  "sprop-maxcapturerate=48000",
 ];
 
 export const tuneOpusSdp = (sdp?: string): string | undefined => {
@@ -227,6 +227,7 @@ export class MeshPeerConnection {
   private networkAdaptationTier: NetworkAdaptationTier = "healthy";
   private pendingRecoveryTier?: NetworkAdaptationTier;
   private pendingRecoverySamples = 0;
+  private pendingBandwidthTier?: NetworkAdaptationTier;
   private previousScreenSenderSample?: { timestamp: number; bytes: number };
   private previousScreenReceiverSample?: { timestamp: number; bytes: number };
 
@@ -450,7 +451,22 @@ export class MeshPeerConnection {
   }
 
   async adaptToNetwork(sample: NetworkAdaptationSample): Promise<NetworkAdaptationTier> {
-    const measuredTier = selectNetworkTier(sample);
+    const estimatedTier = selectNetworkTier(sample);
+    const observedTier = selectNetworkTier({ ...sample, availableOutgoingBitrateBps: undefined });
+    const needsBandwidthConfirmation =
+      NETWORK_TIER_SEVERITY[estimatedTier] > NETWORK_TIER_SEVERITY[observedTier] &&
+      NETWORK_TIER_SEVERITY[estimatedTier] > NETWORK_TIER_SEVERITY[this.networkAdaptationTier];
+    const confirmedTier = this.pendingBandwidthTier;
+    this.pendingBandwidthTier = needsBandwidthConfirmation ? estimatedTier : undefined;
+    // A single bandwidth estimate may be noisy. Act on observed degradation
+    // immediately and confirm any extra downgrade on the next sample.
+    let measuredTier = estimatedTier;
+    if (needsBandwidthConfirmation && confirmedTier !== estimatedTier) {
+      measuredTier = this.networkAdaptationTier;
+      if (NETWORK_TIER_SEVERITY[observedTier] > NETWORK_TIER_SEVERITY[measuredTier]) {
+        measuredTier = observedTier;
+      }
+    }
     const isDegrading =
       NETWORK_TIER_SEVERITY[measuredTier] > NETWORK_TIER_SEVERITY[this.networkAdaptationTier];
 

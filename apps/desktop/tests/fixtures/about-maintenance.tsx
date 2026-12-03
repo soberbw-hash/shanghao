@@ -5,7 +5,9 @@ import {
 } from "@private-voice/shared";
 import type {
   AppSettings,
+  AiModelStatus,
   DesktopApi,
+  RecordingLibraryItem,
   RendererDiagnosticsSummary,
   RuntimeInfo,
 } from "@private-voice/shared";
@@ -35,10 +37,56 @@ const settings = {
   },
 } as AppSettings;
 let removed = false;
+let automatic = true;
+let installed = false;
+let models = [
+  {
+    id: "qwen3-asr-0.6b-force",
+    name: "均衡识别",
+    phase: "installed",
+    activeRevision: "fixture",
+    approximateBytes: 1024 ** 3,
+  },
+  {
+    id: "qwen3-forced-aligner-0.6b",
+    name: "时间对齐",
+    phase: "installed",
+    activeRevision: "fixture",
+    approximateBytes: 1024 ** 3,
+  },
+] as AiModelStatus[];
+let recordings = ["周六开黑", "周日聊天"].map((title, index): RecordingLibraryItem => ({
+  id: `fixture-${index}`,
+  recordingId: `fixture-${index}`,
+  title,
+  filePath: `fixture-${index}.m4a`,
+  fileName: `fixture-${index}.m4a`,
+  mediaUrl: `data:audio/mp4,fixture-${index}`,
+  createdAt: "2026-11-28T09:30:00Z",
+  modifiedAt: "2026-11-28T10:30:00Z",
+  fileSize: 6 * 1024 ** 2,
+  isFavorite: index === 1,
+  markers: [],
+}));
+const aiSnapshot = () => ({
+  models,
+  modelConfigurationBusy: actions.modelBusy === "true",
+  scheduler: { gameActive: false },
+});
 window.desktopApi = {
-  app: { writeLog: async () => undefined },
+  app: {
+    writeLog: async () => undefined,
+    openExternal: async (url: string) => {
+      actions.externalUrl = url;
+    },
+  },
   ai: {
-    getSnapshot: async () => ({ models: [], scheduler: { gameActive: false } }),
+    getSnapshot: async () => aiSnapshot(),
+    controlModel: async (id: string, action: string) => {
+      actions.modelRemoved = `${id}:${action}`;
+      models = models.filter((entry) => entry.id !== id);
+      return aiSnapshot();
+    },
     getCustomProvider: async () => ({ configured: false, hasApiKey: false }),
     getTranscriptionProvider: async () => ({ cloudConfigured: true, customConfigured: false }),
     onStatus: () => () => undefined,
@@ -49,7 +97,19 @@ window.desktopApi = {
     getStatus: async () => ({ firewall: {}, iconOverlays: {} }),
   },
   weather: { getSnapshot: async () => ({ source: "fallback" }) },
-  recording: { list: async () => ({ items: [], totalBytes: 0, directory: "" }) },
+  recording: {
+    list: async () => ({
+      items: recordings,
+      totalBytes: recordings.reduce((total, item) => total + item.fileSize, 0),
+      directory: "",
+    }),
+    deleteMany: async (paths: string[]) => {
+      actions.recordingsRecycled = paths.join(",");
+      recordings = recordings.filter((item) => !paths.includes(item.filePath));
+      return { deletedFilePaths: paths, failed: [] };
+    },
+  },
+  recordingRecycle: { list: async () => [] },
   diagnostics: {
     exportBundle: async (summary?: RendererDiagnosticsSummary) => {
       actions.exported = summary?.roomLifecycleState;
@@ -63,22 +123,55 @@ window.desktopApi = {
     },
   },
   storage: {
-    inspect: async () => {
-      actions.inspected = "true";
-      return [
-        { category: "models", bytes: 2 * 1024 ** 3, files: 3, complete: true },
-        {
-          category: "temporary",
-          bytes: removed ? 0 : 4 * 1024 ** 2,
-          files: removed ? 0 : 2,
-          complete: true,
-        },
-      ];
+    inspect: async (mode: "idle" | "manual") => {
+      actions.inspected = mode;
+      const temporary = { bytes: removed ? 0 : 4 * 1024 ** 2, files: removed ? 0 : 2 };
+      return {
+        usage: [
+          {
+            category: "models",
+            bytes: models.length * 1024 ** 3,
+            files: models.length,
+            complete: true,
+          },
+          {
+            category: "recordings",
+            bytes: recordings.length * 6 * 1024 ** 2,
+            files: recordings.length,
+            complete: true,
+          },
+          { category: "temporary", ...temporary, complete: true },
+          ...(installed
+            ? [{ category: "assetStudio", bytes: 1024 ** 2, files: 4, complete: true }]
+            : []),
+        ],
+        candidates:
+          mode === "idle"
+            ? []
+            : [
+                ...(!removed ? [{ id: "temporary", ...temporary }] : []),
+                ...(installed ? [{ id: "assetStudio", bytes: 1024 ** 2, files: 4 }] : []),
+              ],
+        autoCleanupEnabled: automatic,
+        assetStudioInstalled: installed,
+        unavailable: [],
+      };
     },
-    clearExpiredTemporary: async () => {
-      actions.cleaned = "true";
+    clean: async (items: string[], mode: "idle" | "manual") => {
+      actions.cleaned = items.join(",");
+      actions.cleanupMode = mode;
       removed = true;
-      return { removed: 2, removedBytes: 4 * 1024 ** 2 };
+      return { removedItems: 2, removedBytes: 4 * 1024 ** 2, recycledRecordings: 0, skipped: [] };
+    },
+    setAutomaticCleanup: async (enabled: boolean) => {
+      automatic = enabled;
+      actions.automatic = String(enabled);
+      return enabled;
+    },
+    assetStudioStatus: async () => ({ installed, canInstall: true }),
+    installAssetStudio: async () => {
+      installed = true;
+      actions.installed = "true";
     },
   },
 } as unknown as DesktopApi;

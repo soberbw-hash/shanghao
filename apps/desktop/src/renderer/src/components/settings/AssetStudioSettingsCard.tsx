@@ -1,28 +1,9 @@
-import { useRef, useState } from "react";
 import { Image } from "lucide-react";
 import { Button } from "../base/Button";
-import { shanghaoCore } from "../../core/shanghaoCore";
+import { useAssetStudioInstall } from "./useAssetStudioInstall";
 
-export const AssetStudioSettingsCard = () => {
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const pending = useRef(false);
-  const run = async (shortcut: boolean) => {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setMessage("");
-    try {
-      if (shortcut) await shanghaoCore.app.createAssetStudioShortcut();
-      else await shanghaoCore.app.openAssetStudio();
-      setMessage(shortcut ? "桌面入口已创建" : "已打开");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "暂时无法打开上号素材");
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  };
+export const AssetStudioSettingsCard = ({ isActive }: { isActive: boolean }) => {
+  const { busy, message, status, run } = useAssetStudioInstall(isActive);
   return (
     <article className="about-info-card">
       <span className="about-info-icon about-info-icon--project">
@@ -30,15 +11,31 @@ export const AssetStudioSettingsCard = () => {
       </span>
       <div className="about-info-copy">
         <h4>上号素材</h4>
-        <p>预览和下载房间图片、角色与声音。</p>
+        <p>
+          {status?.installed
+            ? "预览和下载房间图片、角色与声音。"
+            : "手动安装后可预览和下载房间素材。"}
+        </p>
       </div>
       <div className="about-card-actions">
-        <Button variant="secondary" disabled={busy} onClick={() => void run(false)}>
-          打开上号素材
-        </Button>
-        <Button variant="ghost" disabled={busy} onClick={() => void run(true)}>
-          创建桌面入口
-        </Button>
+        {status?.installed ? (
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => void run("open")}>
+              打开上号素材
+            </Button>
+            <Button variant="ghost" disabled={busy} onClick={() => void run("shortcut")}>
+              创建桌面入口
+            </Button>
+          </>
+        ) : (
+          <Button
+            variant="secondary"
+            disabled={busy || !status?.canInstall}
+            onClick={() => void run("install")}
+          >
+            {busy ? "正在安装…" : "安装上号素材"}
+          </Button>
+        )}
         <span className="about-card-status" role="status">
           {message}
         </span>

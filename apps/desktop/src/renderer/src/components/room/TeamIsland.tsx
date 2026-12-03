@@ -1,12 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import ceilingCurtain from "../../assets/scenes/shanghao-room/curtain-ceiling-v2.png";
 import foregroundLeaves from "../../assets/scenes/shanghao-room/foreground-leaves-v2.png";
-import { gsap } from "gsap";
-import { Music2 } from "lucide-react";
-import roomEnvironmentUrl from "../../assets/scenes/shanghao-room/environment-v3-extended.png";
 
 import {
+  getRoomChronicleDate,
   type BuiltInAvatarId,
   type ActiveQuickMusic,
   type MemberActivity,
@@ -17,19 +14,28 @@ import {
 } from "@private-voice/shared";
 
 import { getStableAvatarId } from "../../utils/profile";
-import { motionEase } from "../../features/motion/motionSystem";
+import { useRoomKnockMotion } from "../../features/voice-scene/useRoomKnockMotion";
 import { SceneWallClock } from "./SceneAmbientDecor";
 import { SceneWelcomeDoor } from "./SceneWelcomeDoor";
 import { DynamicWeatherWindow } from "./DynamicWeatherWindow";
 import { RoomDateCalendar } from "./RoomDateCalendar";
+import type { RoomChronicleClient } from "../../features/room/RoomChronicleClient";
+import { RoomFestivalPreviewControl, RoomFestivalPreviewProvider } from "./RoomFestivalPreview";
 import type { RoomCollectionDragPayload } from "../../features/chat/collectionDrag";
 import { RoomCollectionShelf } from "./RoomCollectionShelf";
 import { SceneCharacter } from "./SceneCharacter";
 import { sceneMemberKey } from "./sceneMemberKey";
 import { GameMonitorContent } from "./GameMonitorContent";
-import { MusicActivityBadge } from "./MusicActivityBadge";
 import { WorkstationArt } from "./WorkstationArt";
+import { WorkstationActivityProp } from "./RoomActivityArt";
 import { IdleMonitorContent } from "./IdleMonitorContent";
+import { RoomMoodPicker } from "./RoomSceneExtras";
+import { RoomEnvironment } from "./RoomEnvironment";
+import { RoomBallToss } from "./RoomBallToss";
+import { prepareRoomTosses } from "../../features/voice-scene/roomTosses";
+import { readGreetingTarget, tossTarget } from "../../features/voice-scene/roomGestures";
+import { resolveRoomMood, type RoomMood } from "../../features/weather/roomMood";
+import "./RoomSceneLife.css";
 import {
   characterPositions,
   isSeatZone,
@@ -38,14 +44,15 @@ import {
 } from "../../features/voice-scene/sceneZones";
 import { memberStatus } from "../../features/voice-scene/activityRules";
 import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
-import { useVisibleInterval, useVisualVisibility } from "../../hooks/useVisualVisibility";
+import { useRoomSceneWeather } from "../../hooks/useRoomSceneWeather";
+import { useRoomPreview } from "../../hooks/useRoomPreview";
+import { useRoomFestival, useRoomFestivalPreview } from "../../hooks/useRoomFestival";
+import { useVisualVisibility } from "../../hooks/useVisualVisibility";
 import type { ConnectionQualityLevel } from "../../features/network/networkDiagnostics";
-import { useSettingsStore } from "../../store/settingsStore";
 import { useAppStore } from "../../store/appStore";
-import { useWeatherStore } from "../../features/weather/weatherStore";
-import { resolveWeatherVisualTheme } from "../../features/weather/weatherTheme";
 import { roomAnimationScheduler } from "../../features/visual-runtime/RoomAnimationScheduler";
 import { useCoordinatedIdleActions } from "../../features/voice-scene/useCoordinatedIdleActions";
+import { useSceneAvailability } from "../../features/voice-scene/useSceneAvailability";
 import { selectVisibleSceneMembers } from "../../features/voice-scene/visibleSceneMembers";
 import { useCharacterChatBubbles } from "../../features/room/useCharacterChatBubbles";
 import {
@@ -61,8 +68,9 @@ const assignVisibleAvatars = (members: RoomMember[]): Map<string, BuiltInAvatarI
   );
 };
 
-export const TeamIsland = ({
+const TeamIslandScene = ({
   members,
+  chronicle,
   onZoneSelect,
   onReact,
   onVolumeChange,
@@ -81,10 +89,13 @@ export const TeamIsland = ({
   onMuteQuickMusic,
   reduceMotion = false,
   pauseVisualMotion = false,
+  syncLocalAvailability = false,
+  availabilityPresentation,
 }: {
   members: RoomMember[];
+  chronicle?: RoomChronicleClient;
   onZoneSelect?: (zone: SceneZoneId, activity: MemberActivity) => void;
-  onReact?: (targetPeerId: string, emoji: SceneReaction["emoji"]) => void;
+  onReact?: (targetPeerId: string, emoji: SceneReaction["emoji"]) => void | boolean;
   onVolumeChange?: (memberId: string, volume: number) => void;
   screenSharingPeerIds?: string[];
   networkQuality?: ConnectionQualityLevel;
@@ -101,22 +112,25 @@ export const TeamIsland = ({
   onMuteQuickMusic?: (playback: ActiveQuickMusic) => void;
   reduceMotion?: boolean;
   pauseVisualMotion?: boolean;
+  syncLocalAvailability?: boolean;
+  availabilityPresentation?: ReadonlyMap<string, RoomMember>;
 }) => {
   const islandRef = useRef<HTMLDivElement>(null);
   // Only bubble-worthy chat reaches the scene; RoomPage and its dock stay independent.
   const chatBubbles = useCharacterChatBubbles();
-  const isDynamicWeatherEnabled = useSettingsStore(
-    (state) => state.settings?.isDynamicWeatherEnabled,
-  );
   const isRoomPageObscured = useAppStore((state) => state.currentPage === "settings");
-  const weatherSnapshot = useWeatherStore((state) => state.snapshot);
-  const weatherTheme = resolveWeatherVisualTheme(
-    isDynamicWeatherEnabled ? weatherSnapshot : undefined,
+  const { preview: moodPreview, setPreview: setMoodPreview } = useRoomPreview<RoomMood>();
+  const mood = moodPreview ?? resolveRoomMood("auto");
+  const festivalPreview = useRoomFestivalPreview();
+  const festival = useRoomFestival();
+  const wallFeatures = defaultRoomSceneManifest.composition;
+  const hasWeatherWindow =
+    wallFeatures["wall-left"].includes("weather-window") &&
+    sceneFeatureRegistry.has("weather-window");
+  const { ambient, weatherRoomClass, moonlight, windowProps } = useRoomSceneWeather(
+    mood.weather,
+    hasWeatherWindow,
   );
-  const weatherRoomClass =
-    isDynamicWeatherEnabled === false
-      ? "weather-room-default"
-      : `weather-room-${weatherTheme.roomTone} weather-room-phase-${weatherTheme.phase}`;
   // A reconnect replaces the transport peer id but keeps the account/profile id.
   // Collapse the brief old/new snapshot overlap so React never paints two copies
   // of the same person while the old peer is still running its exit route.
@@ -124,7 +138,12 @@ export const TeamIsland = ({
   const visibleAvatars = useMemo(() => assignVisibleAvatars(visibleMembers), [visibleMembers]);
   const shouldReduceMotion = usePrefersReducedMotion(reduceMotion);
   const isPageVisible = useVisualVisibility();
-  const [ambient, setAmbient] = useState<"day" | "evening" | "night">("day");
+  const sceneAvailability = useSceneAvailability(
+    availabilityPresentation ? [] : visibleMembers,
+    syncLocalAvailability,
+    !isRoomPageObscured && isPageVisible,
+  );
+  const presentedAvailability = availabilityPresentation ?? sceneAvailability;
   const [hoveredZone, setHoveredZone] = useState<SceneZoneId>();
   const [welcomingMemberIds, setWelcomingMemberIds] = useState<Set<string>>(new Set());
   const [settledMemberZones, setSettledMemberZones] = useState<Record<string, SceneZoneId>>({});
@@ -206,6 +225,18 @@ export const TeamIsland = ({
     return bySeat;
   }, [settledMemberZones, visibleMemberById]);
   const localMember = visibleMembers.find((member) => member.isLocal);
+  const gameCounts = new Map<string, number>();
+  for (const member of settledMemberBySeat.values()) {
+    if (member.gameName && visibleMemberById.has(member.id))
+      gameCounts.set(member.gameName, (gameCounts.get(member.gameName) ?? 0) + 1);
+  }
+  const newestReactions = [...reactions].reverse();
+  const ball = prepareRoomTosses(
+    visibleMembers,
+    settledMemberZones,
+    newestReactions,
+    localMember?.id,
+  );
   const localZone = localMember ? resolvedMemberZones.get(localMember.id) : undefined;
   const localSettledZone = localMember
     ? (settledMemberZones[localMember.id] ?? localZone)
@@ -272,8 +303,6 @@ export const TeamIsland = ({
     });
   }, []);
 
-  const wallFeatures = defaultRoomSceneManifest.composition;
-
   useEffect(() => {
     const staleMemberIds = [...memberZoneSnapshotsRef.current.keys()].filter(
       (memberId) => !visibleMemberIdsRef.current.has(memberId),
@@ -324,82 +353,19 @@ export const TeamIsland = ({
     return () => window.clearTimeout(timer);
   }, [memberSignature]);
 
-  useVisibleInterval(() => {
-    const hour = new Date().getHours();
-    setAmbient(hour >= 22 || hour < 6 ? "night" : hour >= 18 ? "evening" : "day");
-  }, 60_000);
+  useRoomKnockMotion(islandRef, knockPulse, shouldPauseVisualMotion);
 
-  useLayoutEffect(() => {
-    if (shouldReduceMotion || !islandRef.current || knockPulse <= 0) return;
-    const context = gsap.context(() => {
-      const timeline = gsap.timeline({ defaults: { overwrite: true } });
-      timeline
-        .fromTo(
-          "[data-knock-wave]",
-          { autoAlpha: 0.48, scale: 0.48 },
-          { autoAlpha: 0, scale: 2.4, duration: 0.52, ease: motionEase.spatial },
-          0,
-        )
-        .to(
-          ".scene-workstation .scene-workstation-art-frame",
-          {
-            keyframes: [
-              { x: -6, y: -4, rotation: -1.3, duration: 0.05 },
-              { x: 6, y: 2.5, rotation: 1.45, duration: 0.06 },
-              { x: -4, y: -2, rotation: -0.9, duration: 0.055 },
-              { x: 3, y: 1, rotation: 0.5, duration: 0.055 },
-              { x: 0, y: 0, rotation: 0, duration: 0.13 },
-            ],
-            transformOrigin: "50% 82%",
-            ease: motionEase.feedback,
-            stagger: { each: 0.03, from: "center" },
-          },
-          0.015,
-        )
-        .to(
-          ".scene-workstation .scene-workstation-screen",
-          {
-            keyframes: [
-              { scale: 1.075, filter: "brightness(1.34)", duration: 0.07 },
-              { scale: 0.975, filter: "brightness(1.08)", duration: 0.08 },
-              { scale: 1, filter: "brightness(1)", duration: 0.12 },
-            ],
-            transformOrigin: "50% 60%",
-            stagger: { each: 0.022, from: "center" },
-          },
-          0.025,
-        )
-        .to(
-          ".scene-workstation .scene-desk-shadow",
-          {
-            keyframes: [
-              { scaleX: 1.16, opacity: 0.58, duration: 0.08 },
-              { scaleX: 1, opacity: 1, duration: 0.18 },
-            ],
-            stagger: { each: 0.022, from: "center" },
-          },
-          0.03,
-        )
-        .to(
-          "[data-gsap-character] .desk-animal",
-          {
-            keyframes: [
-              { y: -5, rotation: -1.8, scale: 1.025, duration: 0.07 },
-              { y: 1, rotation: 1.2, scale: 0.995, duration: 0.08 },
-              { y: 0, rotation: 0, scale: 1, duration: 0.16 },
-            ],
-            transformOrigin: "50% 100%",
-            stagger: { each: 0.028, from: "center" },
-          },
-          0.055,
-        )
-        .set(
-          ".scene-workstation-art-frame, .scene-workstation-screen, .scene-desk-shadow, [data-gsap-character] .desk-animal",
-          { clearProps: "transform,filter,opacity" },
-        );
-    }, islandRef);
-    return () => context.revert();
-  }, [knockPulse, shouldReduceMotion]);
+  const hasPairedDeskProps =
+    festival === "laba" || festival === "spring-festival" || festival === "halloween";
+  const servedDesks = new Set<SceneZoneId>();
+  if (hasPairedDeskProps) {
+    const date = festivalPreview?.preview?.date ?? getRoomChronicleDate();
+    const rotation = Math.floor(Date.parse(date) / 86_400_000) % seatSlots.length;
+    const ordered = [...seatSlots.slice(rotation), ...seatSlots.slice(0, rotation)];
+    const occupied = ordered.filter(({ id }) => settledMemberBySeat.has(id));
+    const empty = ordered.filter(({ id }) => !settledMemberBySeat.has(id));
+    for (const { id } of [...occupied, ...empty].slice(0, 2)) servedDesks.add(id);
+  }
 
   return (
     <div
@@ -410,21 +376,16 @@ export const TeamIsland = ({
         isCharacterMotionActive ? "is-character-motion-active" : ""
       } relative h-full min-h-[420px] overflow-hidden`}
       data-testid="team-island"
+      data-room-mood={mood.id}
+      data-festival={festival}
     >
       <div className="scene-coordinate-space">
-        <div
-          className="scene-extended-environment"
-          style={{ backgroundImage: `url(${roomEnvironmentUrl})` }}
-          aria-hidden="true"
+        <RoomEnvironment
+          weather={windowProps.theme}
+          moonlight={moonlight}
+          paused={shouldPauseAmbientMotion}
         />
         <span className="scene-knock-wave" data-knock-wave aria-hidden="true" />
-        <img
-          className="scene-ceiling-curtain"
-          src={ceilingCurtain}
-          alt=""
-          aria-hidden="true"
-          draggable={false}
-        />
         <img
           className="scene-foreground-leaves"
           src={foregroundLeaves}
@@ -432,22 +393,15 @@ export const TeamIsland = ({
           aria-hidden="true"
           draggable={false}
         />
-        <span className="scene-corner-life" aria-hidden="true">
-          <i className="scene-corner-leaf scene-corner-leaf-one" />
-          <i className="scene-corner-leaf scene-corner-leaf-two" />
-          <i className="scene-corner-pet-ear scene-corner-pet-ear-left" />
-          <i className="scene-corner-pet-ear scene-corner-pet-ear-right" />
-        </span>
         <div className="team-island-stage absolute inset-0" aria-hidden="true">
           <div className="scene-wall-backdrop" />
           <div className="scene-weather-ambient" />
           <div className="scene-window-light" />
           <div className="scene-rug" />
           <div className="scene-brand-arc" />
-          {wallFeatures["wall-left"].includes("weather-window") &&
-          sceneFeatureRegistry.has("weather-window") ? (
+          {hasWeatherWindow ? (
             <div className="scene-window-nook">
-              <DynamicWeatherWindow isEnabled={isDynamicWeatherEnabled ?? true} />
+              <DynamicWeatherWindow {...windowProps} />
             </div>
           ) : null}
           {wallFeatures["wall-right"].includes("wall-clock") &&
@@ -467,6 +421,9 @@ export const TeamIsland = ({
             const settledOccupant = settledMemberBySeat.get(slot.id);
             const occupantTone = occupant ? memberStatus(occupant).tone : undefined;
             const isScreenSharing = screenSharingSet.has(settledOccupant?.id ?? "");
+            const sharedGame = Boolean(
+              settledOccupant?.gameName && (gameCounts.get(settledOccupant.gameName) ?? 0) > 1,
+            );
             return (
               <div
                 key={slot.id}
@@ -476,15 +433,27 @@ export const TeamIsland = ({
                   occupantTone === "reconnecting" ? "is-reconnecting" : ""
                 }`}
                 data-seat-zone={slot.id}
+                data-shared-game={sharedGame || undefined}
                 style={{
                   left: `${slot.left}%`,
                   top: `${slot.top}%`,
                   zIndex: characterPositions[slot.id].zIndex - 3,
                 }}
               >
+                <div className="room-desk-cast" />
                 <div className="scene-desk-shadow" />
+                <div className={`room-desk-light ${settledOccupant ? "is-on" : ""}`} />
                 <div className="scene-workstation-art-frame">
-                  <WorkstationArt className="scene-workstation-art" />
+                  <WorkstationArt
+                    className="scene-workstation-art"
+                    festivalDecor={hasPairedDeskProps ? servedDesks.has(slot.id) : slotIndex === 0}
+                  />
+                  {settledOccupant && settledOccupant.id === occupant?.id ? (
+                    <WorkstationActivityProp
+                      member={presentedAvailability.get(settledOccupant.id) ?? settledOccupant}
+                      avatarId={visibleAvatars.get(settledOccupant.id) ?? "fox"}
+                    />
+                  ) : null}
                   <span
                     className={`scene-workstation-screen ${settledOccupant ? "online" : ""} ${
                       settledOccupant?.gameName ? "gaming" : ""
@@ -509,9 +478,7 @@ export const TeamIsland = ({
                           ) : settledOccupant.gameName ? (
                             <GameMonitorContent
                               gameName={settledOccupant.gameName}
-                              iconDataUrl={settledOccupant.gameIconDataUrl}
                               gameSession={settledOccupant.gameSession}
-                              shouldReduceMotion={shouldReduceMotion || shouldPauseAmbientMotion}
                             />
                           ) : (
                             <IdleMonitorContent
@@ -528,9 +495,17 @@ export const TeamIsland = ({
             );
           })}
         </div>
+        {localMember && onReact ? (
+          <RoomBallToss
+            {...ball}
+            visible={!pauseVisualMotion && !isRoomPageObscured && isPageVisible}
+            reduceMotion={shouldReduceMotion}
+            onToss={(peerId) => onReact(tossTarget(peerId), "👍")}
+          />
+        ) : null}
         {wallFeatures["wall-center"].includes("date-calendar") &&
         sceneFeatureRegistry.has("date-calendar") ? (
-          <RoomDateCalendar />
+          <RoomDateCalendar chronicle={chronicle} />
         ) : null}
         <RoomCollectionShelf
           items={collectionItems}
@@ -593,68 +568,34 @@ export const TeamIsland = ({
           ))}
         </div>
 
-        <div className="music-activity-overlay pointer-events-none absolute inset-0 z-[62]">
-          <AnimatePresence initial={false}>
-            {seatSlots.map((slot) => {
-              const occupant = memberBySeat.get(slot.id);
-              const quickMusic =
-                occupant && activeQuickMusic?.peerId === occupant.id ? activeQuickMusic : undefined;
-              if (
-                !occupant ||
-                (!occupant.musicActivity && !quickMusic) ||
-                settledMemberZones[occupant.id] !== slot.id
-              )
-                return null;
-              return (
-                <motion.div
-                  key={`${occupant.id}:${slot.id}`}
-                  className="music-activity-position"
-                  style={{ left: `${slot.left}%`, top: `${slot.top}%` }}
-                  initial={{ opacity: 0, scale: 0.82 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <div className="activity-badge-stack" data-seat-zone={slot.id}>
-                    {quickMusic ? (
-                      <button
-                        type="button"
-                        className="quick-message-music-badge"
-                        title={
-                          occupant.isLocal
-                            ? `停止本次音乐：${quickMusic.title}`
-                            : `屏蔽${quickMusic.nickname}本次音乐`
-                        }
-                        aria-label={
-                          occupant.isLocal ? "停止本次音乐" : `屏蔽${quickMusic.nickname}本次音乐`
-                        }
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onMuteQuickMusic?.(quickMusic);
-                        }}
-                      >
-                        <Music2 aria-hidden="true" />
-                        <i aria-hidden="true" />
-                      </button>
-                    ) : null}
-                    {occupant.musicActivity ? (
-                      <MusicActivityBadge activity={occupant.musicActivity} />
-                    ) : null}
-                  </div>
-                </motion.div>
-              );
-            })}
-          </AnimatePresence>
-        </div>
-
         <AnimatePresence>
           {visibleMembers.map((member, memberIndex) => {
             const zone = resolvedMemberZones.get(member.id) ?? "gameDesk1";
             const awayIndex = awayMembers.findIndex((candidate) => candidate.id === member.id);
+            const greeting = newestReactions.find((reaction) => {
+              const target = readGreetingTarget(reaction.targetPeerId);
+              return (
+                target &&
+                visibleMemberById.has(target) &&
+                visibleMemberById.has(reaction.peerId) &&
+                (reaction.peerId === member.id || target === member.id) &&
+                Date.now() - Date.parse(reaction.createdAt) < 1_800
+              );
+            });
+            const greetingPartnerId =
+              greeting &&
+              (greeting.peerId === member.id
+                ? readGreetingTarget(greeting.targetPeerId)
+                : greeting.peerId);
+            const greetingPartnerZone =
+              greetingPartnerId && resolvedMemberZones.get(greetingPartnerId);
+            const greetingOffset = greetingPartnerZone
+              ? characterPositions[greetingPartnerZone].left - characterPositions[zone].left
+              : 0;
             return (
               <SceneCharacter
                 key={sceneRenderKeyByMemberId.get(member.id) ?? member.id}
-                member={member}
+                member={presentedAvailability.get(member.id) ?? member}
                 avatarId={visibleAvatars.get(member.id) ?? "fox"}
                 shouldReduceMotion={shouldReduceMotion}
                 awayIndex={Math.max(0, awayIndex)}
@@ -664,6 +605,13 @@ export const TeamIsland = ({
                 isWelcoming={welcomingMemberIds.has(member.id)}
                 isScreenSharing={screenSharingSet.has(member.id)}
                 idleAction={coordinatedIdleActions[member.id]}
+                greetingId={greeting?.id}
+                greetingSide={
+                  greetingOffset < 0 || (!greetingOffset && greeting?.peerId !== member.id)
+                    ? "left"
+                    : "right"
+                }
+                pauseDecorativeMotion={pauseVisualMotion || isRoomPageObscured || !isPageVisible}
                 reactions={reactions
                   .filter(
                     (reaction) =>
@@ -672,6 +620,10 @@ export const TeamIsland = ({
                   )
                   .slice(-3)}
                 chatBubble={chatBubbleByPeerId.get(member.id)}
+                quickMusic={activeQuickMusic?.peerId === member.id ? activeQuickMusic : undefined}
+                onMuteQuickMusic={
+                  activeQuickMusic?.peerId === member.id ? onMuteQuickMusic : undefined
+                }
                 onReact={onReact}
                 onVolumeChange={onVolumeChange}
                 onSettled={handleMemberSettled}
@@ -681,6 +633,16 @@ export const TeamIsland = ({
           })}
         </AnimatePresence>
       </div>
+      <div className="room-scene-controls" role="group" aria-label="房间布置">
+        <RoomFestivalPreviewControl />
+        <RoomMoodPicker value={mood} onChange={setMoodPreview} />
+      </div>
     </div>
   );
 };
+
+export const TeamIsland = (props: Parameters<typeof TeamIslandScene>[0]) => (
+  <RoomFestivalPreviewProvider>
+    <TeamIslandScene {...props} />
+  </RoomFestivalPreviewProvider>
+);

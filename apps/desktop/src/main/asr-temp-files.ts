@@ -2,6 +2,11 @@ import { randomUUID } from "node:crypto";
 import { lstat, readdir, unlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import {
+  STORAGE_AUTOMATIC_IDLE_DAYS,
+  STORAGE_DAY_MS,
+  STORAGE_MANUAL_IDLE_DAYS,
+} from "@private-voice/shared/constants/storage-maintenance";
 
 import { temporaryRecordingName } from "./asr-benchmark-runtime";
 
@@ -29,8 +34,8 @@ const isOwnedWavName = (name: string): boolean => {
     return part.length === length && /^[a-f0-9]+$/iu.test(part);
   });
 };
-const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1_000;
-const MAX_REMOVALS_PER_RUN = 100;
+export const ASR_TEMP_STALE_AFTER_MS = STORAGE_AUTOMATIC_IDLE_DAYS * STORAGE_DAY_MS;
+export const ASR_TEMP_MAX_REMOVALS_PER_RUN = 100;
 const processIsAlive = (pid: number): boolean => {
   if (!Number.isSafeInteger(pid) || pid <= 0) return true;
   try {
@@ -52,8 +57,14 @@ export const pruneStaleAsrTempFiles = async (
   directory = asrTemporaryDirectory(),
   now = Date.now(),
   isProcessAlive = processIsAlive,
+  options: { staleAfterMs?: number; preview?: boolean; allowed?: () => boolean } = {},
 ): Promise<AsrTempCleanupResult> => {
   const result: AsrTempCleanupResult = { examined: 0, removed: 0, removedBytes: 0 };
+  const parent = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (!parent?.isDirectory() || parent.isSymbolicLink()) return result;
   const entries = await readdir(directory, { withFileTypes: true }).catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return [];
@@ -61,16 +72,21 @@ export const pruneStaleAsrTempFiles = async (
     },
   );
   for (const entry of entries) {
-    if (result.removed >= MAX_REMOVALS_PER_RUN) break;
+    if (result.removed >= ASR_TEMP_MAX_REMOVALS_PER_RUN) break;
     if (!entry.isFile() || !isOwnedWavName(entry.name)) continue;
     const parts = entry.name.slice(0, -4).split("-");
-    if (parts.length === 8 && isProcessAlive(Number(parts[2]))) continue;
+    if (isProcessAlive(Number(parts[2]))) continue;
     result.examined++;
     const target = path.join(directory, entry.name);
     const info = await lstat(target).catch(() => undefined);
-    if (!info?.isFile() || info.isSymbolicLink() || now - info.mtimeMs < STALE_AFTER_MS) continue;
+    const age = options.staleAfterMs ?? ASR_TEMP_STALE_AFTER_MS;
+    // Legacy names lack a job identifier, so explicit cleanup keeps the old age cutoff.
+    const minimumAge =
+      parts.length === 3 ? Math.max(age, STORAGE_MANUAL_IDLE_DAYS * STORAGE_DAY_MS) : age;
+    if (!info?.isFile() || info.isSymbolicLink() || now - info.mtimeMs < minimumAge) continue;
     try {
-      await unlink(target);
+      if (options.allowed && !options.allowed()) break;
+      if (!options.preview) await unlink(target);
       result.removed++;
       result.removedBytes += info.size;
     } catch {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, rm, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import {
@@ -21,6 +21,19 @@ const recap = (description: string) => ({
   keywords: [],
 });
 const now = Date.parse("2026-10-02T12:00:00+08:00");
+
+test("daily commentary keeps complete paragraphs beyond the old 180 character limit", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-report-paragraphs-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const destination = path.join(directory, "reports.json");
+  const store = await DailyRoomReportStore.create(destination);
+  store.publishRecordingRecap(roomA, "2026-10-01", recap("一起玩游戏"), now);
+  const text = `${"大家聊着游戏和生活。".repeat(20)}\n最后约好下次继续。`;
+  assert(store.setCommentary(roomA, "2026-10-01", text, now));
+  await store.flushWrites();
+  const restored = await DailyRoomReportStore.create(destination);
+  assert.equal(restored.getHistory(roomA, now)[0]?.commentary, text);
+});
 
 test("daily summary prompt uses only the room's uploaded summaries and rejects stale commentary", async () => {
   const store = await DailyRoomReportStore.create();
@@ -63,6 +76,41 @@ test("daily summary keeps a single grounded moment and skips model calls for sta
   assert.equal(store.getHistory(roomA, now)[0]?.commentary, moment);
   await commentary.ensure(store.getHistory(roomA, now)[0]!);
   assert.equal(calls, 1);
+});
+
+test("a truncated stored report is rewritten from recorded events after an incomplete response", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-report-cutoff-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const destination = path.join(directory, "reports.json");
+  const date = "2026-10-01";
+  const landing = Date.parse("2026-10-01T21:40:00+08:00");
+  const early = "下午一起打游戏。";
+  const late = "晚上确认周末继续联机。";
+  const original = await DailyRoomReportStore.create(destination);
+  original.publishChronicleRecap(roomA, "early", early, landing - 4 * 60 * 60_000, now);
+  original.publishChronicleRecap(roomA, "late", late, landing, now);
+  assert(original.setCommentary(roomA, date, early, now));
+  await original.flushWrites();
+  const disk = JSON.parse(await readFile(destination, "utf8"));
+  disk.rooms[roomA][date].commentary = early + "\n最后";
+  await writeFile(destination, JSON.stringify(disk));
+  const store = await DailyRoomReportStore.create(destination);
+  const report = store.getHistory(roomA, now)[0]!;
+  assert.equal(report.commentary, early + "\n最后");
+  assert.equal(store.setCommentary(roomA, date, "晚上确认了一件事。最后", now), false);
+
+  let calls = 0;
+  const service = new DailyRoomCommentaryService(Promise.resolve(store), {
+    isConfigured: () => true,
+    execute: async ({ prompt }) => {
+      assert.ok(prompt.includes(late));
+      return JSON.stringify({ commentary: ++calls === 1 ? early + "\n最后" : early + "\n" + late });
+    },
+  });
+  await service.ensure(report);
+  assert.equal(calls, 2);
+  assert.equal(store.getHistory(roomA, now)[0]?.commentary, early + "\n" + late);
+  await store.flushWrites();
 });
 
 test("waiting for summary persistence keeps live game and room counters running", async (t) => {

@@ -1,18 +1,5 @@
 import { cn } from "@private-voice/ui";
-import {
-  Bell,
-  Circle,
-  Headphones,
-  LogOut,
-  Mic,
-  MicOff,
-  MonitorUp,
-  ScreenShare,
-  Square,
-  UserPlus,
-  Volume2,
-  VolumeX,
-} from "lucide";
+import { Bell, Circle, Headphones, LogOut, MonitorUp, ScreenShare, Square, UserPlus } from "lucide";
 
 import { MorphingIcon } from "./MorphingIcon";
 
@@ -245,12 +232,8 @@ const iconArtwork = (name: AnimatedControlIconName, active: boolean) => {
   }
 };
 
-const morphIconArtwork = (name: AnimatedControlIconName, active: boolean, muted: boolean) => {
+const morphIconArtwork = (name: AnimatedControlIconName, active: boolean) => {
   switch (name) {
-    case "mic":
-      return muted ? MicOff : Mic;
-    case "speaker":
-      return muted ? VolumeX : Volume2;
     case "record":
       return active ? Square : Circle;
     case "screen-share":
@@ -274,7 +257,7 @@ export const AnimatedControlIcon = ({
   muted = false,
   className,
 }: AnimatedControlIconProps) => {
-  const morphIcon = morphIconArtwork(name, active, muted);
+  const morphIcon = morphIconArtwork(name, active);
   const sharedClassName = cn("animated-control-icon", `animated-control-icon--${name}`, className);
   const sharedProps = {
     className: sharedClassName,

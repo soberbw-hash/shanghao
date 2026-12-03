@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import {
-  BrainCircuit,
   ChevronDown,
   Download,
+  AudioLines,
+  FileText,
   MoreHorizontal,
   Pause,
   Play,
@@ -21,11 +22,7 @@ import type {
   AiVoiceMemorySnapshot,
   AppSettings,
 } from "@private-voice/shared";
-import {
-  AI_ASR_MODEL_GROUPS,
-  AI_ASR_MODEL_NAMES,
-  DEFAULT_AI_ASR_MODEL_ID,
-} from "@private-voice/shared";
+import { AI_ASR_MODEL_GROUPS, AI_ASR_MODEL_NAMES } from "@private-voice/shared";
 
 import { modelPhaseLabel, modelProgressPercent } from "../../features/ai/modelDownloadPresentation";
 import { playUiSound } from "../../features/audio/uiSound";
@@ -38,12 +35,18 @@ import { SettingsItemRow } from "./SettingsItemRow";
 import { TranscriptionSourceOptions } from "./TranscriptionSourceOptions";
 import { SettingsSection } from "./SettingsSection";
 import { CloudLocalAssistControl } from "./CloudLocalAssistControl";
+import {
+  AssistantStreamingPicker,
+  AssistantStreamingDownloads,
+  useAssistantStreamingDownloads,
+} from "./AssistantStreamingSettings";
 import type { ToastMessage } from "../../store/appStore";
 import { toUserFacingError } from "../../utils/userFacingError";
 import { canReuseTextProviderKey, type TextModelPreset } from "../../features/ai/textModelPreset";
 
 interface AiVoiceMemorySettingsCardProps {
   isActive?: boolean;
+  onContentReady?: () => void;
   settings: AppSettings;
   onChange: (patch: Partial<AppSettings>) => Promise<void> | void;
   pushToast: (toast: Omit<ToastMessage, "id">) => void;
@@ -242,6 +245,7 @@ export const AiVoiceMemorySettingsCard = ({
   settings,
   onChange,
   pushToast,
+  onContentReady,
 }: AiVoiceMemorySettingsCardProps) => {
   const reduceMotion = usePrefersReducedMotion();
   const [snapshot, setSnapshot] = useState<AiVoiceMemorySnapshot | undefined>(
@@ -250,12 +254,14 @@ export const AiVoiceMemorySettingsCard = ({
   const [snapshotUnavailable, setSnapshotUnavailable] = useState(false);
   const [busyModel, setBusyModel] = useState<AiModelId>();
   const modelInUse = !snapshot || Boolean(snapshot.modelConfigurationBusy);
+  const streamingDownloads = useAssistantStreamingDownloads(isActive);
   const [pendingDeleteModel, setPendingDeleteModel] = useState<AiModelStatus>();
   const [runtimeStatus, setRuntimeStatus] = useState<AiRuntimeStatus>();
   const [customProvider, setCustomProvider] = useState<AiCustomProviderStatus>();
   const [transcriptionStatus, setTranscriptionStatus] = useState<AiTranscriptionProviderStatus>();
   const [providerReload, setProviderReload] = useState(0);
   const [textConfigError, setTextConfigError] = useState(false);
+  const [hasReadTextConfig, setHasReadTextConfig] = useState(false);
   const [transcriptionConfigState, setTranscriptionConfigState] = useState<
     "loading" | "ready" | "error"
   >("loading");
@@ -296,8 +302,8 @@ export const AiVoiceMemorySettingsCard = ({
     if (!isActive) return;
     let active = true;
     setTextConfigError(false);
-    void window.desktopApi.ai
-      .getCustomProvider()
+    void Promise.resolve()
+      .then(() => window.desktopApi.ai.getCustomProvider())
       .then((status) => {
         if (!active) return;
         setCustomProvider(status);
@@ -314,6 +320,9 @@ export const AiVoiceMemorySettingsCard = ({
           title: "自定义 API 配置无法读取",
           description: "原配置文件已保留，请检查系统加密存储或磁盘权限。",
         });
+      })
+      .finally(() => {
+        if (active) setHasReadTextConfig(true);
       });
     return () => {
       active = false;
@@ -323,8 +332,8 @@ export const AiVoiceMemorySettingsCard = ({
   useEffect(() => {
     if (!isActive) return;
     let active = true;
-    void window.desktopApi.ai
-      .getTranscriptionProvider()
+    void Promise.resolve()
+      .then(() => window.desktopApi.ai.getTranscriptionProvider())
       .then((status) => {
         if (!active) return;
         setTranscriptionStatus(status);
@@ -463,6 +472,7 @@ export const AiVoiceMemorySettingsCard = ({
     let active = true;
     const aiApi = window.desktopApi.ai;
     if (!aiApi || typeof aiApi.getSnapshot !== "function" || typeof aiApi.onStatus !== "function") {
+      setSnapshotUnavailable(true);
       pushToast({
         tone: "neutral",
         title: "需要重新打开上号",
@@ -492,6 +502,24 @@ export const AiVoiceMemorySettingsCard = ({
       unsubscribe();
     };
   }, [isActive, pushToast]);
+
+  useLayoutEffect(() => {
+    if (
+      isActive &&
+      (snapshot || snapshotUnavailable) &&
+      hasReadTextConfig &&
+      transcriptionConfigState !== "loading"
+    ) {
+      onContentReady?.();
+    }
+  }, [
+    hasReadTextConfig,
+    isActive,
+    onContentReady,
+    snapshot,
+    snapshotUnavailable,
+    transcriptionConfigState,
+  ]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -557,8 +585,7 @@ export const AiVoiceMemorySettingsCard = ({
     }
   }, [snapshot]);
 
-  // Pin the recommendation at the top of its group. Selection and download
-  // state never move a card the user is looking at.
+  // Keep download rows in their group order as status changes.
   const asrModels = models.filter((model) => model.category === "asr");
   const supportModels = models.filter((model) => model.category === "support");
   const selectedAsr = asrModels.find((model) => model.id === settings.aiAsrModel);
@@ -623,10 +650,6 @@ export const AiVoiceMemorySettingsCard = ({
   };
 
   const renderModel = (model: AiModelStatus) => {
-    const selectable = model.category === "asr";
-    const selected =
-      settings.aiTranscriptionProvider === "local" && model.id === settings.aiAsrModel;
-    const recommended = model.id === DEFAULT_AI_ASR_MODEL_ID;
     const tags = MODEL_TAGS[model.id] ?? [];
     const dependencyPending = Boolean(
       model.dependencies?.some((dependencyId) => {
@@ -634,11 +657,6 @@ export const AiVoiceMemorySettingsCard = ({
         return !dependency || dependency.phase !== "installed" || !dependency.runtimeReady;
       }),
     );
-    // Only an installed and runnable ASR model has a card-level selection target.
-    // Download/repair/delete remain a separate action segment and must never be
-    // intercepted by the transparent selection layer.
-    const canSelect =
-      selectable && Boolean(model.activeRevision && model.runtimeReady && !dependencyPending);
     const showProgress =
       model.totalBytes > 0 && model.phase !== "not_installed" && model.phase !== "installed";
     const compactStatus = model.errorMessage
@@ -703,120 +721,77 @@ export const AiVoiceMemorySettingsCard = ({
       .filter(Boolean)
       .join("\n");
     return (
-      <article
-        className={`ai-model-card is-${model.category}${canSelect ? " is-selectable" : ""}${selected ? " is-selected" : ""}${recommended ? " is-recommended" : ""}`}
+      <li
+        className="ai-download-row"
         data-model-id={model.id}
         data-model-phase={model.phase}
         title={technicalDetails}
-        aria-busy={
-          model.phase === "queued" ||
-          model.phase === "downloading" ||
-          model.phase === "checking" ||
-          model.phase === "verifying" ||
-          model.phase === "preparing"
-        }
         key={model.id}
       >
-        {canSelect ? (
-          <button
-            type="button"
-            className="ai-model-select-hit"
-            aria-label={selected ? `${model.name}，当前使用` : `切换为 ${model.name}`}
-            aria-pressed={selected}
-            disabled={modelInUse || busyModel === model.id || selected}
-            onClick={() => chooseAsrModel(model)}
+        <span className="ai-download-identity">
+          <strong>{ASR_PROFILES[model.id as AiAsrModelId]?.label ?? model.name}</strong>
+          <small>
+            {model.category === "asr" ? "录音库转录" : "录音时间轴对齐"} ·{" "}
+            {formatBytes(model.approximateBytes)}
+            {ASR_PROFILES[model.id as AiAsrModelId] ? ` · ${model.name}` : ""}
+          </small>
+        </span>
+        <span
+          className={model.phase === "installed" ? "ai-download-installed" : "ai-download-status"}
+        >
+          {modelPhaseLabel(model)}
+        </span>
+        <div className="ai-download-actions">
+          <ModelActions
+            model={model}
+            busy={busyModel === model.id}
+            dependencyPending={dependencyPending}
+            onAction={(action) => void controlModel(model, action)}
           />
-        ) : null}
-        <div className="ai-model-copy">
-          <div className="ai-model-header">
-            <div className="ai-model-title-row">
-              <span className="ai-model-icon" aria-hidden="true">
-                <BrainCircuit />
-              </span>
-              <div className="ai-model-primary">
-                <div className="ai-model-name-line">
-                  <h3 className="text-balance">
-                    {ASR_PROFILES[model.id as AiAsrModelId]?.label ?? model.name}
-                  </h3>
-                  {recommended ? (
-                    <span
-                      className="ai-model-recommendation"
-                      title="新建配置默认选择；已有选择不会改变"
-                    >
-                      默认推荐
-                    </span>
-                  ) : null}
-                </div>
-                <p className="ai-model-summary text-pretty">
-                  {ASR_PROFILES[model.id as AiAsrModelId]?.description ?? model.purpose} · 约{" "}
-                  {formatBytes(model.approximateBytes)}
-                  {ASR_PROFILES[model.id as AiAsrModelId] ? ` · ${model.name}` : ""}
-                </p>
-              </div>
-              {model.hardwareFit?.blocked && (
-                <small title={model.hardwareFit.message}>当前可用显存不足，建议使用云端</small>
-              )}
-              <strong className={`ai-model-phase is-${selected ? "selected" : model.phase}`}>
-                {selected
-                  ? canSelect
-                    ? "当前使用"
-                    : `已选 · ${modelPhaseLabel(model)}`
-                  : modelPhaseLabel(model)}
-              </strong>
-            </div>
-            <div className="ai-model-actions">
-              <ModelActions
-                model={model}
-                busy={busyModel === model.id}
-                dependencyPending={dependencyPending}
-                onAction={(action) => void controlModel(model, action)}
-              />
-            </div>
-          </div>
-          <div
-            className={`ai-model-card-footer${
-              compactStatus
-                ? model.errorMessage || model.runtimeMetrics?.phase === "error"
-                  ? " is-error"
-                  : " is-info"
-                : ""
-            }`}
-            aria-live={model.errorMessage ? "polite" : "off"}
-          >
-            {showProgress ? (
-              <div className="ai-model-progress-wrap">
-                <div
-                  className="ai-model-progress"
-                  role="progressbar"
-                  aria-label={`${model.name} 下载进度`}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={modelProgressPercent(model)}
-                >
-                  <span style={{ transform: `scaleX(${modelProgressPercent(model) / 100})` }} />
-                </div>
-                <small className="tabular-nums">
-                  {modelProgressPercent(model)}% · {formatBytes(model.downloadedBytes)} /{" "}
-                  {formatBytes(model.totalBytes)}
-                  {model.phase === "verifying"
-                    ? " · 正在校验"
-                    : model.phase === "preparing"
-                      ? " · 正在准备"
-                      : ""}
-                  {model.phase === "downloading" && model.bytesPerSecond
-                    ? ` · ${formatBytes(model.bytesPerSecond)}/s${snapshot?.scheduler.gameActive ? "（游戏中已降速）" : ""}`
-                    : ""}
-                </small>
-              </div>
-            ) : null}
-            {compactStatus ? (
-              <p className="ai-model-card-status" title={technicalDetails}>
-                {compactStatus}
-              </p>
-            ) : null}
-          </div>
         </div>
-      </article>
+        <div
+          className={`ai-model-card-footer${
+            compactStatus
+              ? model.errorMessage || model.runtimeMetrics?.phase === "error"
+                ? " is-error"
+                : " is-info"
+              : ""
+          }`}
+          aria-live={model.errorMessage ? "polite" : "off"}
+        >
+          {showProgress ? (
+            <div className="ai-model-progress-wrap">
+              <div
+                className="ai-model-progress"
+                role="progressbar"
+                aria-label={`${model.name} 下载进度`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={modelProgressPercent(model)}
+              >
+                <span style={{ transform: `scaleX(${modelProgressPercent(model) / 100})` }} />
+              </div>
+              <small className="tabular-nums">
+                {modelProgressPercent(model)}% · {formatBytes(model.downloadedBytes)} /{" "}
+                {formatBytes(model.totalBytes)}
+                {model.phase === "verifying"
+                  ? " · 正在校验"
+                  : model.phase === "preparing"
+                    ? " · 正在准备"
+                    : ""}
+                {model.phase === "downloading" && model.bytesPerSecond
+                  ? ` · ${formatBytes(model.bytesPerSecond)}/s${snapshot?.scheduler.gameActive ? "（游戏中已降速）" : ""}`
+                  : ""}
+              </small>
+            </div>
+          ) : null}
+          {compactStatus ? (
+            <p className="ai-model-card-status" title={technicalDetails}>
+              {compactStatus}
+            </p>
+          ) : null}
+        </div>
+      </li>
     );
   };
 
@@ -921,274 +896,372 @@ export const AiVoiceMemorySettingsCard = ({
             {snapshot ? "有 AI 任务正在使用模型，完成后即可切换配置。" : "正在读取模型配置…"}
           </p>
         )}
-        <div className="ai-model-provider-grid mt-3">
-          <fieldset
-            className="ai-model-provider-panel"
-            disabled={modelInUse}
-            aria-label="文本整理与问答模型"
-            title={modelInUse ? "模型配置暂时锁定" : undefined}
-          >
-            <h4>文本整理与问答</h4>
-            <p>只处理文字，用于摘要、融合校对与问答。当前使用：{textModelName}。</p>
-            {textConfigError ? (
-              <p role="alert">
-                本机密钥配置读取失败，原文件已保留。
-                <button type="button" onClick={() => setProviderReload((n) => n + 1)}>
-                  重试读取
-                </button>
-              </p>
-            ) : null}
-            <select
-              className="ai-processing-select"
+        <section aria-labelledby="ai-model-selection-title">
+          <h3 id="ai-model-selection-title" className="ai-model-section-title">
+            选择模型
+          </h3>
+          <div className="ai-model-provider-list">
+            <fieldset
+              className="ai-model-provider-panel"
+              disabled={modelInUse}
               aria-label="文本整理与问答模型"
-              value={textPreset}
-              disabled={savingCustomProvider}
-              onChange={(event) => {
-                const value = event.target.value as NonNullable<AppSettings["aiTextModelPreset"]>;
-                textPresetEdited.current = true;
-                setTextPreset(value);
-                setCustomApiKey("");
-              }}
+              title={modelInUse ? "模型配置暂时锁定" : undefined}
             >
-              <option value="cloud">内置云端模型</option>
-              <option value="custom">自定义 API</option>
-            </select>
-            {textPreset === "cloud" ? (
-              <div className="ai-provider-config-note">
-                <p>开发者提供；登录后自动生成摘要，房间问答使用当前房间的记忆。</p>
-                <Button
-                  aria-label="保存文本模型配置"
-                  disabled={savingCustomProvider}
-                  onClick={() => void saveCustomProvider()}
-                >
-                  保存
-                </Button>
-              </div>
-            ) : customProvider && !textConfigError ? (
-              <div className="ai-provider-config-note">
-                <div className="ai-provider-fields">
-                  <label className="min-w-0 flex-1 text-sm font-medium text-[#26364d]">
-                    API 地址
-                    <input
-                      className="mt-1 w-full rounded-xl border border-[#d7e4f4] bg-white px-3 py-2 text-sm"
-                      value={customBaseUrl}
-                      disabled={savingCustomProvider}
-                      onChange={(event) => {
-                        setCustomBaseUrl(event.target.value);
-                        setTextPreset("custom");
-                      }}
-                      placeholder="https://api.example.com/v1"
-                    />
-                  </label>
-                  <label className="min-w-0 flex-1 text-sm font-medium text-[#26364d]">
-                    模型名称
-                    <input
-                      className="mt-1 w-full rounded-xl border border-[#d7e4f4] bg-white px-3 py-2 text-sm"
-                      value={customModel}
-                      disabled={savingCustomProvider}
-                      onChange={(event) => {
-                        setCustomModel(event.target.value);
-                        setTextPreset("custom");
-                      }}
-                      placeholder="模型 ID"
-                    />
-                  </label>
-                  <label className="min-w-0 flex-1 text-sm font-medium text-[#26364d]">
-                    API 密钥
-                    <input
-                      className="mt-1 w-full rounded-xl border border-[#d7e4f4] bg-white px-3 py-2 text-sm"
-                      type="password"
-                      autoComplete="off"
-                      value={customApiKey}
-                      disabled={savingCustomProvider}
-                      onChange={(event) => setCustomApiKey(event.target.value)}
-                      placeholder={
-                        canReuseTextProviderKey(customProvider, customBaseUrl)
-                          ? "已保存；留空不修改"
-                          : "请输入此服务的密钥"
-                      }
-                    />
-                  </label>
-                  <div className="ai-provider-form-actions">
-                    <Button
-                      aria-label="保存文本模型配置"
-                      disabled={
-                        savingCustomProvider ||
-                        (!customApiKey.trim() &&
-                          !canReuseTextProviderKey(customProvider, customBaseUrl))
-                      }
-                      onClick={() => void saveCustomProvider()}
-                    >
-                      保存
-                    </Button>
-                    {customProvider?.configured ? (
-                      <Button
-                        variant="ghost"
+              <div className="ai-provider-row">
+                <header className="ai-provider-heading">
+                  <span className="ai-provider-icon">
+                    <FileText size={17} aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h4>文本整理与问答</h4>
+                    <p>用于摘要、转录校对和房间问答。</p>
+                  </div>
+                </header>
+                <div className="ai-provider-controls">
+                  <div className="ai-provider-control-row">
+                    <label className="ai-provider-field">
+                      <span>文本模型</span>
+                      <select
+                        className="ai-processing-select"
+                        aria-label="文本整理与问答模型"
+                        value={textPreset}
                         disabled={savingCustomProvider}
-                        onClick={() => {
-                          void window.desktopApi.ai.clearCustomProvider().then(() => {
-                            setCustomProvider({ configured: false, hasApiKey: false });
-                            setCustomApiKey("");
-                          });
+                        onChange={(event) => {
+                          const value = event.target.value as NonNullable<
+                            AppSettings["aiTextModelPreset"]
+                          >;
+                          textPresetEdited.current = true;
+                          setTextPreset(value);
+                          setCustomApiKey("");
                         }}
                       >
-                        清除
+                        <option value="cloud">内置云端模型</option>
+                        <option value="custom">自定义 API</option>
+                      </select>
+                    </label>
+                    {textPreset === "cloud" ? (
+                      <Button
+                        className="ai-provider-inline-save"
+                        aria-label="保存文本模型配置"
+                        disabled={savingCustomProvider}
+                        onClick={() => void saveCustomProvider()}
+                      >
+                        保存
                       </Button>
                     ) : null}
                   </div>
+                  {textConfigError ? (
+                    <p className="ai-provider-config-note" role="alert">
+                      本机密钥配置读取失败，原文件已保留。
+                      <button type="button" onClick={() => setProviderReload((n) => n + 1)}>
+                        重试读取
+                      </button>
+                    </p>
+                  ) : null}
+                  {textPreset === "cloud" ? (
+                    <p className="ai-provider-config-note">
+                      登录后自动生成摘要，房间问答使用当前房间的记忆。
+                    </p>
+                  ) : customProvider && !textConfigError ? (
+                    <div className="ai-provider-config-note">
+                      <div className="ai-provider-fields">
+                        <label>
+                          API 地址
+                          <input
+                            className="ai-provider-key-input"
+                            value={customBaseUrl}
+                            disabled={savingCustomProvider}
+                            onChange={(event) => {
+                              setCustomBaseUrl(event.target.value);
+                              setTextPreset("custom");
+                            }}
+                            placeholder="https://api.example.com/v1"
+                          />
+                        </label>
+                        <label>
+                          模型名称
+                          <input
+                            className="ai-provider-key-input"
+                            value={customModel}
+                            disabled={savingCustomProvider}
+                            onChange={(event) => {
+                              setCustomModel(event.target.value);
+                              setTextPreset("custom");
+                            }}
+                            placeholder="模型 ID"
+                          />
+                        </label>
+                        <label>
+                          API 密钥
+                          <input
+                            className="ai-provider-key-input"
+                            type="password"
+                            autoComplete="off"
+                            value={customApiKey}
+                            disabled={savingCustomProvider}
+                            onChange={(event) => setCustomApiKey(event.target.value)}
+                            placeholder={
+                              canReuseTextProviderKey(customProvider, customBaseUrl)
+                                ? "已保存；留空不修改"
+                                : "请输入此服务的密钥"
+                            }
+                          />
+                        </label>
+                        <div className="ai-provider-form-actions">
+                          <Button
+                            aria-label="保存文本模型配置"
+                            disabled={
+                              savingCustomProvider ||
+                              (!customApiKey.trim() &&
+                                !canReuseTextProviderKey(customProvider, customBaseUrl))
+                            }
+                            onClick={() => void saveCustomProvider()}
+                          >
+                            保存
+                          </Button>
+                          {customProvider?.configured ? (
+                            <Button
+                              variant="ghost"
+                              disabled={savingCustomProvider}
+                              onClick={() => {
+                                void window.desktopApi.ai.clearCustomProvider().then(() => {
+                                  setCustomProvider({ configured: false, hasApiKey: false });
+                                  setCustomApiKey("");
+                                });
+                              }}
+                            >
+                              清除
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                      <p>密钥经 Windows 加密并存于本机，正式版与开发版分开保存。</p>
+                    </div>
+                  ) : null}
                 </div>
-                <p className="mt-2 text-xs leading-5 text-[#718096]">
-                  密钥经 Windows 加密，仅保存在本机；正式版与开发版独立保存，不会同步到服务器。
-                </p>
               </div>
-            ) : null}
-          </fieldset>
-          <fieldset
-            className="ai-model-provider-panel"
-            disabled={modelInUse}
-            aria-label="语音转录模型"
-            title={modelInUse ? "AI 任务进行中，结束后可切换模型" : undefined}
-          >
-            <h4>语音转文字</h4>
-            <p>云端识别音频；本地模型可单独转录或辅助校对时间轴。</p>
-            <select
-              className="ai-processing-select"
-              aria-label="语音转录模型来源"
-              value={
-                transcriptionProvider === "cloud" && (settings.isAiCloudLocalAssistEnabled ?? true)
-                  ? "hybrid"
-                  : transcriptionProvider
-              }
-              onChange={(event) => {
-                setTranscriptionApiKey("");
-                void onChange({
-                  aiTranscriptionProvider: event.target.value === "custom" ? "custom" : "cloud",
-                  isAiCloudLocalAssistEnabled: event.target.value === "hybrid",
-                });
-              }}
-            >
-              <TranscriptionSourceOptions isOffline={transcriptionProvider === "local"} />
-            </select>
-            <CloudLocalAssistControl
-              settings={settings}
+            </fieldset>
+            <fieldset
+              className="ai-model-provider-panel"
               disabled={modelInUse}
-              models={models}
-              onChange={(patch) => void onChange(patch)}
-            />
-            {transcriptionProvider !== "local" && transcriptionConfigState !== "ready" ? (
-              <div className="ai-provider-config-note" role="status">
-                <span>
-                  {transcriptionConfigState === "loading"
-                    ? "正在读取本机密钥配置…"
-                    : "密钥配置读取失败，原文件已保留；这不代表密钥已丢失。"}
-                </span>
-                {transcriptionConfigState === "error" ? (
-                  <Button variant="ghost" onClick={() => setProviderReload((n) => n + 1)}>
-                    重试读取
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-            {transcriptionProvider === "cloud" && transcriptionConfigState === "ready" ? (
-              <div className="ai-provider-config-note">
-                <p>
-                  {transcriptionStatus?.cloudConfigured
-                    ? "开发者提供，登录后即可使用，无需填写密钥。"
-                    : transcriptionStatus?.cloudErrorCode === "cloud_asr_backend_upgrade_required"
-                      ? "云端转录接口尚未部署，需要更新服务器后台。暂时可使用本地模型或自定义语音 API。"
-                      : "服务器转录服务暂未就绪，请稍后重试或切换本地模型。"}
-                </p>
-              </div>
-            ) : null}
-            {transcriptionProvider === "custom" && transcriptionStatus?.customConfigUnreadable ? (
-              <p role="alert">
-                自定义密钥配置无法读取，原文件已保留。
-                <button type="button" onClick={() => setProviderReload((n) => n + 1)}>
-                  重试读取
-                </button>
-              </p>
-            ) : null}
-            {transcriptionProvider === "custom" &&
-            transcriptionConfigState === "ready" &&
-            !transcriptionStatus?.customConfigUnreadable ? (
-              <div className="ai-provider-config-note">
-                <div className="ai-provider-fields">
-                  <label>
-                    API 地址
-                    <input
-                      className="ai-provider-key-input"
-                      aria-label="转录 API 地址"
-                      value={transcriptionBaseUrl}
-                      onChange={(event) => setTranscriptionBaseUrl(event.target.value)}
-                      placeholder="https://api.example.com/v1"
-                    />
-                  </label>
-                  <label>
-                    模型名称
-                    <input
-                      className="ai-provider-key-input"
-                      aria-label="转录模型 ID"
-                      value={transcriptionModel}
-                      onChange={(event) => setTranscriptionModel(event.target.value)}
-                      placeholder="模型 ID"
-                    />
-                  </label>
-                  <label>
-                    API 密钥
-                    <input
-                      className="ai-provider-key-input"
-                      aria-label="转录 API 密钥"
-                      type="password"
-                      autoComplete="off"
-                      value={transcriptionApiKey}
-                      onChange={(event) => setTranscriptionApiKey(event.target.value)}
-                      placeholder={
-                        canReuseTranscriptionKey ? "已保存；留空不修改" : "请输入此服务的密钥"
-                      }
-                    />
-                  </label>
-                  <div className="ai-provider-form-actions">
-                    <Button
-                      disabled={
-                        savingTranscriptionProvider ||
-                        (!transcriptionApiKey.trim() && !canReuseTranscriptionKey)
-                      }
-                      onClick={() => void saveTranscriptionProvider("custom")}
-                    >
-                      保存转录 API
-                    </Button>
+              aria-label="语音转录模型"
+              title={modelInUse ? "AI 任务进行中，结束后可切换模型" : undefined}
+            >
+              <div className="ai-provider-row">
+                <header className="ai-provider-heading">
+                  <span className="ai-provider-icon">
+                    <AudioLines size={17} aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h4>语音转文字（录音库）</h4>
+                    <p>将已保存的录音转成文字稿。</p>
                   </div>
+                </header>
+                <div className="ai-provider-controls">
+                  <div className="ai-transcription-options">
+                    <label className="ai-provider-field">
+                      <span>识别方式</span>
+                      <select
+                        className="ai-processing-select"
+                        aria-label="语音转录模型来源"
+                        value={
+                          transcriptionProvider === "cloud" &&
+                          (settings.isAiCloudLocalAssistEnabled ?? true)
+                            ? "hybrid"
+                            : transcriptionProvider
+                        }
+                        onChange={(event) => {
+                          const source = event.target.value;
+                          if (source === "local") {
+                            const ready =
+                              asrModels.find(
+                                (item) =>
+                                  item.id === settings.aiAsrModel &&
+                                  item.activeRevision &&
+                                  item.runtimeReady,
+                              ) ??
+                              asrModels.find((item) => item.activeRevision && item.runtimeReady);
+                            if (ready) chooseAsrModel(ready);
+                            return;
+                          }
+                          setTranscriptionApiKey("");
+                          void onChange({
+                            aiTranscriptionProvider: source === "custom" ? "custom" : "cloud",
+                            isAiCloudLocalAssistEnabled: source === "hybrid",
+                          });
+                        }}
+                      >
+                        <TranscriptionSourceOptions
+                          isOffline={transcriptionProvider === "local"}
+                          allowOffline={asrModels.some(
+                            (item) => item.activeRevision && item.runtimeReady,
+                          )}
+                        />
+                      </select>
+                    </label>
+                    <CloudLocalAssistControl
+                      settings={settings}
+                      disabled={modelInUse}
+                      models={models}
+                      onChange={(patch) => void onChange(patch)}
+                    />
+                    {transcriptionProvider === "local" ? (
+                      <label className="ai-provider-field">
+                        <span>本地转录模型</span>
+                        <select
+                          value={settings.aiAsrModel}
+                          onChange={(event) => {
+                            const model = asrModels.find((item) => item.id === event.target.value);
+                            if (model) chooseAsrModel(model);
+                          }}
+                        >
+                          {AI_ASR_MODEL_GROUPS.map(({ label, ids }) => (
+                            <optgroup key={label} label={label}>
+                              {ids.map((id) => {
+                                const item = asrModels.find((candidate) => candidate.id === id);
+                                const ready = item?.activeRevision && item.runtimeReady;
+                                return (
+                                  <option
+                                    key={id}
+                                    value={id}
+                                    disabled={!ready && id !== settings.aiAsrModel}
+                                  >
+                                    {ASR_PROFILES[id]?.label ?? AI_ASR_MODEL_NAMES[id]}
+                                    {ready ? "" : " · 未就绪"}
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          ))}
+                        </select>
+                      </label>
+                    ) : null}
+                  </div>
+                  {transcriptionProvider !== "local" && transcriptionConfigState !== "ready" ? (
+                    <div className="ai-provider-config-note" role="status">
+                      <span>
+                        {transcriptionConfigState === "loading"
+                          ? "正在读取本机密钥配置…"
+                          : "密钥配置读取失败，原文件已保留；这不代表密钥已丢失。"}
+                      </span>
+                      {transcriptionConfigState === "error" ? (
+                        <Button variant="ghost" onClick={() => setProviderReload((n) => n + 1)}>
+                          重试读取
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {transcriptionProvider === "cloud" && transcriptionConfigState === "ready" ? (
+                    <div className="ai-provider-config-note">
+                      <p>
+                        {transcriptionStatus?.cloudConfigured
+                          ? "开发者提供，登录后即可使用，无需填写密钥。"
+                          : transcriptionStatus?.cloudErrorCode ===
+                              "cloud_asr_backend_upgrade_required"
+                            ? "云端转录接口尚未部署，需要更新服务器后台。暂时可使用本地模型或自定义语音 API。"
+                            : "服务器转录服务暂未就绪，请稍后重试或切换本地模型。"}
+                      </p>
+                    </div>
+                  ) : null}
+                  {transcriptionProvider === "custom" &&
+                  transcriptionStatus?.customConfigUnreadable ? (
+                    <p className="ai-provider-config-note" role="alert">
+                      自定义密钥配置无法读取，原文件已保留。
+                      <button type="button" onClick={() => setProviderReload((n) => n + 1)}>
+                        重试读取
+                      </button>
+                    </p>
+                  ) : null}
+                  {transcriptionProvider === "custom" &&
+                  transcriptionConfigState === "ready" &&
+                  !transcriptionStatus?.customConfigUnreadable ? (
+                    <div className="ai-provider-config-note">
+                      <div className="ai-provider-fields">
+                        <label>
+                          API 地址
+                          <input
+                            className="ai-provider-key-input"
+                            aria-label="转录 API 地址"
+                            value={transcriptionBaseUrl}
+                            onChange={(event) => setTranscriptionBaseUrl(event.target.value)}
+                            placeholder="https://api.example.com/v1"
+                          />
+                        </label>
+                        <label>
+                          模型名称
+                          <input
+                            className="ai-provider-key-input"
+                            aria-label="转录模型 ID"
+                            value={transcriptionModel}
+                            onChange={(event) => setTranscriptionModel(event.target.value)}
+                            placeholder="模型 ID"
+                          />
+                        </label>
+                        <label>
+                          API 密钥
+                          <input
+                            className="ai-provider-key-input"
+                            aria-label="转录 API 密钥"
+                            type="password"
+                            autoComplete="off"
+                            value={transcriptionApiKey}
+                            onChange={(event) => setTranscriptionApiKey(event.target.value)}
+                            placeholder={
+                              canReuseTranscriptionKey ? "已保存；留空不修改" : "请输入此服务的密钥"
+                            }
+                          />
+                        </label>
+                        <div className="ai-provider-form-actions">
+                          <Button
+                            disabled={
+                              savingTranscriptionProvider ||
+                              (!transcriptionApiKey.trim() && !canReuseTranscriptionKey)
+                            }
+                            onClick={() => void saveTranscriptionProvider("custom")}
+                          >
+                            保存转录 API
+                          </Button>
+                        </div>
+                      </div>
+                      <p>密钥经 Windows 加密，仅保存在本机。仅支持 HTTPS 地址。</p>
+                    </div>
+                  ) : null}
                 </div>
-                <p>密钥经 Windows 加密，仅保存在本机。仅支持 HTTPS 地址。</p>
               </div>
-            ) : null}
-          </fieldset>
-        </div>
-        <div className="ai-model-subgroup">
-          <div className="ai-model-subgroup-heading">
-            <strong>本地模型</strong>
+            </fieldset>
+            <AssistantStreamingPicker
+              model={settings.assistantStreamingModel}
+              status={streamingDownloads.status}
+              onChange={onChange}
+            />
           </div>
-          <div className="ai-model-management-grid">
+        </section>
+        <section className="ai-download-library" aria-labelledby="ai-download-title">
+          <h3 id="ai-download-title" className="ai-model-section-title">
+            模型下载
+          </h3>
+          <ul className="ai-download-list">
+            <AssistantStreamingDownloads {...streamingDownloads} />
             {AI_ASR_MODEL_GROUPS[0]!.ids
               .map((id) => asrModels.find((model) => model.id === id))
               .filter((model): model is AiModelStatus => Boolean(model))
               .map(renderModel)}
-          </div>
-        </div>
-        {AI_ASR_MODEL_GROUPS.slice(1).map(({ label, ids }) => (
-          <details className="ai-model-subgroup" key={label}>
-            <summary>{label}</summary>
-            <div className="ai-model-management-grid">
-              {asrModels
-                .filter((model) => (ids as readonly string[]).includes(model.id))
-                .map(renderModel)}
-            </div>
+          </ul>
+          {AI_ASR_MODEL_GROUPS.slice(1).map(({ label, ids }) => (
+            <details className="ai-model-subgroup" key={label}>
+              <summary>{label}</summary>
+              <ul className="ai-download-list">
+                {asrModels
+                  .filter((model) => (ids as readonly string[]).includes(model.id))
+                  .map(renderModel)}
+              </ul>
+            </details>
+          ))}
+          <details className="ai-model-subgroup is-compact">
+            <summary>共享组件</summary>
+            <ul className="ai-download-list">{supportModels.map(renderModel)}</ul>
           </details>
-        ))}
-        <details className="ai-model-subgroup is-compact">
-          <summary>共享组件</summary>
-          <div className="ai-model-management-grid">{supportModels.map(renderModel)}</div>
-        </details>
+        </section>
       </details>
 
       {pendingDeleteModel

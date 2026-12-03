@@ -1,0 +1,598 @@
+/* The pauses between these brief movements leave the room visually still. */
+@keyframes scene-curtain-breathe {
+  0%,
+  80%,
+  83%,
+  100% {
+    transform: none;
+  }
+  81.4% {
+    transform: translate3d(3px, 0, 0) rotate(1.2deg);
+  }
+}
+
+@keyframes scene-foreground-sway {
+  from {
+    transform: rotate(-0.7deg);
+  }
+  to {
+    transform: rotate(1.45deg);
+  }
+}
+
+.room-desk-light {
+  position: absolute;
+  inset: 43% -15% -19%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(ellipse, #ffe6b77a, transparent 66%);
+  opacity: 0;
+  transition: opacity 520ms ease;
+}
+
+.room-desk-light.is-on {
+  opacity: 0.54;
+}
+[data-shared-game="true"] .room-desk-light.is-on {
+  background: radial-gradient(ellipse, #b9f5e6a6, transparent 66%);
+  opacity: 0.82;
+}
+
+.room-scene-controls {
+  position: absolute;
+  top: 3%;
+  right: 2.5%;
+  z-index: 35;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.room-scene-control {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--room-ui-border, #cadbed) 40%, transparent);
+  border-radius: 10px;
+  color: color-mix(in srgb, var(--room-ui-ink, #244568) 67%, transparent);
+  background: color-mix(in srgb, var(--room-ui-raised, #eef6ff) 26%, transparent);
+  box-shadow: 0 1px 4px #24456812;
+}
+
+.room-scene-control:is(:hover, :focus-visible),
+.room-scene-control:has(+ :popover-open) {
+  color: var(--room-ui-ink, #244568);
+  background: color-mix(in srgb, var(--room-ui-raised, #eef6ff) 62%, transparent);
+}
+
+.room-scene-control:focus-visible {
+  outline: 2px solid #6099e1;
+  outline-offset: 2px;
+}
+
+.room-mood-trigger {
+  anchor-name: --room-mood-button;
+}
+.room-mood-options {
+  position: fixed;
+  inset: 16px 16px auto auto;
+  position-anchor: --room-mood-button;
+  top: calc(anchor(bottom) + 6px);
+  right: anchor(right);
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-inline flip-block;
+  margin: 0;
+  width: min(228px, calc(100cqw - 28px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid #cddff2;
+  border-radius: 12px;
+  color: var(--room-ui-ink, #244568);
+  background: #f3f8ff;
+  box-shadow: 0 9px 24px #2445682b;
+}
+.room-mood-options:popover-open {
+  display: grid;
+}
+.room-mood-options button {
+  padding: 6px 13px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+.room-mood-options button:is(:hover, [aria-pressed="true"]) {
+  background: #deecfa;
+}
+
+.room-mood-custom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 3px 3px 0;
+  padding: 8px 3px 3px;
+  border-top: 1px solid var(--room-ui-border, #cddff2);
+}
+
+.room-mood-custom label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.room-mood-custom select {
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid var(--room-ui-border, #cddff2);
+  border-radius: 7px;
+  color: inherit;
+  background: var(--room-ui-raised, #f3f8ff);
+}
+
+.room-mood-current {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.room-ball-play {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.room-ball {
+  position: absolute;
+  translate: -50% -50%;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+}
+.room-ball:active {
+  cursor: grabbing;
+}
+
+.room-ball[data-possession="ground"] {
+  cursor: pointer;
+}
+
+.room-ball[data-possession="ground"][data-moving] {
+  animation: room-ball-roam 11s linear infinite;
+}
+
+.room-ball[data-possession="ground"][data-moving] .room-ball-art {
+  animation: room-ball-spin 11s linear infinite;
+}
+
+.room-ball[data-possession="ground"]:is(:hover, :focus-visible),
+.room-ball[data-possession="ground"]:is(:hover, :focus-visible) .room-ball-art {
+  animation-play-state: paused;
+}
+
+.room-ball[data-possession="thrown"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.room-ball-floor-shadow {
+  position: absolute;
+  width: 27px;
+  height: 9px;
+  top: calc(50% + 4px);
+  left: calc(50% + 2px);
+  translate: -50% 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 43% 42%, #14223e8c, transparent 48%),
+    radial-gradient(
+      ellipse,
+      color-mix(in srgb, #243d6e50, #101e40a0 var(--room-ui-tint)),
+      transparent 72%
+    );
+}
+
+@keyframes room-ball-roam {
+  0%,
+  100% {
+    transform: translate3d(-6cqw, 2cqh, 0);
+  }
+  25% {
+    transform: translate3d(7cqw, -2.5cqh, 0);
+  }
+  49% {
+    transform: translate3d(14cqw, 3cqh, 0);
+  }
+  74% {
+    transform: translate3d(3cqw, 7cqh, 0);
+  }
+}
+
+@keyframes room-ball-spin {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  49% {
+    rotate: 760deg;
+  }
+}
+.room-ball-arm,
+.room-ball-throw-arm {
+  position: absolute;
+  width: 20px;
+  height: 12px;
+  border-radius: 8px;
+  transform-origin: 4px 50%;
+  background: linear-gradient(160deg, #e4edf4 5%, #b4c5d6 74%);
+  box-shadow:
+    inset 0 1px 1px #ffffffe0,
+    0 2px 4px #29446b40;
+  pointer-events: none;
+}
+
+.room-ball-arm {
+  left: calc(50% - 20px);
+  top: calc(50% - 6px);
+}
+
+.room-ball-throw-arm {
+  translate: -20px -6px;
+}
+
+.scene-coordinate-space:has(.room-ball[data-wind="right"])
+  [data-toss-local]
+  .room-character-visual-layer.is-active {
+  rotate: 7deg;
+}
+
+.scene-coordinate-space:has(.room-ball[data-wind="left"])
+  [data-toss-local]
+  .room-character-visual-layer.is-active {
+  rotate: -7deg;
+}
+.room-ball-art {
+  --room-ball-glint: color-mix(in srgb, #fffbe3, #c9b79e var(--room-ui-tint));
+  --room-ball-face: color-mix(in srgb, #ffdcaa, #b79a84 var(--room-ui-tint));
+  --room-ball-shade: color-mix(in srgb, #e9a37e, #826e76 var(--room-ui-tint));
+  position: relative;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, #edbe84, #9e8681 var(--room-ui-tint));
+  background: radial-gradient(
+    circle at 33% 22%,
+    var(--room-ball-glint),
+    var(--room-ball-face) 42%,
+    var(--room-ball-shade) 83%
+  );
+  box-shadow: inset -1px -3px 4px color-mix(in srgb, #bd78554d, #32437459 var(--room-ui-tint));
+}
+.room-ball-art::after {
+  position: absolute;
+  inset: 4px 6px 4px 5px;
+  border: 1px solid color-mix(in srgb, #bf684482, #6f565a75 var(--room-ui-tint));
+  border-right-color: color-mix(in srgb, #fff7d669, #d0c0b85c var(--room-ui-tint));
+  border-radius: 50%;
+  transform: rotate(30deg);
+  content: "";
+}
+.room-ball:is(:hover, :focus-visible) .room-ball-art {
+  outline: 2px solid #fff2c6;
+  outline-offset: 2px;
+}
+
+.room-ball[data-ready]::before {
+  position: absolute;
+  inset: 5px;
+  border: 1px solid color-mix(in srgb, #fff2c6, #dfccb8 var(--room-ui-tint));
+  border-radius: 50%;
+  content: "";
+}
+
+.room-ball[data-ready][data-moving]::before {
+  animation: room-ball-ready 760ms ease-out 2;
+}
+
+@keyframes room-ball-ready {
+  0% {
+    opacity: 0.9;
+    scale: 0.78;
+  }
+  100% {
+    opacity: 0.28;
+    scale: 1.08;
+  }
+}
+
+.room-ball-art.room-ball-flight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  z-index: 2;
+}
+
+.room-ball-path-dot,
+.room-ball-target,
+.room-ball-impact,
+.room-ball-players,
+.room-ball-guide-dot,
+.room-ball-guide-pull {
+  position: absolute;
+  translate: -50% -50%;
+}
+
+.room-ball-guide-pull {
+  --pull-x: -18px;
+  z-index: 3;
+  color: #314568;
+  filter: drop-shadow(0 1px 2px #2235536b);
+  transform: translate(13px, 16px);
+}
+
+.room-ball-play[data-guide-motion] .room-ball-guide-pull {
+  animation: room-ball-pull-demo 1.55s ease-in-out 2;
+}
+
+.room-ball-guide-pull[data-side="right"] {
+  --pull-x: 18px;
+}
+
+.room-ball-guide-pull svg {
+  fill: #f6edda;
+}
+
+.room-ball-guide-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, #fff5d8, #e0cbaa var(--room-ui-tint));
+  box-shadow: 0 1px 3px #2b426d70;
+  opacity: 0.58;
+}
+
+.room-ball-play[data-guide-motion] .room-ball-guide-dot {
+  animation: room-ball-arc-demo 1.55s ease-in-out 2;
+}
+
+@keyframes room-ball-pull-demo {
+  0%,
+  12%,
+  100% {
+    transform: translate(13px, 16px);
+    opacity: 0.8;
+  }
+  31%,
+  48% {
+    transform: translate(calc(13px + var(--pull-x)), 22px);
+    opacity: 1;
+  }
+  60%,
+  80% {
+    transform: translate(13px, 16px);
+    opacity: 0.22;
+  }
+}
+
+@keyframes room-ball-arc-demo {
+  0%,
+  18%,
+  100% {
+    opacity: 0.58;
+    transform: translateX(-3px) scale(0.75);
+  }
+  38%,
+  58% {
+    opacity: 0.96;
+    transform: translateX(3px) scale(1.13);
+  }
+  74% {
+    opacity: 0.38;
+    transform: translateX(0) scale(0.85);
+  }
+}
+
+.room-ball-path-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff5d8;
+  box-shadow: 0 1px 4px #4d6e9770;
+}
+
+.room-ball-target {
+  width: 30px;
+  height: 30px;
+  border: 2px solid #fff2ca;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 4px #edc58e59,
+    inset 0 0 7px #ffebc78c;
+}
+
+.room-ball-impact {
+  width: 31px;
+  height: 31px;
+  border: 2px solid #fff5ce;
+  border-radius: 50%;
+  box-shadow: 0 0 0 5px #ffe39c80;
+  animation: room-ball-impact 620ms ease-out both;
+}
+
+@keyframes room-ball-impact {
+  0% {
+    opacity: 1;
+    scale: 0.7;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.9;
+  }
+}
+
+.room-ball-players {
+  display: grid;
+  gap: 2px;
+  translate: -50% 20px;
+  width: max-content;
+  min-width: 110px;
+  padding: 4px;
+  border: 1px solid #cddff2;
+  border-radius: 10px;
+  background: #f3f8ff;
+  box-shadow: 0 5px 16px #24456829;
+  pointer-events: auto;
+}
+
+.room-ball-players button {
+  padding: 5px 9px;
+  border-radius: 6px;
+  color: #315f82;
+  text-align: left;
+  font-size: 12px;
+}
+
+.room-ball-players button:is(:hover, :focus-visible) {
+  background: #deecfa;
+}
+
+.room-character-greeting {
+  position: absolute;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 1px solid #fffb;
+  color: #3e668a;
+  background: #edf7ffe8;
+  box-shadow: 0 4px 12px #2445683b;
+  --wave-in: -10deg;
+  --wave-out: 12deg;
+  top: 2%;
+  right: -7%;
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+  animation: room-wave 1.6s ease both;
+}
+.room-character-greeting[data-side="left"] {
+  --wave-in: 10deg;
+  --wave-out: -12deg;
+  right: auto;
+  left: -7%;
+}
+.room-character-greeting svg,
+.room-character-greet-button svg {
+  width: 14px;
+  height: 14px;
+}
+.room-character-greeting img {
+  position: absolute;
+  width: 34px;
+  height: auto;
+  top: -11px;
+  right: -19px;
+}
+.room-character-greeting[data-side="left"] img {
+  right: auto;
+  left: -19px;
+}
+.room-character-greeting.is-quiet {
+  animation-name: room-wave-fade;
+}
+@keyframes room-wave {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) rotate(var(--wave-in));
+  }
+  18%,
+  63% {
+    opacity: 1;
+    transform: translateY(-3px) rotate(var(--wave-out));
+  }
+  37% {
+    transform: translateY(-5px) rotate(var(--wave-in));
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+.room-character-greet-button {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  color: #276092;
+  background: #e8f3ff;
+  font-size: 12px;
+}
+.room-character-greet-button:hover {
+  background: #d8ebff;
+}
+
+.room-memory-reports {
+  padding: 2px 0 10px;
+}
+.room-memory-reports h3 {
+  margin: 0 0 5px;
+  font-size: 13px;
+  color: var(--dialog-muted, #456587);
+}
+.room-memory-reports button {
+  display: grid;
+  grid-template-columns: 17px max-content minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 8px;
+  text-align: left;
+  color: var(--dialog-text, #285377);
+}
+.room-memory-reports button:hover {
+  background: var(--dialog-selected, #edf5fe);
+}
+.room-memory-reports button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-island.is-visual-motion-paused .room-desk-light {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-character-greeting {
+    animation-name: room-wave-fade;
+  }
+  .room-ball-impact {
+    animation-name: room-wave-fade;
+  }
+}
+@keyframes room-wave-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  20%,
+  70% {
+    opacity: 1;
+  }
+}

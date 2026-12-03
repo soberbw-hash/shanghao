@@ -6,6 +6,7 @@
   background: #e9f2fb;
 }
 .scene-coordinate-space {
+  --room-window-top: -11.5cqh;
   position: absolute;
   left: 50%;
   top: 50%;
@@ -46,7 +47,7 @@
 }
 .scene-window-nook {
   left: -1%;
-  top: -11.5%;
+  top: var(--room-window-top);
   width: 35%;
   height: auto;
   aspect-ratio: 4 / 3;
@@ -56,23 +57,23 @@
 /* The coordinate canvas is centre-cropped in wide/short windows. Keep the
    actual window frame (which begins below transparent pixels) in view. */
 @container room-scene (min-aspect-ratio: 29 / 20) {
-  .scene-window-nook {
-    top: -5%;
+  .scene-coordinate-space {
+    --room-window-top: -5cqh;
   }
 }
 @container room-scene (min-aspect-ratio: 8 / 5) {
-  .scene-window-nook {
-    top: 0;
+  .scene-coordinate-space {
+    --room-window-top: 0cqh;
   }
 }
 @container room-scene (min-aspect-ratio: 19 / 10) {
-  .scene-window-nook {
-    top: 7%;
+  .scene-coordinate-space {
+    --room-window-top: 7cqh;
   }
 }
 @container room-scene (min-aspect-ratio: 11 / 5) {
-  .scene-window-nook {
-    top: 16%;
+  .scene-coordinate-space {
+    --room-window-top: 16cqh;
   }
 }
 .dynamic-weather-window {
@@ -114,14 +115,6 @@
   height: 100%;
   object-fit: cover;
 }
-.weather-phase-night:not(.weather-scene-clear):not(.weather-scene-partly_cloudy)
-  .weather-landscape {
-  filter: brightness(0.6) saturate(0.8);
-}
-.weather-phase-dusk .weather-landscape,
-.weather-phase-dawn .weather-landscape {
-  filter: sepia(0.2) saturate(0.8);
-}
 .weather-atmosphere-glow {
   position: absolute;
   inset: 0;
@@ -140,18 +133,6 @@
 .dynamic-weather-window.is-motion-paused .weather-atmosphere-glow {
   animation: none;
 }
-.scene-ceiling-curtain {
-  position: absolute;
-  z-index: 12;
-  pointer-events: none;
-  left: -1%;
-  top: -22%;
-  width: 12%;
-  height: 50%;
-  object-fit: contain;
-  object-position: left bottom;
-  filter: drop-shadow(4px 5px 5px rgba(49, 78, 123, 0.12));
-}
 .dynamic-weather-window .weather-window-frame,
 .dynamic-weather-window .weather-window-plants,
 .dynamic-weather-window .weather-sky-orb,
@@ -161,8 +142,9 @@
   display: none;
 }
 .room-date-calendar {
+  --calendar-top: 2%;
   left: 50%;
-  top: 2%;
+  top: var(--calendar-top);
   width: 9%;
   aspect-ratio: 3 / 4;
   transform: translateX(-50%);
@@ -218,24 +200,26 @@
   opacity: 1;
   filter: brightness(0.94) saturate(0.88) drop-shadow(3px 9px 6px rgba(49, 78, 123, 0.28));
 }
-/* Wall fixtures share the cropped coordinate canvas with the window. Move
-   them down only when the room viewport is wide enough to crop their tops. */
+/* Keep the wall fixtures above the desks. On short, wide crops their tops may clip. */
 @container room-scene (min-aspect-ratio: 17 / 10) {
-  .room-date-calendar,
+  .room-date-calendar {
+    --calendar-top: 7%;
+  }
   .scene-wall-clock {
     top: 7%;
   }
 }
 @container room-scene (min-aspect-ratio: 19 / 10) {
-  .room-date-calendar,
+  .room-date-calendar {
+    --calendar-top: 14%;
+  }
   .scene-wall-clock {
     top: 14%;
   }
 }
 @container room-scene (min-aspect-ratio: 11 / 5) {
-  .room-date-calendar,
-  .scene-wall-clock {
-    top: 26%;
+  .room-date-calendar {
+    --calendar-top: 10%;
   }
 }
 .scene-wall-clock-content {
@@ -303,14 +287,14 @@
   object-fit: contain;
   filter: brightness(0.91) saturate(0.85);
 }
-/* Measured against the 1448 x 1086 source, not the previous CSS monitor. */
+/* Match the inner glass on the 1448 × 1086 workstation artwork. */
 .scene-workstation .scene-workstation-screen {
-  left: 27%;
-  top: 14.9%;
-  width: 45.8%;
-  height: 34.8%;
+  left: 27.56%;
+  top: 15.47%;
+  width: 44.82%;
+  height: 33.52%;
   border: 0;
-  border-radius: 8% / 14%;
+  border-radius: 9.5% / 16.7%;
   padding: 0;
   font-size: clamp(5px, 0.6cqw, 9px);
   background: transparent;
@@ -397,30 +381,6 @@
 .room-collection-shelf-display {
   background: transparent;
   box-shadow: none;
-}
-.team-island .room-character-label {
-  margin-top: calc(1px + var(--label-offset-y));
-  padding-block: 4px;
-  background: rgba(250, 252, 255, 0.96);
-  gap: 2px;
-  border-radius: 10px;
-  min-width: 112px;
-  box-shadow: 0 4px 10px rgba(47, 76, 120, 0.14);
-}
-.team-island .room-character-state {
-  color: #58728e;
-  font-size: 10px;
-  line-height: 14px;
-  min-height: 14px;
-  height: 14px;
-  flex-basis: 14px;
-}
-
-.team-island .room-character-label.speaking .room-character-state {
-  color: #3184c6;
-}
-.team-island .room-character-label.muted .room-character-state {
-  color: #ce4857;
 }
 .room-page {
   gap: 10px;

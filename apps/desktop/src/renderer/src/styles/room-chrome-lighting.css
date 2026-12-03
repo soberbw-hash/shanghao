@@ -1,0 +1,464 @@
+/* Interpolate live palette values so chrome and its surrounding edges move together. */
+@property --room-ui-tint {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 0%;
+}
+
+@property --room-ui-surround {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e2effb;
+}
+
+@property --room-ui-panel {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #edf6ff;
+}
+
+@property --room-ui-raised {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f8fbff;
+}
+
+@property --room-ui-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e6f1fc;
+}
+
+.app-shell:has(.app-page-base:not(.is-obscured) .room-environment),
+.room-page:has(.room-environment) {
+  --room-ui-tint: 0%;
+  --room-ui-surround: #e2effb;
+  --room-ui-panel: #edf6ff;
+  --room-ui-raised: #f8fbff;
+  --room-ui-accent: #e6f1fc;
+  --room-ui-border: color-mix(in srgb, #d4e4f3, #778eaa var(--room-ui-tint));
+  --room-ui-highlight: color-mix(in srgb, #fff9, #edf7ff18 var(--room-ui-tint));
+  --room-ui-ink: color-mix(in srgb, #526780, #243750 var(--room-ui-tint));
+  --room-ui-blue: color-mix(in srgb, #216ec4, #163f6e var(--room-ui-tint));
+  --room-ui-icon-light: calc(100% - var(--room-ui-tint) * 0.22);
+  --room-ui-icon-color: calc(100% - var(--room-ui-tint) * 0.13);
+  --room-ui-recording-ink: color-mix(in srgb, #c74353, #651f34 var(--room-ui-tint));
+  --room-ui-recording-edge: color-mix(in srgb, #e96f7b61, #8b778b var(--room-ui-tint));
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .app-shell:has(
+    .app-page-base:not(.is-obscured) .team-island:not(.is-visual-motion-paused) .room-environment
+  ),
+  .room-page:has(.team-island:not(.is-visual-motion-paused) .room-environment) {
+    transition-property:
+      --room-ui-tint, --room-ui-surround, --room-ui-panel, --room-ui-raised, --room-ui-accent;
+    transition-duration: 360ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  }
+}
+
+:is(
+  .app-shell:has(.app-page-base:not(.is-obscured) .room-environment[data-light="morning"]),
+  .room-page:has(.room-environment[data-light="morning"])
+) {
+  --room-ui-tint: 5%;
+  --room-ui-surround: #e4edf8;
+  --room-ui-panel: #f1f5fc;
+  --room-ui-raised: #fafaff;
+  --room-ui-accent: #e9eff8;
+}
+
+:is(
+  .app-shell:has(
+    .app-page-base:not(.is-obscured)
+      .room-environment:is([data-light="overcast"], [data-light="rain-day"])
+  ),
+  .room-page:has(.room-environment:is([data-light="overcast"], [data-light="rain-day"]))
+) {
+  --room-ui-tint: 18%;
+  --room-ui-surround: #d4e0f2;
+  --room-ui-panel: #e1e8f6;
+  --room-ui-raised: #ecf0fa;
+  --room-ui-accent: #dfe7f7;
+}
+
+:is(
+  .app-shell:has(.app-page-base:not(.is-obscured) .room-environment[data-light="twilight"]),
+  .room-page:has(.room-environment[data-light="twilight"])
+) {
+  --room-ui-tint: 49%;
+  --room-ui-surround: #c5cde7;
+  --room-ui-panel: #d9d8ee;
+  --room-ui-raised: #e6e2f4;
+  --room-ui-accent: #ddd9ef;
+}
+
+:is(
+  .app-shell:has(.app-page-base:not(.is-obscured) .room-environment[data-light$="night"]),
+  .room-page:has(.room-environment[data-light$="night"])
+) {
+  --room-ui-tint: 100%;
+  --room-ui-surround: #808fac;
+  --room-ui-panel: #96a5bf;
+  --room-ui-raised: #afbcd3;
+  --room-ui-accent: #a9bbd7;
+}
+
+.app-shell:has(.app-page-base:not(.is-obscured) .room-environment) .window-frame,
+.room-page :is(.room-topbar, .voice-dock) {
+  background: linear-gradient(145deg, var(--room-ui-panel), var(--room-ui-surround));
+  border-color: var(--room-ui-border);
+  box-shadow:
+    inset 0 1px var(--room-ui-highlight),
+    0 5px 14px #24395422;
+}
+
+.app-shell:has(.app-page-base:not(.is-obscured) .room-environment) .window-brand-eyebrow {
+  color: var(--room-ui-ink);
+}
+
+.app-shell:has(.app-page-base:not(.is-obscured) .room-environment)
+  .window-actions
+  button:not(:hover) {
+  background: var(--room-ui-raised);
+  border-color: var(--room-ui-border);
+  color: var(--room-ui-ink);
+}
+
+.room-page:has(.room-environment) {
+  background:
+    radial-gradient(ellipse at 20% 0%, var(--room-ui-panel), transparent 68%),
+    var(--room-ui-surround);
+}
+
+.room-page :is(.room-topbar, .voice-dock)::before {
+  background: linear-gradient(var(--room-ui-highlight), transparent);
+  border-top-color: var(--room-ui-highlight);
+}
+
+.room-page :is(.topbar-room-count, .connection-quality-capsule) {
+  background: var(--room-ui-raised) !important;
+  border-color: var(--room-ui-border) !important;
+}
+
+.room-page .topbar-room-switch {
+  background: var(--room-ui-panel);
+  border-color: var(--room-ui-border);
+  box-shadow: inset 0 1px var(--room-ui-highlight);
+}
+
+.room-page .connection-quality-capsule.good {
+  color: color-mix(in srgb, #168e58, #134b36 var(--room-ui-tint));
+}
+
+.room-page .connection-quality-capsule.fair {
+  color: color-mix(in srgb, #b87816, #5b3b15 var(--room-ui-tint));
+}
+
+.room-page .connection-quality-capsule.poor {
+  color: color-mix(in srgb, #d54e56, #752734 var(--room-ui-tint));
+}
+
+.room-page :is(.topbar-room-icon, .chat-message-avatar, .chat-link-preview-image > img) {
+  filter: brightness(var(--room-ui-icon-light)) saturate(var(--room-ui-icon-color));
+}
+
+.room-page .chat-message-avatar {
+  border-color: color-mix(in srgb, #c9d7e8b8, var(--room-ui-border) var(--room-ui-tint));
+}
+
+.room-page .chat-link-preview .chat-link-preview-image {
+  background: color-mix(in srgb, #ebf4fdeb, #9eb2ca var(--room-ui-tint));
+  border-color: var(--room-ui-border);
+  color: var(--room-ui-blue);
+}
+
+.room-page .chat-assistant-question {
+  background: color-mix(in srgb, #e8f2ff, #9eb4ce var(--room-ui-tint));
+  color: color-mix(in srgb, #34699e, #173c62 var(--room-ui-tint));
+}
+
+.room-page :is(.chronicle-source-status, .chronicle-source-tooltip, .scene-character-chat-bubble) {
+  background: var(--room-ui-raised);
+  border-color: var(--room-ui-border);
+  color: var(--room-ui-ink);
+}
+
+.room-page .chronicle-source-status {
+  background: var(--room-ui-panel);
+}
+
+.room-page :is(.chronicle-source-info, .chronicle-earlier, .room-chronicle-toolbar > button) {
+  color: var(--room-ui-blue);
+}
+
+.room-page :is(.chronicle-source-info, .chronicle-earlier):is(:hover, :focus-visible),
+.room-page .chat-content-tabs button:hover:not([aria-selected="true"]) {
+  background: var(--room-ui-accent);
+}
+
+.room-page .chat-content-unread {
+  background: color-mix(in srgb, #ef626b, #b93650 var(--room-ui-tint));
+  box-shadow: 0 0 0 2px var(--room-ui-panel);
+}
+
+.room-page .scene-character-chat-bubble {
+  box-shadow:
+    0 8px 22px #344f7526,
+    inset 0 1px var(--room-ui-highlight);
+}
+
+.room-page .chat-ai-welcome {
+  --room-ai-primary: color-mix(in srgb, #2b70ba, #304d74 var(--room-ui-tint));
+  --room-ai-primary-edge: color-mix(in srgb, #4668bd, #47577b var(--room-ui-tint));
+  --room-ai-action-ink: color-mix(in srgb, #f8fbff, #dce6f0 var(--room-ui-tint));
+  background: linear-gradient(112deg, var(--room-ui-accent), var(--room-ui-panel));
+  border-color: var(--room-ui-border);
+  box-shadow: inset 0 1px var(--room-ui-highlight);
+}
+
+.room-page .chat-ai-welcome-shell[data-open="true"] .chat-ai-welcome {
+  margin-bottom: 3px;
+}
+
+.room-page .room-ai-composer input::placeholder,
+.room-page
+  :is(
+    .chat-ai-welcome-close,
+    .room-ai-composer input,
+    .room-ai-working small,
+    .room-ai-answer > h3,
+    .room-ask-inline .room-question-history summary
+  ) {
+  color: var(--room-ui-ink);
+}
+
+.room-page :is(.chat-ai-entry, .chat-ai-welcome-close):hover {
+  background: var(--room-ui-accent);
+}
+
+.room-page
+  :is(.chat-ai-entry .assistant-bot-image, .chat-ai-welcome .assistant-bot-companion-float img) {
+  filter: brightness(calc(100% - var(--room-ui-tint) * 0.31))
+    saturate(calc(100% - var(--room-ui-tint) * 0.22));
+}
+
+.room-page .room-ask-inline :is(.room-ai-send, .room-ai-user-question) {
+  background: linear-gradient(110deg, var(--room-ai-primary), var(--room-ai-primary-edge));
+  border-color: var(--room-ui-border);
+  color: var(--room-ai-action-ink);
+  box-shadow: inset 0 1px var(--room-ui-highlight);
+}
+
+.room-page
+  :is(
+    .chat-ai-entry,
+    .chat-ai-welcome-close,
+    .room-ai-dictate,
+    .room-ai-dictation-controls button
+  ):focus-visible {
+  outline-color: var(--room-ui-blue);
+}
+
+.room-page .room-ask-inline :is(.room-ai-composer, .room-ai-working, .room-ai-answer) {
+  background: var(--room-ui-raised);
+  border-color: var(--room-ui-border);
+  box-shadow: inset 0 1px var(--room-ui-highlight);
+}
+
+.room-page .room-ask-inline .room-ai-composer:focus-within {
+  border-color: var(--room-ui-blue);
+}
+
+.room-page .room-ask-inline .room-ai-composer[data-pending="true"] {
+  background: var(--room-ui-panel);
+}
+
+.room-page .room-ask-inline .room-ai-working strong {
+  color: var(--room-ui-blue);
+}
+
+.room-page .room-recording-live {
+  background: color-mix(in srgb, #fff7f8d1, #b6a7b3 var(--room-ui-tint));
+  border-color: var(--room-ui-recording-edge);
+  color: var(--room-ui-recording-ink);
+  box-shadow: 0 5px 14px color-mix(in srgb, #c444531c, #27364c31 var(--room-ui-tint));
+}
+
+.room-page .voice-dock .voice-action-group .recording-button.is-recording {
+  --room-action-hover-ink: var(--room-ui-recording-ink);
+  background: color-mix(in srgb, #fafbfc, #afa5b2 var(--room-ui-tint)) !important;
+  border-color: var(--room-ui-recording-edge) !important;
+  color: color-mix(in srgb, #526780, #651f34 var(--room-ui-tint)) !important;
+  box-shadow: inset 0 1px var(--room-ui-highlight) !important;
+}
+
+.room-page .voice-dock .voice-action-group .overlay-active-button {
+  background: color-mix(in srgb, #e8f4ffb8, #95b0cb var(--room-ui-tint)) !important;
+  border-color: color-mix(in srgb, #4b97eb61, #7895b3 var(--room-ui-tint)) !important;
+  color: var(--room-ui-blue) !important;
+  box-shadow: inset 0 1px var(--room-ui-highlight) !important;
+}
+
+.room-page
+  :is(
+    .topbar-action,
+    .voice-action-group .voice-action-button-with-text:not(:where(.voice-exit-button))
+  ):not(:disabled):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, #f3f7fb, var(--room-ui-raised) 20%) !important;
+  border-color: color-mix(in srgb, #d7e5f4, var(--room-ui-border) 25%) !important;
+  color: var(--room-action-hover-ink, var(--room-ui-blue)) !important;
+  box-shadow:
+    0 6px 16px #335b861f,
+    inset 0 1px #fff9 !important;
+
+  &:focus-visible {
+    outline: 2px solid var(--room-ui-blue);
+    outline-offset: 2px;
+  }
+}
+.app-shell:has(.app-page-base:not(.is-obscured) .room-environment) .toast-card.toast-warning {
+  background: color-mix(in srgb, #fffbf1f5, #c1b4a4 var(--room-ui-tint));
+  border-color: color-mix(in srgb, #ebb85e85, #9c8d7d var(--room-ui-tint));
+  box-shadow:
+    0 12px 30px #26364e29,
+    inset 0 1px var(--room-ui-highlight);
+}
+
+.app-shell:has(.app-page-base:not(.is-obscured) .room-environment) .toast-warning .toast-icon {
+  border-color: color-mix(in srgb, #ffffffeb, #a9957d var(--room-ui-tint));
+  color: color-mix(in srgb, #9a5b05, #623b13 var(--room-ui-tint));
+}
+
+.app-shell:has(.app-page-base:not(.is-obscured) .room-environment) .toast-warning .toast-title {
+  color: color-mix(in srgb, #8a5004, #51300e var(--room-ui-tint));
+}
+
+.app-shell:has(.app-page-base:not(.is-obscured) .room-environment)
+  .toast-warning
+  .toast-description {
+  color: color-mix(in srgb, #704a1a, #513d2b var(--room-ui-tint));
+}
+
+.room-page :is(.room-main-grid, .room-scene-column) {
+  border-color: var(--room-ui-border);
+  box-shadow:
+    0 0 0 1px var(--room-ui-highlight),
+    0 8px 18px #24395419;
+}
+
+.room-page .room-scene-column::after {
+  background: linear-gradient(90deg, transparent, var(--room-ui-panel));
+}
+
+.room-page .temporary-chat-panel {
+  background: linear-gradient(125deg, var(--room-ui-panel), var(--room-ui-surround)) !important;
+  border-color: var(--room-ui-border);
+  box-shadow:
+    inset 0 1px var(--room-ui-highlight),
+    -5px 0 16px #29406315;
+}
+
+.room-page .temporary-chat-panel::before {
+  background: linear-gradient(180deg, var(--room-ui-highlight), transparent 68%);
+}
+
+.room-page :is(.chat-panel-header, .chat-content-tabs, .chat-link-preview),
+.room-page .temporary-chat-panel .chat-composer {
+  background: var(--room-ui-panel);
+  border-color: var(--room-ui-border) !important;
+  box-shadow: inset 0 1px var(--room-ui-highlight);
+}
+
+.room-page .temporary-chat-panel .chat-composer:focus-within {
+  background: var(--room-ui-raised, #f8fcff);
+  border-color: var(--room-ui-blue, #85b2e5) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--room-ui-blue, #4c96eb) 23%, transparent);
+}
+
+.room-page
+  :is(
+    .chat-message-bubble.is-remote,
+    .chat-quick-reply,
+    .chat-settings-button,
+    .chat-content-tabs button[aria-selected="true"],
+    .chat-system-message,
+    .room-chronicle-entries article,
+    .room-chronicle-toolbar > button
+  ) {
+  background: var(--room-ui-raised) !important;
+  border-color: var(--room-ui-border) !important;
+  box-shadow: inset 0 1px var(--room-ui-highlight);
+}
+
+.room-page .chat-message-bubble.is-local {
+  background: var(--room-ui-accent) !important;
+  box-shadow: inset 0 1px var(--room-ui-highlight);
+}
+
+.room-page
+  :is(
+    .topbar-room-count,
+    .voice-dock-presence button,
+    .chat-content-tabs button,
+    .chat-message-name,
+    .chat-system-message,
+    .chat-link-preview-copy small,
+    .room-chronicle-entries time,
+    .room-chronicle-hint,
+    .chat-empty-state
+  ) {
+  color: var(--room-ui-ink);
+}
+
+.room-page .chat-composer input::placeholder {
+  color: var(--room-ui-ink);
+}
+
+.room-page :is(.chat-content-tabs button[aria-selected="true"], .chat-message-bubble.is-local) {
+  color: var(--room-ui-blue);
+}
+
+.room-page .voice-segmented-control,
+.room-page .voice-dock-presence button,
+.room-page .voice-segmented-control :is(.voice-segmented-main, .voice-segmented-arrow) {
+  border-color: var(--room-ui-border);
+}
+
+.room-page .voice-dock .voice-primary-controls .voice-segmented-main,
+.room-page
+  .voice-dock
+  .voice-primary-controls
+  .animated-control-icon
+  :is(
+    .animated-icon__slash,
+    .animated-icon__mic-pulse,
+    .animated-icon__speaker-wave,
+    .animated-icon__speaker-mute
+  ) {
+  transition: none;
+}
+
+.room-page .microphone-meter-shell,
+.room-page
+  .voice-segmented-control:not(.microphone-meter-shell)
+  .voice-segmented-main:not([aria-pressed="true"]),
+.room-page .voice-segmented-control .voice-segmented-arrow,
+.room-page .voice-dock-presence button:not([aria-pressed="true"]):not(:hover) {
+  background: var(--room-ui-raised);
+}
+
+.room-page :is(.room-mood-options, .audio-control-popover) {
+  background: var(--room-ui-raised) !important;
+  border-color: var(--room-ui-border);
+  color: var(--room-ui-ink);
+}
+
+.room-page .room-mood-options button:is(:hover, [aria-pressed="true"]) {
+  background: var(--room-ui-accent);
+}
+
+.room-page .chat-quick-reply[data-connection-waiting] {
+  opacity: 0.68;
+}

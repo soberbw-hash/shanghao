@@ -127,6 +127,7 @@ test("friends losing our outgoing voice is detected even when their incoming voi
   const { PeerStatsMonitor } = await import("../src/renderer/src/features/room/PeerStatsMonitor");
   let count = 0,
     loss = 0.5,
+    reportAt = 1_000,
     speaking = true;
   const reasons: Array<string | undefined> = [];
   const peer = {
@@ -158,6 +159,7 @@ test("friends losing our outgoing voice is detected even when their incoming voi
               type: "remote-inbound-rtp",
               kind: "audio",
               localId: "outgoing",
+              timestamp: reportAt,
               fractionLost: loss,
             },
           ],
@@ -184,6 +186,11 @@ test("friends losing our outgoing voice is detected even when their incoming voi
   } as never);
   const collect = () => (monitor as unknown as { collect(): Promise<void> }).collect();
   for (let i = 0; i < 5; i++) await collect();
+  assert.equal(reasons.at(-1), undefined, "polling cannot turn one report into sustained loss");
+  for (let i = 0; i < 4; i++) {
+    reportAt += 1_000;
+    await collect();
+  }
   assert.equal(reasons.at(-1), "outbound_degraded");
   assert.equal(
     monitor.getStats().peer?.inboundAudioFlow,
@@ -191,7 +198,10 @@ test("friends losing our outgoing voice is detected even when their incoming voi
     "outgoing damage must not pretend incoming RTP stopped",
   );
   loss = 0;
-  for (let i = 0; i < 3; i++) await collect();
+  for (let i = 0; i < 3; i++) {
+    reportAt += 1_000;
+    await collect();
+  }
   assert.equal(reasons.at(-1), undefined);
   loss = 1;
   speaking = false;

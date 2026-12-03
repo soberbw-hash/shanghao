@@ -1,5 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { StrictMode } from "react";
+import { AI_PROMPT_GUIDANCE, AI_PROMPT_PROFILE_IDS } from "@private-voice/shared";
+import { describeAiPromptRules } from "@private-voice/shared/constants/ai-prompt-template-rules";
 import type {
   AccountSnapshot,
   CloudAiAdminMutation,
@@ -9,7 +11,42 @@ import { CloudAiAdminPanel } from "../../src/renderer/src/components/settings/Cl
 import { useAccountStore } from "../../src/renderer/src/store/accountStore";
 import "../../src/renderer/src/styles/index.css";
 
-const snapshot: CloudAiAdminSnapshot = { revision: 0, providers: [] };
+const snapshot: CloudAiAdminSnapshot = {
+  revision: 0,
+  providers: [],
+  prompts: AI_PROMPT_PROFILE_IDS.map((id) => ({
+    id,
+    guidance: AI_PROMPT_GUIDANCE[id],
+    defaultGuidance: AI_PROMPT_GUIDANCE[id],
+    fixedRules: describeAiPromptRules(id),
+  })),
+  assistantPolicy: { questionMaxChars: 500, answerMaxTokens: 512, requestsPerMinute: 4 },
+  deviceOperations: {
+    dictation: { provider: "cloud", shortPauseMs: 800, longPauseMs: 1150, maximumCaptureMs: 25000 },
+    recordings: {
+      cleanupEnabled: true,
+      shortCleanupEnabled: true,
+      quotaGb: 20,
+      silencePeakDb: -60,
+      shortRecordingMs: 300000,
+      activeFileGraceMs: 120000,
+      filesPerCycle: 8,
+      firstRunDelayMs: 60000,
+      intervalMs: 900000,
+      recycleRetentionMs: 604800000,
+    },
+    temporaryFiles: { staleAfterMs: 604800000, maximumRemovals: 100 },
+    background: {
+      gameDetectionEnabled: true,
+      activityFallbackMs: 25000,
+      weatherEnabled: false,
+      autoRecordEnabled: true,
+      autoGameMarkerEnabled: true,
+      publishRecapEnabled: false,
+      updateCheckEnabled: true,
+    },
+  },
+};
 let calls = 0;
 Object.defineProperty(window, "desktopApi", {
   configurable: true,
@@ -24,7 +61,13 @@ Object.defineProperty(window, "desktopApi", {
         document.documentElement.dataset.mutations = String(++calls);
         await new Promise((resolve) => setTimeout(resolve, 80));
         if (mutation.revision !== snapshot.revision) throw Error("cloud_ai_admin_conflict");
-        if (mutation.action === "save") {
+        if (mutation.action === "set-prompt") {
+          snapshot.prompts = snapshot.prompts?.map((p) =>
+            p.id === mutation.profileId
+              ? { ...p, guidance: mutation.guidance ?? p.defaultGuidance }
+              : p,
+          );
+        } else if (mutation.action === "save") {
           const provider = {
             ...mutation.provider,
             id: mutation.provider.id ?? "synthetic-service",

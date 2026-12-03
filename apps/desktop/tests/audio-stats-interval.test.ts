@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   intervalPeerAudioStats,
+  evaluatePeerOutboundQuality,
   evaluatePeerPlayoutQuality,
 } from "../../../packages/webrtc/src/audioStatsInterval";
 import { collectPeerAudioStats } from "../../../packages/webrtc/src/stats";
@@ -51,6 +52,16 @@ test("recent loss and playout damage are not hidden by hours of healthy RTP hist
     intervalPeerAudioStats({ ...current, inboundStreamId: "new" }, before).packetLossPercent,
     0.02,
   );
+});
+
+test("a silent local sender still triggers repair when the last remote report is unchanged", () => {
+  const before = { outboundStreamId: "a", outboundPacketsSent: 50, outboundLossReportAtMs: 100 };
+  const frozen = intervalPeerAudioStats({ ...before, inboundStreamId: "new" }, before);
+  assert.equal(frozen.outboundPacketsSentDelta, 0);
+  assert.equal(frozen.outboundLossReportIsNew, false);
+  let state;
+  for (let i = 0; i < 4; i++) state = evaluatePeerOutboundQuality(frozen, state, true);
+  assert.equal(state?.stalled, true);
 });
 
 test("sustained unusable speech requests targeted recovery even when packets still advance", () => {

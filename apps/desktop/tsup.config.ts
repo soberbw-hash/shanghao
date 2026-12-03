@@ -8,7 +8,12 @@ export default defineConfig({
   entry: {
     "main/index": path.join(currentDirectory, "src/main/entry.ts"),
     "main/app": path.join(currentDirectory, "src/main/index.ts"),
+    "main/assistant-streaming-worker": path.join(
+      currentDirectory,
+      "src/main/assistant-streaming-worker.ts",
+    ),
     "main/screen-capture-probe": path.join(currentDirectory, "src/main/screen-capture-probe.ts"),
+    "main/screen-source-process": path.join(currentDirectory, "src/main/screen-source-process.ts"),
     "preload/index": path.join(currentDirectory, "src/preload/index.ts"),
     "preload/overlay": path.join(currentDirectory, "src/preload/overlay.ts"),
     "preload/screen-share-viewer": path.join(
@@ -45,6 +50,12 @@ export default defineConfig({
   // inside production installers. Runtime logs already preserve useful stacks.
   sourcemap: process.argv.includes("--watch"),
   splitting: false,
-  external: [/^electron($|\/)/, "ffmpeg-static", "ffprobe-static", "uiohook-napi"],
+  external: [
+    /^electron($|\/)/,
+    "ffmpeg-static",
+    "ffprobe-static",
+    "uiohook-napi",
+    "sherpa-onnx-node",
+  ],
   noExternal: [/^@private-voice\//, "ws"],
 });

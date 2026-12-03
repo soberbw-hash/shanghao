@@ -1,4 +1,10 @@
-import type { MemberActivity, MusicActivity, SceneZoneId } from "@private-voice/shared";
+import type {
+  DetectedGameSessionActivity,
+  GameSessionActivity,
+  MemberActivity,
+  MusicActivity,
+  SceneZoneId,
+} from "@private-voice/shared";
 import type { MemberStateMessage } from "@private-voice/signaling";
 
 import { normalizePresenceGameIconDataUrl, normalizePresenceGameName } from "./presenceSignal";
@@ -10,7 +16,8 @@ interface DesiredPresenceState {
   sceneZone?: SceneZoneId;
   gameName?: string;
   gameIconDataUrl?: string;
-  gameSession?: import("@private-voice/shared").GameSessionActivity;
+  gameSession?: GameSessionActivity;
+  gameMatchKey?: string;
   musicActivity?: MusicActivity;
   key: string;
 }
@@ -53,7 +60,7 @@ export class PresenceCoordinator {
     musicActivity?: MusicActivity,
     gameIconDataUrl?: string,
     callModeActive = this.desired?.callModeActive ?? false,
-    gameSession?: import("@private-voice/shared").GameSessionActivity,
+    gameSession?: DetectedGameSessionActivity,
   ): void {
     const normalizedGameName = normalizePresenceGameName(gameName);
     const normalizedGameIconDataUrl = normalizePresenceGameIconDataUrl(
@@ -70,6 +77,11 @@ export class PresenceCoordinator {
       musicActivity ?? null,
       gameSession ?? null,
     ]);
+    // Keep the nested presence payload compatible with older relays and room clients.
+    const publicSession =
+      normalizedGameName === "英雄联盟" && gameSession ? { ...gameSession } : undefined;
+    const gameMatchKey = publicSession?.matchKey;
+    delete publicSession?.matchKey;
     this.desired = {
       callModeActive,
       isDeafened,
@@ -77,7 +89,8 @@ export class PresenceCoordinator {
       sceneZone,
       gameName: normalizedGameName,
       gameIconDataUrl: normalizedGameIconDataUrl,
-      gameSession: normalizedGameName === "英雄联盟" ? gameSession : undefined,
+      gameSession: publicSession,
+      gameMatchKey,
       musicActivity,
       key,
     };
@@ -103,6 +116,7 @@ export class PresenceCoordinator {
       gameIconDataUrl: message.gameIconDataUrl ?? desired.gameIconDataUrl ?? null,
       gameSession:
         message.gameSession === undefined ? (desired.gameSession ?? null) : message.gameSession,
+      gameMatchKey: message.gameSession === undefined ? desired.gameMatchKey : message.gameMatchKey,
       musicActivity: message.musicActivity ?? desired.musicActivity ?? null,
     };
   }
@@ -132,6 +146,7 @@ export class PresenceCoordinator {
       gameName: desired.gameName ?? "",
       gameIconDataUrl: desired.gameIconDataUrl ?? null,
       gameSession: desired.gameSession ?? null,
+      gameMatchKey: desired.gameMatchKey,
       musicActivity: desired.musicActivity ?? null,
     });
 

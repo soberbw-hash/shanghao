@@ -12,6 +12,15 @@ import {
 
 import { defaultSettings, migrateSettings } from "../src/main/settings-migration";
 
+test("storage cleanup defaults on for settings without a saved choice", () => {
+  assert.equal(defaultSettings.isStorageAutoCleanupEnabled, true);
+  assert.equal(migrateSettings({}).settings.isStorageAutoCleanupEnabled, true);
+  assert.equal(
+    migrateSettings({ isStorageAutoCleanupEnabled: false }).settings.isStorageAutoCleanupEnabled,
+    false,
+  );
+});
+
 test("cloud assistance defaults on and preserves explicit choices across provider switches", () => {
   const fresh = migrateSettings({}).settings;
   assert.equal(defaultSettings.aiTranscriptionProvider, "cloud");

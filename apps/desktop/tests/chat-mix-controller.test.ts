@@ -11,7 +11,8 @@ async function fixture(pendingRecovery = false) {
   let now = 0,
     available = true,
     pendingRestore = pendingRecovery,
-    failAfterWrite = false;
+    failAfterWrite = false,
+    failBeforeWrite = false;
   const own: ChatMixSession = {
     processId: 1,
     instanceId: "self",
@@ -29,6 +30,10 @@ async function fixture(pendingRecovery = false) {
     },
     change: async (id: { processId: number }, expected: number, value: number) => {
       assert.equal(id.processId, 42, "must never modify ShangHao's own session");
+      if (failBeforeWrite) {
+        failBeforeWrite = false;
+        throw Error("pipe closed before the write");
+      }
       if (Math.abs(game.volume - expected) > 0.0001) return { ok: false, conflict: true };
       game.volume = value;
       values.push(value);
@@ -74,6 +79,9 @@ async function fixture(pendingRecovery = false) {
     uncertainWrite: () => {
       failAfterWrite = true;
     },
+    interruptedWrite: () => {
+      failBeforeWrite = true;
+    },
     blockedRestore: (value: boolean) => {
       pendingRestore = value;
     },
@@ -99,15 +107,22 @@ test("brief voice activity does not duck and sustained speech eases background d
   for (let t = 700; t <= 2400; t += 100) await f.tick(t, true);
   assert(f.values[0] > f.values[1] && f.values[1] > f.values[2]);
   assert(
-    f.game.volume > 0.28 && f.game.volume < 0.32,
-    "the attack should approach the target gradually",
+    f.game.volume >= 0.8 * 0.78 && f.game.volume < 0.8 * 0.8,
+    "the ramp should keep at least 78% of the user's volume",
   );
   assert.equal(f.own.volume, 0.9);
-  await f.tick(3300, false);
   const duckedVolume = f.game.volume;
-  await f.tick(3400, false);
-  assert(f.game.volume >= duckedVolume, "recovery should begin without a sudden volume jump");
-  for (let t = 3500; t <= 9000; t += 100) await f.tick(t, false);
+  for (let t = 2500; t <= 2900; t += 100) await f.tick(t, false);
+  assert(
+    f.game.volume > duckedVolume && f.game.volume < 0.8,
+    "silence should begin a smooth recovery",
+  );
+  for (let t = 3000; t <= 3400; t += 100) await f.tick(t, false);
+  assert(
+    f.game.volume > 0.77,
+    "most of the volume should return within one second of the last speech",
+  );
+  for (let t = 3500; t <= 4300; t += 100) await f.tick(t, false);
   assert.equal(f.game.volume, 0.8);
   assert.equal(f.controller.getPhase(), "ready");
   assert.deepEqual(f.journal, []);
@@ -140,6 +155,38 @@ test("speech received before the first worker tick survives startup recovery", a
   assert(changes > 0, "startup discarded the only speech pulse");
   now += 1000;
   await controller.stop();
+});
+
+test("sustained speech ducks on the Main clock before the next renderer heartbeat", async () => {
+  const f = await fixture();
+  await f.tick(0, true);
+  await f.tick(200);
+  assert.equal(f.game.volume, 0.8);
+  await f.tick(300);
+  assert(f.game.volume < 0.8);
+  assert.equal(f.own.volume, 0.9);
+  const ducked = f.game.volume;
+  await f.tick(900);
+  assert(f.game.volume > ducked, "the Main clock cannot extend a stale speech pulse");
+  await f.controller.stop();
+  assert.equal(f.game.volume, 0.8);
+});
+
+test("disabling, leaving the room, or losing activity restores volume on the next tick", async () => {
+  for (const end of ["disabled", "left", "expired"]) {
+    const f = await fixture();
+    await f.tick(0, true);
+    await f.tick(300, true);
+    assert(f.game.volume < 0.8);
+    if (end !== "expired") {
+      f.controller.update({ enabled: end !== "disabled", inRoom: end !== "left", speaking: false });
+    }
+    await f.tick(end === "expired" ? 3_000 : 400);
+    assert.equal(f.game.volume, 0.8, end);
+    assert.equal(f.controller.getPhase(), "off");
+    assert.deepEqual(f.journal, []);
+    await f.controller.stop();
+  }
 });
 
 test("renderer loss expires the activity lease and restores without another renderer message", async () => {
@@ -194,6 +241,24 @@ test("lost mutation reply triggers bounded automatic recovery before resuming ne
   f.controller.update({ enabled: false, inRoom: true, speaking: false });
   await f.tick(1600);
   assert.equal(f.controller.getPhase(), "off");
+  await f.controller.stop();
+});
+
+test("an interrupted ramp write restores the original volume without compounding attenuation", async () => {
+  const f = await fixture();
+  for (const offset of [0, 2000, 4000]) {
+    await f.tick(offset, true);
+    await f.tick(offset + 300, true);
+    const reduced = f.game.volume;
+    assert(reduced < 0.8);
+    f.interruptedWrite();
+    await f.tick(offset + 400, true);
+    assert.equal(f.controller.getPhase(), "recovering");
+    assert.equal(f.game.volume, reduced);
+    await f.tick(offset + 1500, false);
+    assert.equal(f.game.volume, 0.8);
+    assert.deepEqual(f.journal, []);
+  }
   await f.controller.stop();
 });
 

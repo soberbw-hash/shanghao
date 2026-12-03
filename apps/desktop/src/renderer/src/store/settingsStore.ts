@@ -237,11 +237,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     unsubscribeUpdateStatus?.();
     unsubscribeUpdateStatus = desktopApi.updates.onStatus((updateStatus) => set({ updateStatus }));
 
-    if (settings.isBackgroundUpdateCheckEnabled) {
-      void get()
-        .checkUpdates()
-        .catch(() => undefined);
-    }
+    void get()
+      .checkUpdates()
+      .catch(() => undefined);
 
     await writeRendererLog("renderer-startup", "info", "Renderer hydrated settings", {
       platform: runtimeInfo.platform,

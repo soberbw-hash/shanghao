@@ -25,6 +25,7 @@ export function createRoomSnapshot(
       ? { ...room.privateRoom, onlineCount: room.peers.listConnectedPeers().length }
       : undefined,
     members: room.peers.toRoomMembers(localPeerId),
+    capybaraSupported: true,
     revision: room.revision,
     serverTime,
     appVersion: room.appVersion,

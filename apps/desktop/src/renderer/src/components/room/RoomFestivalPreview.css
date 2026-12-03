@@ -1,0 +1,196 @@
+.room-date-calendar-face {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 19%;
+}
+
+.room-date-calendar-face:has(.room-date-calendar-halo:not([data-paused]))::before,
+.room-date-calendar-halo {
+  position: absolute;
+  z-index: 1;
+  inset: 20% 8% 12%;
+  border: 1px solid rgb(103 182 255 / 68%);
+  border-radius: 15% / 13%;
+  box-shadow:
+    0 0 8px 2px rgb(108 184 255 / 52%),
+    0 0 18px 5px rgb(77 163 255 / 29%),
+    inset 0 0 6px rgb(147 204 255 / 43%);
+  opacity: 0.68;
+  pointer-events: none;
+}
+
+.room-date-calendar-face:has(.room-date-calendar-halo:not([data-paused]))::before {
+  content: "";
+}
+
+.room-date-calendar-halo {
+  animation: room-date-calendar-ripple 6.4s ease-in-out infinite;
+}
+
+.room-date-calendar-halo[data-paused] {
+  visibility: hidden;
+  animation-play-state: paused;
+}
+
+@keyframes room-date-calendar-ripple {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+  16% {
+    transform: scale(1.12);
+    opacity: 0.86;
+  }
+  24% {
+    transform: scale(1.16);
+    opacity: 0.73;
+  }
+  48%,
+  99% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-date-calendar-halo {
+    animation: none;
+  }
+  .room-date-calendar-face:has(.room-date-calendar-halo)::before {
+    content: none;
+  }
+}
+
+.room-date-calendar-trigger {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.room-festival-preview-trigger {
+  anchor-name: --room-festival-preview-button;
+}
+
+.room-date-calendar-trigger:focus-visible {
+  outline: 2px solid #6099e1;
+  outline-offset: 3px;
+}
+
+.room-date-calendar-trigger:focus-visible ~ .room-date-calendar-tooltip {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+
+.room-date-calendar-preview-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 88%;
+  z-index: 4;
+  transform: translateX(-50%);
+  padding: 2px 5px;
+  border-radius: 7px;
+  color: #285687;
+  background: #e6f0fc;
+  white-space: nowrap;
+  font-size: 9px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.room-festival-preview {
+  position: fixed;
+  inset: 16px 16px auto auto;
+  position-anchor: --room-festival-preview-button;
+  top: calc(anchor(bottom) + 6px);
+  right: anchor(right);
+  position-try-fallbacks:
+    flip-inline,
+    flip-block,
+    flip-inline flip-block;
+  width: min(300px, calc(100vw - 32px));
+  max-height: min(450px, calc(100vh - 32px));
+  box-sizing: border-box;
+  margin: 0;
+  padding: 15px;
+  overflow: auto;
+  border: 1px solid var(--room-ui-border, #c4d6ec);
+  border-radius: 15px;
+  color: var(--room-ui-ink, #263a55);
+  background: var(--room-ui-raised, #f2f7fe);
+  box-shadow: 0 12px 35px #152b5040;
+  font-size: 13px;
+}
+
+.room-festival-preview > header,
+.room-festival-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.room-festival-preview > header {
+  justify-content: space-between;
+}
+
+.room-festival-preview-actions {
+  justify-content: flex-end;
+}
+
+.room-festival-preview h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.room-festival-preview label {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+}
+
+.room-festival-preview :is(button, select, input) {
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--room-ui-border, #bdcfe7);
+  border-radius: 7px;
+  color: inherit;
+  background: var(--room-ui-raised, #f8fbff);
+  font: inherit;
+}
+
+.room-festival-preview :is(button, select) {
+  cursor: pointer;
+}
+
+.room-festival-preview button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.room-festival-preview-browse {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--room-ui-border, #c4d6ec);
+  text-align: center;
+  font-weight: 650;
+}
+
+.room-festival-preview-browse button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.room-festival-preview-browse button:hover {
+  background: var(--room-ui-accent, #e3eefe);
+}

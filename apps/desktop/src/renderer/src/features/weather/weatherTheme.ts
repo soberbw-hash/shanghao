@@ -5,11 +5,13 @@ import type {
 } from "@private-voice/shared";
 
 export type WeatherRoomTone = "bright" | "neutral" | "cool" | "storm" | "snow" | "night";
+export type WeatherSunlight = "morning" | "noon" | "sunset";
 
 export interface WeatherVisualTheme {
   scene: WeatherSceneKind;
   phase: WeatherDayPhase;
   roomTone: WeatherRoomTone;
+  sunlight?: WeatherSunlight;
   label: string;
   hasClouds: boolean;
   hasRain: boolean;
@@ -18,7 +20,7 @@ export interface WeatherVisualTheme {
   hasLightning: boolean;
 }
 
-const SCENE_LABELS: Record<WeatherSceneKind, string> = {
+export const weatherSceneLabels: Record<WeatherSceneKind, string> = {
   clear: "晴朗",
   partly_cloudy: "多云",
   overcast: "阴天",
@@ -30,12 +32,21 @@ const SCENE_LABELS: Record<WeatherSceneKind, string> = {
 };
 
 export const resolveWeatherVisualTheme = (
-  snapshot?: Pick<LocalWeatherSnapshot, "scene" | "phase">,
+  snapshot?: Pick<LocalWeatherSnapshot, "scene" | "phase" | "localTime">,
 ): WeatherVisualTheme => {
   // A friendly blue-sky scene is visible before the first network weather snapshot arrives.
   const scene = snapshot?.scene ?? "partly_cloudy";
   const phase = snapshot?.phase ?? "day";
   const isNight = phase === "night";
+  const localHour = Number(snapshot?.localTime?.match(/(?:^|T)(\d{2}):\d{2}/)?.[1]);
+  const sunlight =
+    isNight || (scene !== "clear" && scene !== "partly_cloudy")
+      ? undefined
+      : phase === "dusk"
+        ? "sunset"
+        : phase === "dawn" || localHour < 10
+          ? "morning"
+          : "noon";
   const roomTone: WeatherRoomTone = isNight
     ? "night"
     : scene === "clear"
@@ -51,7 +62,8 @@ export const resolveWeatherVisualTheme = (
     scene,
     phase,
     roomTone,
-    label: `${phase === "night" && scene === "clear" ? "晴朗夜晚" : SCENE_LABELS[scene]}`,
+    sunlight,
+    label: phase === "night" && scene === "clear" ? "晴朗夜晚" : weatherSceneLabels[scene],
     hasClouds: ["partly_cloudy", "overcast", "light_rain", "heavy_rain", "thunderstorm"].includes(
       scene,
     ),

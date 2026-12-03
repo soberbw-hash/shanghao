@@ -23,7 +23,10 @@ app.whenReady().then(async () => {
       for(let i=0;i<100&&!document.querySelector('.voice-memory-empty');i++)await pause(40);
       await pause(100);window.dispatchEvent(new Event('fixture-show-hybrid'));await pause(250);
       const selector=()=>document.querySelector('[aria-label="转录文字版本"]');
-      check(selector(),'saved original selector missing');
+      const menu=document.querySelector('.recording-processing-settings');
+      check(selector()&&!selector().checkVisibility(),'saved originals are not folded into transcription settings');
+      menu.querySelector('summary').click();
+      check(selector().checkVisibility(),'saved original selector is unreachable');
       check(document.querySelector('.transcript-source-control').textContent.includes('云端原稿'),'pending fusion did not identify cloud fallback');
       check([...document.querySelectorAll('button')].some(b=>b.textContent.includes('融合校对')),'existing originals have no fusion action');
       check(!document.body.textContent.includes('尚未生成融合稿'),'redundant notice remains');

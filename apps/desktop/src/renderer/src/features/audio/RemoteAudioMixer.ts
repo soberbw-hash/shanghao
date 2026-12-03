@@ -9,6 +9,7 @@ import {
 } from "./loudnessBalance";
 import { resolveRemoteAudioPath, type RemoteAudioMediaPath } from "./remoteAudioPathSelection";
 import { hasPlayableAudioTrack } from "./remoteAudioTrack";
+import { RelayPlaybackLead } from "./RelayPlaybackLead";
 
 export { hasPlayableAudioTrack } from "./remoteAudioTrack";
 
@@ -41,6 +42,7 @@ interface RelayAudioChannel {
   nextPlaybackTime: number;
   droppedOldChunks: number;
   scheduled: ScheduledRelayChunk[];
+  playbackLead: RelayPlaybackLead;
   volume: number;
 }
 
@@ -503,15 +505,18 @@ export class RemoteAudioMixer {
     channel.volume = volume;
     this.refreshPeerGains(peerId);
 
-    if (channel.nextPlaybackTime < now) {
-      channel.nextPlaybackTime = now + RELAY_PLAYBACK_LEAD_SECONDS;
-    }
+    const incomingDurationMs =
+      durationMs > 0 ? durationMs : (samples.length / Math.max(1, sampleRate)) * 1_000;
+    const lead = channel.playbackLead.observe(
+      now * 1_000,
+      incomingDurationMs,
+      channel.scheduled.length === 0,
+    );
+    if (channel.nextPlaybackTime < now) channel.nextPlaybackTime = now + lead;
     if (channel.nextPlaybackTime - now > MAX_RELAY_QUEUE_DURATION_MS / 1_000) {
       this.resetRelayQueue(channel, context);
     }
 
-    const incomingDurationMs =
-      durationMs > 0 ? durationMs : (samples.length / Math.max(1, sampleRate)) * 1_000;
     while (
       channel.scheduled.length >= MAX_RELAY_QUEUE_CHUNKS ||
       Math.max(0, channel.nextPlaybackTime - now) * 1_000 + incomingDurationMs >
@@ -520,7 +525,7 @@ export class RemoteAudioMixer {
       if (!this.dropOldestRelayChunk(channel)) break;
     }
     if (channel.scheduled.length === 0) {
-      channel.nextPlaybackTime = context.currentTime + RELAY_PLAYBACK_LEAD_SECONDS;
+      channel.nextPlaybackTime = context.currentTime + lead;
     }
 
     const buffer = context.createBuffer(1, samples.length, sampleRate);
@@ -547,6 +552,7 @@ export class RemoteAudioMixer {
   clearRelayPeer(peerId: string): void {
     const channel = this.relayChannels.get(peerId);
     if (!channel || !this.context) return;
+    channel.playbackLead = new RelayPlaybackLead();
     this.resetRelayQueue(channel, this.context);
   }
 
@@ -678,6 +684,7 @@ export class RemoteAudioMixer {
       nextPlaybackTime: context.currentTime + RELAY_PLAYBACK_LEAD_SECONDS,
       droppedOldChunks: 0,
       scheduled: [],
+      playbackLead: new RelayPlaybackLead(),
       volume: 1,
     };
     this.relayChannels.set(peerId, created);

@@ -35,9 +35,9 @@ app.whenReady().then(async () => {
       document.querySelectorAll('.application-audio-source')[2].click();
       await wait(()=>document.querySelector('.application-audio-source[aria-pressed="true"] .application-audio-source-icon svg'),'missing icon fallback');
       window.pickerMode('loading');await wait(()=>document.querySelector('[role="status"]'),'loading');
-      window.pickerMode('empty');await wait(()=>document.body.textContent.includes('暂未找到'),'empty');
+      window.pickerMode('empty');await wait(()=>document.body.textContent.includes('还没有打开音乐应用'),'empty');
       window.pickerMode('error');await wait(()=>document.querySelector('[role="alert"]'),'error');
-      document.querySelector('[aria-label="刷新应用列表"]').click();await wait(()=>window.pickerEvidence.refreshed===1,'refresh');
+      document.querySelector('[aria-label="刷新音乐应用"]').click();await wait(()=>window.pickerEvidence.refreshed===1,'refresh');
       document.querySelector('dialog').dispatchEvent(new Event('cancel',{cancelable:true}));await wait(()=>!document.querySelector('dialog'),'escape close');
       if(document.activeElement.id!=='open-picker')throw Error('focus did not return');
       document.querySelector('#open-picker').click();await wait(()=>document.querySelector('dialog:modal'),'reopen');

@@ -13,6 +13,7 @@ import {
 } from "../../../packages/shared/src/types/temporary-room.types";
 import { TemporaryRoomClient } from "../src/main/temporary-room-client";
 import type { TemporaryIdentityStore } from "../src/main/temporary-identity-store";
+import { temporaryAvatarPortrait } from "../../../packages/shared/src/constants/temporary-avatar-portraits";
 
 function identity(nickname: string): TemporaryIdentityStore {
   const pair = generateKeyPairSync("ed25519");
@@ -21,10 +22,7 @@ function identity(nickname: string): TemporaryIdentityStore {
     getProfile: async () => ({
       nickname,
       avatarId: "fox",
-      avatarDataUrl:
-        nickname === "甲"
-          ? "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lR8AAAAASUVORK5CYII="
-          : undefined,
+      avatarDataUrl: nickname === "甲" ? temporaryAvatarPortrait("ip-04") : undefined,
       publicKey,
     }),
     signChallenge: async (challenge: TemporaryAuthChallenge) => ({
@@ -76,7 +74,7 @@ test("Main-owned temporary client reconnects with a fresh proof and rotated tick
   });
   const first = await a.create();
   assert.equal(first.avatarDataUrl, first.room.members[0]?.profile.avatarDataUrl);
-  assert.match(first.avatarDataUrl!, /^data:image\/png;base64,/);
+  assert.equal(first.avatarDataUrl, temporaryAvatarPortrait("ip-04"));
   assert.equal(JSON.stringify(first).includes('"ticket"'), false);
   assert.match(first.signalingUrl, /#temporary=/);
   assert.equal(await a.acquire(first.signalingUrl), opened[0]);

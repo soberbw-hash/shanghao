@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { GAME_RULES } from "../../apps/desktop/src/main/game-catalog";
 import { GameMonitorContent } from "../../apps/desktop/src/renderer/src/components/room/GameMonitorContent";
 import { RoomDateCalendar } from "../../apps/desktop/src/renderer/src/components/room/RoomDateCalendar";
 import {
@@ -13,7 +12,6 @@ import {
 } from "../../apps/desktop/src/renderer/src/components/room/SceneAmbientDecor";
 import { SceneWelcomeDoor } from "../../apps/desktop/src/renderer/src/components/room/SceneWelcomeDoor";
 import { WorkstationArt } from "../../apps/desktop/src/renderer/src/components/room/WorkstationArt";
-import { DynamicWeatherWindow } from "../../apps/desktop/src/renderer/src/components/room/DynamicWeatherWindow";
 import { useWeatherStore } from "../../apps/desktop/src/renderer/src/features/weather/weatherStore";
 import { visualRuntimeController } from "../../apps/desktop/src/renderer/src/features/visual-runtime/VisualRuntimeController";
 import type { WeatherDayPhase } from "@private-voice/shared";
@@ -44,11 +42,8 @@ interface ReviewAsset {
   sourcePath?: string;
 }
 interface GameSource {
+  id: string;
   name: string;
-  file: string;
-  page: string;
-  publisher: string;
-  kind: string;
 }
 interface AssetStudio {
   readNotes(): Promise<ReviewNotes | null>;
@@ -100,6 +95,16 @@ type Card = {
   url?: string;
   assetRelative?: string;
 };
+const sceneMaterial = (id: string, name: string, file: string, note: string): Card => ({
+  id: `widget-${id}`,
+  name,
+  kind: "当前素材",
+  path: base + "assets/scenes/shanghao-room/" + file,
+  note,
+  url: scene(file),
+  assetRelative: `scenes/shanghao-room/${file}`,
+  content: image(scene(file), name),
+});
 const widgets: Card[] = [
   {
     id: "widget-clock",
@@ -131,11 +136,7 @@ const widgets: Card[] = [
     kind: "当前组件",
     path: base + "components/room/DynamicWeatherWindow.tsx",
     note: "全部天气与昼夜状态在「天气效果」分类中查看。",
-    content: (
-      <div className="review-window">
-        <DynamicWeatherWindow isEnabled />
-      </div>
-    ),
+    content: <WeatherPreview scene="clear" />,
   },
   {
     id: "widget-door",
@@ -165,9 +166,25 @@ const widgets: Card[] = [
     id: "widget-environment",
     name: "房间环境底图",
     kind: "当前素材",
-    path: base + "assets/scenes/shanghao-room/environment-v3-extended.png",
-    note: "当前房间底图，含墙面、地板与场景光线",
-    content: image(scene("environment-v3-extended.png"), "环境底图"),
+    path: base + "assets/scenes/shanghao-room/environment-neutral.webp",
+    note: "墙面、地板和地毯。房间光照由运行时绘制。",
+    content: image(scene("environment-neutral.webp"), "房间底图"),
+  },
+  {
+    id: "widget-rabbit-lamp",
+    name: "兔子灯",
+    kind: "当前素材",
+    path: base + "assets/scenes/shanghao-room/rabbit-lamp.webp",
+    note: "关闭时的材质。灯光由运行时绘制。",
+    content: image(scene("rabbit-lamp.webp"), "兔子灯"),
+  },
+  {
+    id: "widget-corner-plant",
+    name: "墙边盆栽",
+    kind: "当前素材",
+    path: base + "assets/scenes/shanghao-room/corner-plant.webp",
+    note: "花盆与叶片分层显示。叶片支持摆动。",
+    content: image(scene("corner-plant.webp"), "墙边盆栽"),
   },
   {
     id: "widget-leaves",
@@ -179,12 +196,24 @@ const widgets: Card[] = [
   },
   {
     id: "widget-curtain",
-    name: "窗帘",
+    name: "窗帘 · 收拢",
     kind: "当前素材",
     path: base + "assets/scenes/shanghao-room/curtain-ceiling-v2.png",
     note: "独立透明层",
     content: image(scene("curtain-ceiling-v2.png"), "窗帘"),
   },
+  sceneMaterial(
+    "curtain-drawn",
+    "窗帘 · 弧形下摆",
+    "curtain-drawn-arc.webp",
+    "关上窗帘时使用的当前素材。",
+  ),
+  sceneMaterial(
+    "cabinet-candle",
+    "回忆柜 · 暖色杯灯",
+    "accent-cabinet-candle.webp",
+    "灯晕与柜面反光由房间绘制。",
+  ),
 ];
 const legacy: Card[] = (
   [
@@ -202,29 +231,14 @@ const legacy: Card[] = (
   note: "代码保留，当前主房间未使用",
   content: <Component className="review-vector" />,
 }));
-const games: Card[] = GAME_RULES.map(({ name }) => ({
+const games: Card[] = manifest.games.map(({ id, name }) => ({
   id: `game-${name}`,
   name,
   kind: "当前游戏画面",
-  path:
-    base +
-    "assets/" +
-    (name === "和平精英"
-      ? "games/peacekeeper-elite-scene.webp"
-      : "games/screens/" + manifest.games.find((x) => x.name === name)?.file),
-  note:
-    name === "和平精英"
-      ? "原创场景 · 静态显示画面"
-      : manifest.games.find((x) => x.name === name)?.kind + " · 静态显示画面",
-  url: raw(
-    name === "和平精英"
-      ? "games/peacekeeper-elite-scene.webp"
-      : "games/screens/" + manifest.games.find((x) => x.name === name)?.file,
-  ),
-  assetRelative:
-    name === "和平精英"
-      ? "games/peacekeeper-elite-scene.webp"
-      : "games/screens/" + manifest.games.find((x) => x.name === name)?.file,
+  path: `${base}assets/games/monitor-artwork/${id}.webp`,
+  note: "ImageGen 原创场景 · 高清静态画面",
+  url: raw(`games/monitor-artwork/${id}.webp`),
+  assetRelative: `games/monitor-artwork/${id}.webp`,
   content: (
     <div className="review-monitor">
       <GameMonitorContent gameName={name} />
@@ -241,12 +255,22 @@ const assets: Card[] = manifest.assets.map((item) => ({
   assetRelative: item.relative,
   content: image(item.url, item.label),
 }));
+const weatherNotes = {
+  clear: "晴空和暖光。夜里能看到当天的月相。",
+  partly_cloudy: "云间留有蓝天，街区仍然明亮。",
+  overcast: "连续云层让窗外光线柔和，远近的楼影仍然清楚。",
+  light_rain: "细雨稀疏，水珠缓慢滑过玻璃，路面有柔和倒影。",
+  heavy_rain: "密集雨线扫过玻璃，青蓝雨幕下能看到积水反光。",
+  thunderstorm: "斜雨掠过街区，远处紫灰云层偶尔透出微光。",
+  snow: "雪花慢慢落下，积雪衬出邻居窗里的暖光。",
+  fog: "远处楼宇渐隐在雾里，窗前景物和街灯仍然清楚。",
+};
 const weather: Card[] = weatherScenes.map(([scene, label]) => ({
   id: `widget-weather-${scene}`,
   name: label,
   kind: "动态天气",
   path: base + "components/room/DynamicWeatherWindow.tsx",
-  note: "切换昼夜查看同一天气；与房间使用相同的动态组件。",
+  note: weatherNotes[scene],
   content: <WeatherPreview scene={scene} />,
 }));
 const characters: Card[] = characterKinds.map(([avatarId, name]) => ({
@@ -254,7 +278,7 @@ const characters: Card[] = characterKinds.map(([avatarId, name]) => ({
   name,
   kind: "角色动作",
   path: base + "components/room/DeskAnimalSprite.tsx",
-  note: "正面、坐姿、左右行走、说话、游戏和闲置小动作；原动画保留。",
+  note: "正面、坐姿、行走、转身入座、吃饭、接电话和闲置小动作。",
   content: <CharacterPreview avatarId={avatarId} />,
 }));
 const brands = assets.filter((item) => item.kind === "品牌图标");
@@ -269,6 +293,15 @@ const allCharacterActions: Card[] = characterKinds.flatMap(([avatarId, name]) =>
   })),
 );
 const avatars = assets.filter((item) => item.kind === "账号头像");
+const assetTabs: Partial<Record<string, Card[]>> = {
+  widgets: [...widgets, ...legacy],
+  games,
+  weather,
+  festivals: assets.filter((item) => item.kind === "节日布置"),
+  almanac: assets.filter((item) => item.kind === "抽签黄历"),
+  brand: brands,
+  avatars,
+};
 const storageKey = "shanghao-asset-review-v1";
 const readNotes = (): ReviewNotes => {
   try {
@@ -321,21 +354,11 @@ function ReviewApp() {
     };
   }, []);
   const source =
-    tab === "widgets"
-      ? [...widgets, ...legacy]
-      : tab === "games"
-        ? games
-        : tab === "weather"
-          ? weather
-          : tab === "characters"
-            ? action === "all"
-              ? allCharacterActions
-              : characters
-            : tab === "brand"
-              ? brands
-              : tab === "avatars"
-                ? avatars
-                : assets;
+    tab === "characters"
+      ? action === "all"
+        ? allCharacterActions
+        : characters
+      : (assetTabs[tab] ?? assets);
   const filtered = source.filter(
     (item) =>
       (tab !== "assets" || group === "全部" || item.kind === group) &&
@@ -591,6 +614,8 @@ function ReviewApp() {
             ["brand", "品牌图标"],
             ["widgets", "房间组件"],
             ["weather", "天气效果"],
+            ["festivals", "节日布置"],
+            ["almanac", "抽签黄历"],
             ["characters", "角色动作"],
             ["games", "游戏显示器"],
             ["avatars", "账号头像"],
@@ -799,16 +824,7 @@ function ReviewApp() {
             <summary>素材来源与文件位置</summary>
             <code>{selected?.path}</code>
             {selected?.id.startsWith("game-") && (
-              <p>
-                {manifest.games.find((x) => x.name === selected.name)?.publisher} ·{" "}
-                <a
-                  href={manifest.games.find((x) => x.name === selected.name)?.page}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  官方来源
-                </a>
-              </p>
+              <p>从 ImageGen 原图制作的 640 × 400 静态 WebP。</p>
             )}
             <button
               onClick={() =>

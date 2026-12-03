@@ -132,6 +132,7 @@ test("clicks during native phone entry coalesce to the last choice without brief
     }),
   );
   f.control.choose("phone");
+  assert.equal(f.audio.isMuted, true, "The mic control must update before native confirmation");
   f.control.choose("eating");
   f.control.choose("away");
   f.control.choose("restroom");
@@ -216,12 +217,12 @@ test("explicit mic resume clears every availability status even when previously 
     const f = fixture(true);
     f.control.choose(choice);
     await flush();
-    assert.equal(f.control.resumeMicrophone(), true);
+    assert.equal(f.control.resumeAudio(), true);
     await flush();
     assert.equal(f.audio.isMuted, false);
     assert.equal(f.audio.phoneModeActive, false);
     assert.equal(f.audio.isDeafened, false);
     assert.equal(f.published.at(-1), undefined);
-    assert.equal(f.control.resumeMicrophone(), false);
+    assert.equal(f.control.resumeAudio(), false);
   }
 });

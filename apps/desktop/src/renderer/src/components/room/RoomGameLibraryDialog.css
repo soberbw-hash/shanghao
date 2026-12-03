@@ -1,0 +1,125 @@
+.room-memory-reports .room-game-library-entry {
+  grid-template-columns: 17px minmax(0, 1fr) 16px;
+  min-height: 36px;
+  border: 1px solid var(--dialog-border);
+  background: var(--dialog-section);
+}
+
+.collection-modal-panel.room-game-library {
+  --dialog-width: 940px;
+  padding: 0;
+}
+
+.room-game-library-inner {
+  display: flex;
+  min-height: 0;
+  max-height: min(698px, calc(100dvh - 56px));
+  flex-direction: column;
+}
+
+.room-game-library-header {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 13px;
+  padding: 20px clamp(14px, 3vw, 28px) 14px;
+}
+
+.room-game-library-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  color: var(--dialog-accent);
+}
+
+.room-game-library-back:hover {
+  background: var(--dialog-selected);
+}
+
+.room-game-library-heading h2 {
+  margin: 0;
+  font-size: clamp(21px, 4vw, 29px);
+  font-weight: 720;
+}
+
+.room-game-library-heading p,
+.room-game-library-status {
+  margin: 4px 0 0;
+  color: var(--dialog-muted);
+  font-size: 13px;
+}
+
+.room-game-library-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 clamp(14px, 3vw, 28px) 24px;
+}
+
+.room-game-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 145px), 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.room-game-library-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--dialog-border);
+  border-radius: 13px;
+  background: var(--dialog-raised);
+}
+
+.room-game-library-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #162638;
+}
+
+.room-game-library-card-copy {
+  display: grid;
+  gap: 5px;
+  padding: 10px;
+}
+
+.room-game-library-card strong {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-game-library-card time {
+  color: var(--dialog-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.room-game-library-status {
+  margin-bottom: 14px;
+}
+
+.room-game-library-status button {
+  margin-inline-start: 8px;
+  color: var(--dialog-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.room-game-library-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 48px 12px;
+  color: var(--dialog-muted);
+}

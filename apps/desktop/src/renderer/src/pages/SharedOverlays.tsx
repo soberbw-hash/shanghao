@@ -37,19 +37,13 @@ export const SharedOverlays = () => {
   const currentPage = useAppStore((state) => state.currentPage);
   const settings = useSettingsStore(useShallow(selectOverlaySettings));
   const runtimeInfo = useSettingsStore((state) => state.runtimeInfo);
-  const updateInfo = useSettingsStore((state) => state.updateInfo);
   const updatePhase = useSettingsStore((state) => state.updateStatus.phase);
-  const updateStatusVersion = useSettingsStore((state) => state.updateStatus.latestVersion);
-  const updateStatusForced = useSettingsStore((state) => state.updateStatus.forceUpdate);
   const saveSettings = useSettingsStore((state) => state.saveSettings);
   const roomId = useRoomStore((state) => state.room.roomId);
   const roomName = useRoomStore((state) => state.room.roomName);
   const reports = useDailyRoomReportStore((state) => state.reports[roomId] ?? EMPTY_REPORTS);
   const reportsLoaded = useDailyRoomReportStore((state) => state.loaded[roomId]);
   const [welcomeQueueReady, setWelcomeQueueReady] = useState(false);
-  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState(() =>
-    window.localStorage.getItem("shanghao:dismissed-update-version"),
-  );
   const roomEntryRef = useRef<string | undefined>(undefined);
   const [roomEntryKey, setRoomEntryKey] = useState<string | undefined>(undefined);
   useEffect(
@@ -87,22 +81,10 @@ export const SharedOverlays = () => {
     version !== "0.0.0" &&
     settings.lastReleaseNotesVersionSeen !== version,
   );
-  const updateDownloaded = updatePhase === "downloaded" || updatePhase === "ready_to_restart";
-  const updateVersion = updateInfo?.latestVersion ?? updateStatusVersion ?? "";
-  const updatePending = Boolean(
-    (updateInfo?.hasUpdate || updatePhase === "downloading" || updateDownloaded) &&
-    (updateInfo?.forceUpdate ||
-      updateStatusForced ||
-      updateDownloaded ||
-      dismissedUpdateVersion !== updateVersion),
-  );
-
-  useEffect(() => {
-    const syncDismissedVersion = () =>
-      setDismissedUpdateVersion(window.localStorage.getItem("shanghao:dismissed-update-version"));
-    window.addEventListener("shanghao:update-dismissed", syncDismissedVersion);
-    return () => window.removeEventListener("shanghao:update-dismissed", syncDismissedVersion);
-  }, []);
+  const updatePending =
+    updatePhase === "downloaded" ||
+    updatePhase === "ready_to_restart" ||
+    updatePhase === "installing";
 
   useEffect(() => {
     if (releasePending) {

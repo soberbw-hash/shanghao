@@ -97,7 +97,7 @@ try {
 
   foreach ($capture in $captures) {
     if ($IncludeRoom) {
-      $env:SHANGHAO_CAPTURE_RELEASE_FIXTURE = if ($capture.Mode -eq "home") { "0" } else { "1" }
+      $env:SHANGHAO_CAPTURE_RELEASE_FIXTURE = "1"
     }
     # The application also places its isolated profile beside SHANGHAO_CAPTURE_PATH.
     # Keep that cache outside the repository and export only the curated PNG.

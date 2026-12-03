@@ -289,7 +289,6 @@ export class AiVoiceMemoryService {
     this.activeQuestionController?.abort();
     this.listeners.clear();
   }
-
   private serializeRecordingSetup<T>(recordingId: string, operation: () => Promise<T>): Promise<T> {
     const previous = this.recordingSetupQueues.get(recordingId) ?? Promise.resolve();
     const result = previous.catch(() => undefined).then(operation);
@@ -961,7 +960,12 @@ export class AiVoiceMemoryService {
           if (!request.manual) await this.textGateway.assertOrganizerConfigured?.();
           record = await new VoiceMemoryOrganizer(this.textGateway, (next) =>
             this.save(next),
-          ).organize(record, request.manual === true, controller.signal);
+          ).organize(
+            record,
+            request.manual === true,
+            controller.signal,
+            request.manual === true && request.restartOrganization === true,
+          );
         } catch (error) {
           if (controller.signal.aborted || (error as Error).message === "ai_task_paused")
             throw error;

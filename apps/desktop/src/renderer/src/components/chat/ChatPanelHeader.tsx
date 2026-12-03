@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Settings2 } from "lucide-react";
 import type { AssistantBotMood } from "../../features/ai/useAssistantBotState";
 import { ChatAssistantEntry, ChatAssistantWelcome } from "./ChatAssistantWelcome";
@@ -24,11 +24,6 @@ export const ChatPanelHeader = ({
   title?: ReactNode;
   children: ReactNode;
 }) => {
-  const [isWelcomeOpen, setWelcomeOpen] = useState(false);
-  const close = () => {
-    setWelcomeOpen(false);
-    if (isAsking) onCloseAssistant?.();
-  };
   return (
     <div className="chat-panel-header flex flex-col items-stretch gap-2 border-b border-[rgba(220,230,242,0.6)] pb-2.5">
       <div className="chat-panel-title-row flex items-center justify-between gap-3">
@@ -40,10 +35,10 @@ export const ChatPanelHeader = ({
           {onOpenAssistant ? (
             <ChatAssistantEntry
               mood={mood}
-              isOpen={isWelcomeOpen}
+              isOpen={isAsking}
               onToggle={() => {
-                if (isWelcomeOpen) close();
-                else setWelcomeOpen(true);
+                if (isAsking) onCloseAssistant?.();
+                else onOpenAssistant();
               }}
             />
           ) : null}
@@ -64,11 +59,9 @@ export const ChatPanelHeader = ({
       {onOpenAssistant ? (
         <ChatAssistantWelcome
           mood={mood}
-          isOpen={isWelcomeOpen}
-          isAsking={isAsking}
+          isOpen={isAsking}
           roomAiPanel={roomAiPanel}
-          onOpenAssistant={onOpenAssistant}
-          onClose={close}
+          onClose={() => onCloseAssistant?.()}
         />
       ) : null}
     </div>

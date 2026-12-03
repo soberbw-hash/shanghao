@@ -12,6 +12,7 @@ import {
   roomAutomaticMemoryText,
   isRoomMemorySnapshot,
   isRoomAiScopeAllowed,
+  getRoomChronicleDate,
   APP_PROTOCOL_VERSION,
   APP_BUILD_NUMBER,
   type AccountSnapshot,
@@ -43,6 +44,7 @@ import { RoomMemoryHttpController } from "../../../packages/signaling/src/room-m
 import { RoomMemoryRuntime } from "../../../packages/signaling/src/room-memory-runtime";
 import { PrivateRoomDirectory } from "../../../packages/signaling/src/private-room-directory";
 import { CloudAiService } from "../../../packages/signaling/src/cloud-ai-service";
+import { DailyRoomReportStore } from "../../../packages/signaling/src/daily-room-report-store";
 import { SignalingServer } from "../../../packages/signaling/src/server";
 import type { AccountBackend } from "../../../packages/signaling/src/account-service";
 import type { PublishRecordingRecapMessage } from "../../../packages/signaling/src/protocol";
@@ -74,7 +76,7 @@ const source = {
   title: "2026-10-02 · 录音整理",
   text: "C文是陈文，Sober是房主。Sober喜欢辅助。",
 };
-const fact = { text: "C文是陈文", quote: "C文是陈文" };
+const fact = { kind: "称呼", text: "C文是陈文", quote: "C文是陈文" };
 const waitFor = async (check: () => boolean | Promise<boolean>) => {
   const deadline = Date.now() + 2500;
   while (!(await check())) {
@@ -815,4 +817,114 @@ test("server restart resumes durable extraction only into the original room", as
   await waitFor(
     async () => JSON.parse(await readFile(`${file}.jobs.json`, "utf8")).pending.length === 0,
   );
+});
+
+test("saved room chronicles feed automatic memory across restarts without replaying processed entries", async (t) => {
+  const root = await fixture(t);
+  const file = path.join(root, "memory.json");
+  const reportFile = path.join(root, "reports.json");
+  const directory = await PrivateRoomDirectory.open();
+  const a = await directory.create("owner", "A", {});
+  const b = await directory.create("outside", "B", {});
+  const now = Date.now();
+  const sourceAt = now - 2 * 86_400_000;
+  const date = getRoomChronicleDate(sourceAt);
+  const casualAt = sourceAt - 86_400_000;
+  const casualDate = getRoomChronicleDate(casualAt);
+  const reports = await DailyRoomReportStore.create(reportFile);
+  const workaround = {
+    kind: "已验证的办法",
+    text: "报点断续时关闭游戏内语音",
+    quote: "关闭游戏内语音后，报点恢复正常",
+  };
+  const rule = "周五晚上固定开黑";
+  const casual = "打了一局，最后赢了两分。";
+  reports.publishChronicleRecap(
+    a.roomId,
+    "start",
+    `C文是陈文，大家以后都这么叫。${rule}。`,
+    sourceAt,
+    now,
+  );
+  for (let i = 0; i < 16; i++) {
+    reports.publishChronicleRecap(
+      a.roomId,
+      `long-${i}`,
+      "本局记录。".repeat(156),
+      sourceAt + i + 1,
+      now,
+    );
+  }
+  reports.publishChronicleRecap(a.roomId, "end", workaround.quote, sourceAt + 100, now);
+  reports.publishChronicleRecap(a.roomId, "casual", casual, casualAt, now);
+  reports.publishChronicleRecap(b.roomId, "other", "另一个房间的私有约定。", sourceAt, now);
+  reports.publishChronicleRecap(a.roomId, "today", "今天的纪事仍在写。", now, now);
+  await reports.flush();
+
+  const initial = await RoomMemoryStore.open(file);
+  await initial.save(save(initial.get(a.roomId), rule));
+  await initial.save({ ...save(initial.get(b.roomId)), autoEnabled: false });
+  const savedReports = DailyRoomReportStore.create(reportFile);
+  const requests: Array<{ roomId: string; text: string }> = [];
+  const runBatch = async (finished: () => Promise<boolean>) => {
+    const runtime = new RoomMemoryRuntime(
+      Promise.resolve(directory),
+      backend,
+      () => true,
+      () => true,
+      file,
+      {
+        isConfigured: () => true,
+        execute: async (request) => {
+          const { chronicle } = JSON.parse(request.prompt.split("\n").at(-1)!) as {
+            chronicle: string;
+          };
+          requests.push({ roomId: request.roomId, text: chronicle });
+          return JSON.stringify({
+            facts: chronicle.includes(casual)
+              ? [{ kind: "本局输赢", text: casual, quote: casual }]
+              : [
+                  chronicle.includes(workaround.quote) ? workaround : fact,
+                  chronicle.includes(rule)
+                    ? { kind: "固定约定", text: `${rule}。`, quote: rule }
+                    : { kind: "固定约定", text: "没有来源的内容", quote: "找不到这句原文" },
+                ],
+          });
+        },
+      },
+      savedReports,
+    );
+    try {
+      runtime.startChronicleMemory();
+      await waitFor(finished);
+      await waitFor(
+        async () => JSON.parse(await readFile(`${file}.jobs.json`, "utf8")).pending.length === 0,
+      );
+    } finally {
+      await runtime.close();
+    }
+  };
+  const saved = async (text: string) =>
+    (await RoomMemoryStore.open(file)).get(a.roomId).entries.some((entry) => entry.text === text);
+  await runBatch(() => saved(fact.text));
+  await runBatch(() => saved(workaround.text));
+  const previous = (await RoomMemoryStore.open(file)).get(a.roomId);
+  await runBatch(
+    async () => (await RoomMemoryStore.open(file)).chronicleOffset(a.roomId, casualDate) === 1,
+  );
+  assert.equal(requests.length, 3);
+  assert.ok(requests.every(({ roomId, text }) => roomId === a.roomId && text.length <= 12_000));
+  assert.match(requests[0]!.text, /C文是陈文/);
+  assert.doesNotMatch(requests[1]!.text, /C文是陈文|今天的纪事|另一个房间/);
+  assert.match(requests[1]!.text, /关闭游戏内语音后，报点恢复正常/);
+  assert.equal(requests[2]!.text, casual);
+  const reopened = await RoomMemoryStore.open(file);
+  assert.equal(reopened.chronicleOffset(a.roomId, date), 18);
+  assert.equal(reopened.get(a.roomId).manualText, rule);
+  assert.equal(reopened.get(a.roomId).revision, previous.revision);
+  assert.deepEqual(
+    reopened.get(a.roomId).entries.map(({ text }) => text),
+    [fact.text, workaround.text],
+  );
+  assert.equal(reopened.get(b.roomId).entries.length, 0);
 });

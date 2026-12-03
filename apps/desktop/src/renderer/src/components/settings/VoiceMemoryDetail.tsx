@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { TranscriptParagraphList } from "./TranscriptParagraphList";
 import { reuseVoiceMemoryReferences } from "../../features/ai/voiceMemoryReferences";
 import { subscribeSharedRecordingRefresh } from "../../features/recording/sharedRecordingRefresh";
@@ -32,6 +41,8 @@ interface VoiceMemoryDetailProps {
   roomName: string;
   selectedAsrModel: AiAsrModelId;
   onSeek: (offsetMs: number) => void;
+  toolbarTarget?: HTMLDivElement | null;
+  onContentReady?: (recordingId: string) => void;
 }
 
 const clock = (offsetMs: number): string => {
@@ -188,12 +199,16 @@ export const VoiceMemoryDetail = ({
   roomName,
   selectedAsrModel,
   onSeek,
+  toolbarTarget,
+  onContentReady,
 }: VoiceMemoryDetailProps) => {
   const autoOrganize = useSettingsStore((state) => state.settings?.isAiAutoOrganizeEnabled ?? true);
   const transcriptionProvider = useSettingsStore(
     (state) => state.settings?.aiTranscriptionProvider ?? "cloud",
   );
   const [record, setRecordState] = useState<VoiceMemoryRecord>();
+  const [initialRead, setInitialRead] = useState<{ recordingId: string; failed: boolean }>();
+  const isInitialReadReady = initialRead?.recordingId === recording.recordingId;
   const [viewChoice, setViewChoice] = useState<{ id: string; choice: TranscriptViewChoice }>();
   const activeViewChoice = viewChoice?.id === recording.recordingId ? viewChoice.choice : "auto";
   const textView = useMemo(
@@ -213,22 +228,32 @@ export const VoiceMemoryDetail = ({
 
   useEffect(() => {
     let active = true;
+    const recordingId = recording.recordingId;
     setRecord(undefined);
     setQueuedAction(undefined);
     previousPhaseRef.current = undefined;
+    const markRead = (failed: boolean) => {
+      setInitialRead((current) => {
+        if (current?.recordingId === recordingId && (failed || !current.failed)) return current;
+        return { recordingId, failed };
+      });
+    };
     const refresh = async () => {
-      const value = await window.desktopApi.ai.getVoiceMemory(recording.recordingId);
+      const value = await window.desktopApi.ai.getVoiceMemory(recordingId);
       if (!active) return;
       setRecordState((previous) => {
         if (previous && value && previous.updatedAt > value.updatedAt) return previous;
         previousPhaseRef.current = value?.phase;
         return reuseVoiceMemoryReferences(previous, value);
       });
+      markRead(false);
     };
-    void refresh().catch(() => undefined);
+    void refresh().catch(() => {
+      if (active) markRead(true);
+    });
     const stopRefresh = subscribeSharedRecordingRefresh(refresh);
     const unsubscribe = window.desktopApi.ai.onVoiceMemoryStatus((value) => {
-      if (active && value.recordingId === recording.recordingId) {
+      if (active && value.recordingId === recordingId) {
         const previousPhase = previousPhaseRef.current;
         if (previousPhase !== value.phase) {
           if (value.phase === "transcribing") playUiSound("transcription-start");
@@ -237,6 +262,7 @@ export const VoiceMemoryDetail = ({
         }
         previousPhaseRef.current = value.phase;
         setRecord(value);
+        markRead(false);
         if (
           value.phase === "transcribing" ||
           value.phase === "organizing" ||
@@ -254,6 +280,10 @@ export const VoiceMemoryDetail = ({
       unsubscribe();
     };
   }, [recording.filePath, recording.recordingId, setRecord]);
+
+  useLayoutEffect(() => {
+    if (isInitialReadReady) onContentReady?.(recording.recordingId);
+  }, [isInitialReadReady, onContentReady, recording.recordingId]);
 
   const effectiveSelectedAsrModel = isKnownAsrModelId(selectedAsrModel)
     ? selectedAsrModel
@@ -274,6 +304,7 @@ export const VoiceMemoryDetail = ({
         organize: action !== "transcribe" || autoOrganize,
         fuse: action === "fuse",
         restartTranscription: action === "transcribe",
+        restartOrganization: action === "organize" && record?.organization?.status === "completed",
         localAsrContext: action === "transcribe" ? record?.localAsrContext : undefined,
         localAsrAutoGameContext: action === "transcribe" ? true : undefined,
         asrModelId:
@@ -355,8 +386,30 @@ export const VoiceMemoryDetail = ({
       ),
     [textView?.speakers, record?.speakers],
   );
+  const transcriptionSettings = (disabled: boolean, actions?: ReactNode) => {
+    const menu = (
+      <RecordingTranscriptionModelSelect disabled={disabled} onError={setError}>
+        {actions}
+      </RecordingTranscriptionModelSelect>
+    );
+    return toolbarTarget ? createPortal(menu, toolbarTarget) : toolbarTarget === null ? null : menu;
+  };
 
+  if (!isInitialReadReady) {
+    return (
+      <p className="voice-memory-empty" role="status">
+        正在读取文字稿…
+      </p>
+    );
+  }
   if (!record) {
+    if (initialRead.failed) {
+      return (
+        <p className="voice-memory-empty" role="alert">
+          暂时无法读取文字稿，录音仍可播放。
+        </p>
+      );
+    }
     if (recording.voiceMemoryRecovery === "legacy_unverified")
       return (
         <section className="voice-memory-empty" role="status">
@@ -380,10 +433,7 @@ export const VoiceMemoryDetail = ({
             {queuedAction === "transcribe" ? "排队中" : "开始转录"}
           </button>
         </div>
-        <RecordingTranscriptionModelSelect
-          disabled={busy || Boolean(queuedAction)}
-          onError={setError}
-        />
+        {transcriptionSettings(busy || Boolean(queuedAction))}
         {error ? <p role="alert">{describeError(error, false)}</p> : null}
       </section>
     );
@@ -413,8 +463,103 @@ export const VoiceMemoryDetail = ({
     (record.transcriptionStats || record.phase === "transcribing" || record.phase === "paused")
       ? voiceMemoryTranscriptionPercent(record)
       : record.progress;
+  const readyToRead = record.phase === "ready" && transcriptionFinished && !comparisonOwnsTask;
+  const waitingForRetry =
+    record.remoteTranscriptionRetry?.nextAttemptAt &&
+    /^deferred:(?:cloud|custom)_asr_(?:http_|network_error|timeout)/.test(
+      record.errorMessage ?? "",
+    );
+  const processingActions = comparisonOwnsTask ? (
+    <div className="voice-memory-header-actions">
+      <button type="button" className="voice-memory-quiet-action" disabled>
+        <Play />
+        请在模型对比页面继续
+      </button>
+    </div>
+  ) : working ? (
+    <div className="voice-memory-header-actions">
+      <button type="button" onClick={() => void window.desktopApi.ai.pauseTask(record.recordingId)}>
+        <Pause />
+        暂停
+      </button>
+    </div>
+  ) : (
+    <div className="voice-memory-header-actions">
+      <button
+        type="button"
+        className="voice-memory-quiet-action"
+        disabled={busy || Boolean(queuedAction)}
+        onClick={() => void (resumableTranscription ? resume() : process("transcribe"))}
+      >
+        {resumableTranscription ? <Play /> : <RotateCcw />}
+        {queuedAction === "transcribe"
+          ? "排队中"
+          : resumableTranscription
+            ? "继续转录"
+            : transcriptionFinished
+              ? "重新转录"
+              : "开始转录"}
+      </button>
+      {record.transcriptionAssist?.status === "completed" &&
+      (record.transcriptionFusion?.status !== "completed" ||
+        record.transcriptionFusion.verificationPolicy !== "agreement-v1" ||
+        record.transcriptionFusion.transcript.some((s) => s.fusionUncertain)) ? (
+        <button
+          type="button"
+          className="voice-memory-quiet-action"
+          disabled={busy || Boolean(queuedAction)}
+          onClick={() => void process("fuse")}
+        >
+          <Sparkles />
+          {queuedAction === "fuse"
+            ? "排队中"
+            : record.transcriptionFusion?.status === "completed"
+              ? "重试未校对"
+              : "融合校对"}
+        </button>
+      ) : null}
+    </div>
+  );
+  const sourceOptions = transcriptViewOptions(record);
+  const showSourceControl = textView && (!invalidTranscript || sourceOptions.length > 1);
+  const fusionFailed =
+    record.transcriptionFusion?.status === "failed" &&
+    !(
+      record.errorMessage?.startsWith("deferred:") && record.remoteTranscriptionRetry?.nextAttemptAt
+    );
+  const fusionCode = fusionFailed
+    ? (record.transcriptionFusion?.errorCode ?? "fusion_failed")
+    : undefined;
+  const transcriptNote = fusionCode
+    ? describeError(fusionCode, true)
+    : record.transcriptionFusion && record.transcriptionFusion.verificationPolicy !== "agreement-v1"
+      ? "历史融合稿已保留，建议与原稿及录音核对。"
+      : undefined;
+  const sourceDetails = showSourceControl ? (
+    <TranscriptSourceControl
+      view={textView}
+      options={sourceOptions}
+      choice={activeViewChoice}
+      note={transcriptNote}
+      onChange={(choice) => setViewChoice({ id: recording.recordingId, choice })}
+    />
+  ) : transcriptNote ? (
+    <p className="transcript-review-note" role="status">
+      {transcriptNote}
+    </p>
+  ) : null;
+  const settingsMenu = transcriptionSettings(
+    busy || Boolean(queuedAction) || processing || comparisonOwnsTask,
+    sourceDetails || readyToRead ? (
+      <>
+        {sourceDetails}
+        {readyToRead ? processingActions : null}
+      </>
+    ) : undefined,
+  );
   return (
     <section className="voice-memory-detail" aria-label="AI 语音记忆">
+      {toolbarTarget ? settingsMenu : null}
       {record.errorMessage?.startsWith("deferred:") &&
       /(?:_key_required|_not_configured|_not_installed|_runtime_not_ready)$/.test(
         record.errorMessage,
@@ -432,79 +577,17 @@ export const VoiceMemoryDetail = ({
       {record.organizationSinglePassRetry?.status === "unrecoverable" ? (
         <p role="status">多次尝试后仍无法整理，请点重新整理。</p>
       ) : null}
-      <header>
-        <RecordingTranscriptionModelSelect
-          disabled={busy || Boolean(queuedAction) || processing || comparisonOwnsTask}
-          onError={setError}
-        />
-        {record.remoteTranscriptionRetry?.nextAttemptAt &&
-        /^deferred:(?:cloud|custom)_asr_(?:http_|network_error|timeout)/.test(
-          record.errorMessage ?? "",
-        ) ? (
-          <span role="status" className="text-xs text-[#718096]">
-            等待后台重试
-          </span>
-        ) : null}
-        {comparisonOwnsTask ? (
-          <div className="voice-memory-header-actions">
-            <button type="button" className="voice-memory-quiet-action" disabled>
-              <Play />
-              请在模型对比页面继续
-            </button>
-          </div>
-        ) : working ? (
-          <div className="voice-memory-header-actions">
-            <button
-              type="button"
-              onClick={() => void window.desktopApi.ai.pauseTask(record.recordingId)}
-            >
-              <Pause />
-              暂停
-            </button>
-          </div>
-        ) : (
-          <div className="voice-memory-header-actions">
-            <button
-              type="button"
-              className="voice-memory-quiet-action"
-              disabled={busy || Boolean(queuedAction)}
-              onClick={() => void (resumableTranscription ? resume() : process("transcribe"))}
-            >
-              {resumableTranscription ? <Play /> : <RotateCcw />}
-              {queuedAction === "transcribe"
-                ? "排队中"
-                : resumableTranscription
-                  ? "继续转录"
-                  : transcriptionFinished
-                    ? "重新转录"
-                    : "开始转录"}
-            </button>
-            {record.transcriptionAssist?.status === "completed" &&
-            (record.transcriptionFusion?.status !== "completed" ||
-              record.transcriptionFusion.verificationPolicy !== "agreement-v1" ||
-              record.transcriptionFusion.transcript.some((s) => s.fusionUncertain)) ? (
-              <button
-                type="button"
-                className="voice-memory-quiet-action"
-                disabled={busy || Boolean(queuedAction)}
-                onClick={() => void process("fuse")}
-              >
-                <Sparkles />
-                {record.transcriptionFusion?.status === "completed" ? "重试未校对" : "融合校对"}
-              </button>
-            ) : null}
-          </div>
-        )}
-      </header>
-      {record.transcriptionFusion &&
-      record.transcriptionFusion.verificationPolicy !== "agreement-v1" ? (
-        <p role="status">历史融合稿已保留，建议与两份原稿及录音核对。重新校对时会保留旧稿。</p>
+      {toolbarTarget === undefined || waitingForRetry || !readyToRead ? (
+        <header>
+          {toolbarTarget === undefined ? settingsMenu : null}
+          {waitingForRetry ? <span role="status">等待后台重试</span> : null}
+          {!readyToRead ? processingActions : null}
+        </header>
       ) : null}
       <RecordingOverview
         record={record}
         busy={busy || Boolean(queuedAction) || working}
         onRetry={() => void (pausedOrganization ? resume() : process("organize"))}
-        onSeek={onSeek}
       />
       {processing ? (
         <div className={`voice-memory-working is-${record.phase}`}>
@@ -529,7 +612,9 @@ export const VoiceMemoryDetail = ({
       ) : null}
       {!working &&
       (invalidTranscript ||
-        (record.errorMessage && !record.errorMessage.startsWith("deferred:")) ||
+        (record.errorMessage &&
+          record.errorMessage !== fusionCode &&
+          !record.errorMessage.startsWith("deferred:")) ||
         error) ? (
         <p className="voice-memory-error" role="alert">
           {record.errorMessage === "voice_memory_shared_result_changed"
@@ -541,29 +626,13 @@ export const VoiceMemoryDetail = ({
                 : record.errorMessage === "partial_transcription"
                   ? "部分音频片段尚未完成，已保留当前文字。可以继续转录。"
                   : "本次结果中有无法可靠识别的内容，暂未展示。可以重试或切换转录模型。"
-              : describeError(record.errorMessage ?? error ?? "", transcriptionFinished)}
+              : describeError(error ?? record.errorMessage ?? "", transcriptionFinished)}
         </p>
       ) : null}
 
-      {textView && (!invalidTranscript || transcriptViewOptions(record).length > 1) ? (
-        <TranscriptSourceControl
-          view={textView}
-          options={transcriptViewOptions(record)}
-          choice={activeViewChoice}
-          onChange={(choice) => setViewChoice({ id: recording.recordingId, choice })}
-        />
-      ) : null}
       {!invalidTranscript && displayParagraphs.length ? (
         <>
-          {record.transcriptionFusion?.status === "failed" &&
-          !(
-            record.errorMessage?.startsWith("deferred:") &&
-            record.remoteTranscriptionRetry?.nextAttemptAt
-          ) ? (
-            <p className="text-xs text-[#996925]" role="status">
-              {describeError(record.transcriptionFusion.errorCode ?? "fusion_failed", true)}
-            </p>
-          ) : null}
+          <h4 className="recording-reading-heading recording-transcript-heading">文字稿</h4>
           <TranscriptParagraphList
             key={`${record.recordingId}:${textView?.kind ?? "current"}`}
             paragraphs={displayParagraphs}

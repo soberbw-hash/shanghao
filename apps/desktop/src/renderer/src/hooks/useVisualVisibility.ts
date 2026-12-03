@@ -8,11 +8,12 @@ export const useVisualVisibility = (): boolean => {
   return visible;
 };
 
-export const useVisibleInterval = (callback: () => void, intervalMs: number): void => {
+export const useVisibleInterval = (callback: () => void, intervalMs?: number): void => {
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
 
   useEffect(() => {
+    if (intervalMs === undefined) return;
     let timer: number | undefined;
     const clear = () => {
       if (timer !== undefined) window.clearInterval(timer);

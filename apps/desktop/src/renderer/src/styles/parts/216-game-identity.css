@@ -4,26 +4,31 @@
   z-index: 3;
   display: flex;
   align-items: center;
-  justify-content: flex-start;
-  gap: 3px;
-  padding: 1px 3px;
+  padding: 1px 4px;
   width: fit-content;
   max-width: calc(100% - 6px);
   border-radius: 3px;
   background: rgba(10, 21, 32, 0.86);
   color: #f6f9fc;
   font-size: 7px;
+  font-weight: 650;
   line-height: 10px;
-}
-.scene-game-identity img,
-.scene-game-identity svg {
-  width: 9px;
-  height: 9px;
-  flex-shrink: 0;
-  object-fit: contain;
 }
 .scene-game-identity > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.scene-game-identity--league {
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 2px 4px;
+  background: rgba(8, 18, 32, 0.92);
+  font-size: clamp(8px, 9cqw, 11px);
+  line-height: 1.2;
+}
+.scene-game-identity--league .scene-game-phase {
+  color: #d9eafa;
+  font-size: 0.86em;
+  font-variant-numeric: tabular-nums;
 }

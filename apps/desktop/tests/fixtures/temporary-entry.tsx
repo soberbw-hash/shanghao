@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client";
 import type {
   DesktopApi,
   TemporaryRoomDescriptor,
-  TemporaryRoomProfile,
+  TemporaryProfileSelection,
 } from "@private-voice/shared";
 import { TemporaryRoomEntry } from "../../src/renderer/src/components/room/TemporaryRoomEntry";
 import { useAppStore } from "../../src/renderer/src/store/appStore";
@@ -10,14 +10,11 @@ import { useAccountStore } from "../../src/renderer/src/store/accountStore";
 import "../../src/renderer/src/styles/index.css";
 
 const evidence = {
-  saved: undefined as TemporaryRoomProfile | undefined,
+  saved: undefined as TemporaryProfileSelection | undefined,
   createdArgs: [] as unknown[],
   created: 0,
   joined: "",
-  prepared: 0,
 };
-const oldAvatar =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lR8AAAAASUVORK5CYII=";
 const signed = location.search.includes("signed=1");
 if (signed)
   useAccountStore.setState({
@@ -29,24 +26,21 @@ if (signed)
         userId: "fixture",
         username: "fixture",
         displayName: "账号朋友",
-        accountAvatarPresetId: "sky-cat",
+        accountAvatarPresetId: "ip-04",
       },
     } as never,
   });
 Object.assign(window, { temporaryEntryEvidence: evidence });
 window.desktopApi = {
   temporaryRooms: {
-    getProfile: async () => ({ nickname: "临时朋友", avatarId: "corgi", avatarDataUrl: oldAvatar }),
-    saveProfile: async (profile: TemporaryRoomProfile) => {
+    getProfile: async () => ({
+      nickname: "临时朋友",
+      avatarId: "corgi",
+      accountAvatarPresetId: "ip-02",
+    }),
+    saveProfile: async (profile: TemporaryProfileSelection) => {
       evidence.saved = profile;
       return profile;
-    },
-    prepareAvatar: async (image: string) => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      if (!image.startsWith("data:image/png;base64,"))
-        throw Error("fixture expects normalized PNG");
-      evidence.prepared++;
-      return image;
     },
     create: async (...args: unknown[]) => {
       evidence.created++;

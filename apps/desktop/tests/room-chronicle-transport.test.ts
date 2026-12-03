@@ -4,6 +4,12 @@ import { RoomChronicleClient } from "../src/renderer/src/features/room/RoomChron
 import { RoomChronicleController } from "../../../packages/signaling/src/room-chronicle-controller";
 import type { ChronicleStateMessage, SignalEnvelope } from "@private-voice/signaling";
 
+const activeSnapshot = (sessionId = "s"): ChronicleStateMessage => ({
+  type: "chronicle_state",
+  roomId: "main",
+  state: { sessionId, participants: ["a"], entries: [] },
+});
+
 test("three peers automatically join and each distinct microphone is recognized once", async () => {
   const controller = new RoomChronicleController();
   const clients = new Map<string, RoomChronicleClient>();
@@ -88,11 +94,59 @@ test("automatically joins with bounded retries and respects a member stopping th
   await client.control("participate", "session-one", false);
   const reconnected = new RoomChronicleClient("auto-room", "reconnected-peer", send);
   reconnected.capability(true);
+  reconnected.receive({ ...activeSnapshot("session-one"), roomId: "auto-room" });
   await reconnected.joinAutomatically("session-one");
   assert.equal(sent.length, 3);
+  reconnected.receive({ ...activeSnapshot("session-two"), roomId: "auto-room" });
   await reconnected.joinAutomatically("session-two");
+  assert.equal(
+    sent.length,
+    3,
+    "a fresh session cannot resume paused speech in the same room visit",
+  );
+  await reconnected.control("participate", "session-two", true);
   assert.equal(sent.length, 4);
   assert.ok(sent[3]?.type === "chronicle_control" && sent[3].sessionId === "session-two");
+});
+
+test("ending a session releases its audio upload and a late result cannot overwrite the new session", async () => {
+  const updates: ChronicleStateMessage[] = [];
+  const client = new RoomChronicleClient(
+    "main",
+    "a",
+    async () => {},
+    (value) => updates.push(value),
+  );
+  const state = { sessionId: "before", participants: ["a"], entries: [] };
+  const type = "chronicle_state" as const;
+  client.capability(true);
+  client.receive({ type, roomId: "main", state });
+  const pending = client.audio({
+    sessionId: state.sessionId,
+    chunkId: "late",
+    mime: "audio/webm",
+    durationMs: 1000,
+    startedAt: Date.now(),
+    data: "YXVkaW8=",
+  });
+  const rejected = assert.rejects(pending, /chronicle_session_ended/);
+  client.receive({ type, roomId: "main" });
+  await rejected;
+  await assert.rejects(
+    client.audio({
+      sessionId: state.sessionId,
+      chunkId: "after-stop",
+      mime: "audio/webm",
+      durationMs: 1000,
+      startedAt: Date.now(),
+      data: "YXVkaW8=",
+    }),
+    /chronicle_session_ended/,
+  );
+  client.receive({ type, roomId: "main", state: { ...state, sessionId: "after" } });
+  client.receive({ type, roomId: "main", state, chunkId: "late" });
+  assert.equal(updates.at(-1)?.state?.sessionId, "after");
+  client.dispose();
 });
 
 test("older servers receive no chronicle messages and audio waits for a room-scoped acknowledgement", async () => {
@@ -104,6 +158,7 @@ test("older servers receive no chronicle messages and audio waits for a room-sco
   assert.deepEqual(sent, []);
   transport.capability(true);
   await transport.control("start");
+  transport.receive(activeSnapshot());
   const pending = transport.audio({
     sessionId: "s",
     chunkId: "one",
@@ -125,7 +180,7 @@ test("older servers receive no chronicle messages and audio waits for a room-sco
   );
   transport.receive({ type: "chronicle_state", roomId: "side", chunkId: "one" });
   assert.equal(sent.length, 2);
-  transport.receive({ type: "chronicle_state", roomId: "main", chunkId: "one" });
+  transport.receive({ ...activeSnapshot(), chunkId: "one" });
   await pending;
   const interrupted = transport.audio({
     sessionId: "s",
@@ -179,6 +234,7 @@ test("capability loss releases pending upload immediately, ignores late acknowle
   transport.receive({ type: "chronicle_state", roomId: "main" });
   assert.equal(updates.length, 0, "unadvertised capability must not accept state");
   transport.capability(true);
+  transport.receive(activeSnapshot());
   const pending = transport.audio(part);
   const rejected = assert.rejects(pending, /chronicle_unavailable/);
   transport.capability(false);
@@ -187,8 +243,9 @@ test("capability loss releases pending upload immediately, ignores late acknowle
   transport.receive({ type: "chronicle_state", roomId: "main", chunkId: "one" });
   assert.equal(updates.length, count, "late ACK must not restore unavailable state");
   transport.capability(true);
+  transport.receive(activeSnapshot());
   const recovered = transport.audio({ ...part, chunkId: "two" });
-  transport.receive({ type: "chronicle_state", roomId: "main", chunkId: "two" });
+  transport.receive({ ...activeSnapshot(), chunkId: "two" });
   await recovered;
   transport.dispose();
   const disposedCount = updates.length;
@@ -213,9 +270,10 @@ test("synchronous send failure releases the upload slot for retry", async () => 
     data: "YXVkaW8=",
   };
   transport.capability(true);
+  transport.receive(activeSnapshot());
   await assert.rejects(transport.audio(part), /transport_closed/);
   const retry = transport.audio({ ...part, chunkId: "two" });
-  transport.receive({ type: "chronicle_state", roomId: "main", chunkId: "two" });
+  transport.receive({ ...activeSnapshot(), chunkId: "two" });
   await retry;
   assert.equal(attempts, 2);
   transport.dispose();

@@ -1,0 +1,255 @@
+.account-profile-identity {
+  min-width: 0;
+}
+
+.account-profile-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.account-profile-name h2 {
+  overflow-wrap: anywhere;
+}
+
+.account-edit-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid #b8cce5;
+  border-radius: 8px;
+  background: #f5f9ff;
+  color: #2c5587;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.account-edit-profile:hover {
+  background: #e5effe;
+}
+
+.account-personal-details {
+  padding: 16px;
+  border: 1px solid #d5e3f3;
+  border-radius: 14px;
+  background: #edf4fc;
+  color: #283c57;
+}
+
+.account-personal-details h3,
+.account-profile-dialog h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.account-personal-details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(82px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.account-personal-details dt,
+.account-personal-details p,
+.account-profile-id {
+  color: #526983;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.account-personal-details dd {
+  margin: 3px 0 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.account-personal-details p {
+  margin: 0;
+}
+
+.account-profile-id {
+  font-variant-numeric: tabular-nums;
+}
+
+.account-profile-id code {
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  user-select: text;
+}
+
+.personal-almanac-dialog.account-profile-dialog {
+  width: min(480px, calc(100vw - 32px));
+  padding: 24px;
+  border-color: #bdcfe4;
+  background: #f8fbff;
+  color: #263a56;
+}
+
+.account-profile-dialog h2 {
+  margin-bottom: 18px;
+  color: #253c59;
+  font-family: inherit;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.account-profile-avatar-editor {
+  margin-bottom: 15px;
+  padding: 10px;
+  border: 1px solid #d5e3f3;
+  border-radius: 12px;
+  background: #edf4fc;
+}
+
+.account-profile-avatar-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 9px;
+  color: #2c5587;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: start;
+  cursor: pointer;
+}
+
+.account-profile-avatar-row:hover:not(:disabled) {
+  background: #e2eefc;
+}
+
+.account-profile-avatar-row > svg {
+  margin-inline-start: auto;
+}
+
+.account-profile-avatar-row[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.account-profile-avatar-preview {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #bed1ea;
+  border-radius: 12px;
+  background: #f8fbff;
+  color: #466c9b;
+}
+
+.account-profile-avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-profile-avatar-editor .account-settings-avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 7px;
+  margin: 8px 0;
+  padding: 6px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.account-profile-avatar-editor .account-settings-avatar-picker button {
+  width: 100%;
+  max-width: 44px;
+  height: auto;
+  aspect-ratio: 1;
+  justify-self: center;
+}
+
+.account-profile-avatar-actions {
+  display: flex;
+  justify-content: end;
+}
+
+.account-profile-avatar-actions button {
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.account-profile-avatar-editor p {
+  margin: 6px 2px 0;
+  color: #416084;
+  font-size: 12px;
+}
+
+.account-profile-avatar-editor p[role="alert"] {
+  color: #874848;
+}
+
+.account-nickname-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px 12px;
+}
+
+.account-nickname-form button {
+  min-height: 38px;
+  font-size: 13px;
+}
+
+.account-nickname-form p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #526983;
+  font-size: 12px;
+}
+
+.account-nickname-form label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.account-profile-dialog :is(select, input) {
+  min-width: 0;
+  min-height: 38px;
+  padding: 5px 9px;
+  border: 1px solid #b7cce4;
+  border-radius: 8px;
+  background: #fff;
+  color: #263a56;
+}
+
+.account-profile-dialog .personal-almanac-settings-body {
+  margin-top: 18px;
+  padding-top: 15px;
+  border-top: 1px solid #d5e3f3;
+}
+
+.account-profile-dialog .personal-almanac-form {
+  margin-top: 0;
+}
+
+.account-profile-dialog .personal-almanac-fields {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+
+.account-profile-dialog .personal-almanac-settings-body .personal-almanac-button {
+  border-color: #b7cce4;
+  background: #fff;
+}
+
+.account-profile-dialog .personal-almanac-settings-body .personal-almanac-button.is-primary {
+  border-color: #2c619e;
+  background: #2c619e;
+  color: white;
+}
+
+.account-profile-dialog .personal-almanac-close:hover {
+  background: #e5effe;
+}

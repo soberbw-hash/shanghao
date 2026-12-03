@@ -227,7 +227,7 @@
   gap: 6px !important;
   padding-inline: 10px !important;
   border-radius: 10px !important;
-  color: #607188 !important;
+  color: var(--room-ui-ink, #607188) !important;
   font-size: 12px !important;
   font-weight: 600 !important;
   line-height: 1 !important;
@@ -235,10 +235,6 @@
 
 .topbar-action .shanghao-motion-button-content {
   gap: 6px;
-}
-
-.topbar-action:hover {
-  color: #27364a !important;
 }
 
 .channel-status-dot.pending {

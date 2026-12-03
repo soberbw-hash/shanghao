@@ -1,6 +1,9 @@
 import { useRecordingSpeakingTimeline } from "../hooks/useRecordingSpeakingTimeline";
 import { RemoteControlStatus } from "../components/room/RemoteControlStatus";
 import { MemberAvailabilityControls } from "../components/chat/MemberAvailabilityControls";
+import { useSceneAvailability } from "../features/voice-scene/useSceneAvailability";
+import { useAvailabilityArtWarmup } from "../features/voice-scene/roomAvailabilityArt";
+import { useVisualVisibility } from "../hooks/useVisualVisibility";
 import { useAutomaticRoomRecording } from "../features/recording/useAutomaticRoomRecording";
 import type { AwaySession } from "../features/room/autoAway";
 import { writeRendererLog } from "../utils/logger";
@@ -11,8 +14,10 @@ import { finishSavedRoomRecording } from "../features/recording/finishSavedRoomR
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   RecordingState,
+  isStoredRoomId,
   RoomConnectionState,
   type AppSettings,
+  type DailyRoomReport,
   type GameDetectionSnapshot,
   type MemberActivity,
   type SceneZoneId,
@@ -29,6 +34,7 @@ import { useScreenSourcePicker } from "../features/screen-share/useScreenSourceP
 import { ScreenSharePanelContainer } from "../components/room/ScreenSharePanelContainer";
 import { TeamIsland } from "../components/room/TeamIsland";
 import { RecordingStopDialog } from "../components/status/RecordingStopDialog";
+import { DailyRoomReportModal } from "../components/status/DailyRoomReportModal";
 import { PhoneMicDialog } from "../components/audio/PhoneMicDialog";
 import { PHONE_MIC_DEVICE_ID, phoneMicSource } from "../features/audio/phoneMicSource";
 import { playUiSound } from "../features/audio/uiSound";
@@ -63,11 +69,16 @@ import { useAudioStore } from "../store/audioStore";
 import { useRecordingStore } from "../store/recordingStore";
 import { getLatestConnectionHealthTelemetry, useRoomStore } from "../store/roomStore";
 import { useSettingsStore } from "../store/settingsStore";
+import { useDailyRoomReportStore } from "../store/dailyRoomReportStore";
 import { useAssistantBotState } from "../features/ai/useAssistantBotState";
 import { toUserFacingError } from "../utils/userFacingError";
 import { screenShareErrorMessage } from "../features/screen-share/screenShareErrorMessage";
 import roomEnvironmentUrl from "../assets/scenes/shanghao-room/environment-v3-extended.png";
-const KNOCK_COOLDOWN_MS = 10_000;
+import {
+  KNOCK_COOLDOWN_MS,
+  readGreetingTarget,
+  readTossTarget,
+} from "../features/voice-scene/roomGestures";
 export const RoomPage = () => {
   const [roomPickerOpen, setRoomPickerOpen] = useState(false);
   const pendingInvite = useAppStore((state) => state.pendingRoomInvite);
@@ -96,6 +107,7 @@ export const RoomPage = () => {
     setScreenShareViewingActive,
     addRoomCollectionItem,
     removeRoomCollectionItem,
+    requestRoomGameLibrary,
   } = useRoomState();
   useRoomLifecycleEffects(pendingInvite, setRoomPickerOpen, leaveRoom);
   useTemporaryRoomState(leaveRoom);
@@ -199,6 +211,10 @@ export const RoomPage = () => {
   const [isNoiseSuppressionSwitching, setIsNoiseSuppressionSwitching] = useState(false);
   const [isAutoGainSwitching, setIsAutoGainSwitching] = useState(false);
   const [isRoomAskOpen, setIsRoomAskOpen] = useState(false);
+  const isRoomObscured = useAppStore((state) => state.currentPage !== "room");
+  useEffect(() => {
+    if (isRoomObscured) setIsRoomAskOpen(false);
+  }, [isRoomObscured]);
   const assistantBot = useAssistantBotState(room.roomId, setIsRoomAskOpen);
   const [localKnockPulse, setLocalKnockPulse] = useState(0);
   const [recordingMarkerPulse, setRecordingMarkerPulse] = useState(0);
@@ -227,6 +243,11 @@ export const RoomPage = () => {
     room.connectionState === RoomConnectionState.Connected ||
     room.connectionState === RoomConnectionState.WaitingPeer ||
     room.connectionState === RoomConnectionState.WaitingSnapshot;
+  const dictationDeviceId = phoneMicSelected ? PHONE_MIC_DEVICE_ID : preferredInputDeviceId;
+  const dictationMicrophone = useMemo(
+    () => ({ roomStream: localStream, muted: isMuted || isDeafened, deviceId: dictationDeviceId }),
+    [dictationDeviceId, isDeafened, isMuted, localStream],
+  );
 
   const openQuickMessageSettings = () => {
     window.sessionStorage.setItem("shanghao.settings-section", "quickMessages");
@@ -234,6 +255,15 @@ export const RoomPage = () => {
     navigate("settings");
   };
   const localMember = room.members.find((member) => member.isLocal);
+  const isSceneVisible = useVisualVisibility();
+  useAvailabilityArtWarmup(localMember, isSceneVisible && !isRoomObscured);
+  const availabilityPresentation = useSceneAvailability(
+    room.members,
+    true,
+    isSceneVisible && !isRoomObscured,
+  );
+  const displayedLocal =
+    localMember && (availabilityPresentation.get(localMember.id) ?? localMember);
   const {
     viewerNames: localScreenShareViewerNames,
     autoStopRemainingSeconds: screenShareAutoStopSeconds,
@@ -250,6 +280,17 @@ export const RoomPage = () => {
     localProfileId: localMember?.profileId,
     addItem: addRoomCollectionItem,
   });
+  const roomReports = useDailyRoomReportStore((state) => state.reports[room.roomId]);
+  const [openMemory, setOpenMemory] = useState<DailyRoomReport>();
+  const [gameLibraryRoomId, setGameLibraryRoomId] = useState<string>();
+  const closeMemory = useCallback(() => {
+    setOpenMemory(undefined);
+    setGameLibraryRoomId(undefined);
+  }, []);
+  useEffect(closeMemory, [room.roomId, closeMemory]);
+  const canUseRoomGestures =
+    room.connectionState === RoomConnectionState.Connected ||
+    room.connectionState === RoomConnectionState.WaitingPeer;
   const localMemberId = localMember?.id;
   const localSceneZone = localMember?.sceneZone;
   const localActivity = localMember?.activity;
@@ -262,11 +303,35 @@ export const RoomPage = () => {
       ].join("|")
     : "";
   const localGameIconKey = localMember?.gameIconDataUrl ?? "";
+  const claimKnock = useCallback(() => {
+    const now = Date.now();
+    const remaining = KNOCK_COOLDOWN_MS - (now - lastKnockAt.current);
+    if (remaining > 0) {
+      pushToast({
+        tone: "neutral",
+        title: "刚刚已经敲过啦",
+        dedupeKey: "knock-cooldown",
+        description: `${Math.ceil(remaining / 1000)} 秒后可以再敲一次。`,
+      });
+      return false;
+    }
+    lastKnockAt.current = now;
+    return true;
+  }, [pushToast]);
   const handleSceneReaction = useCallback(
     (targetPeerId: string, emoji: Parameters<typeof sendSceneReaction>[1]) => {
-      void sendSceneReaction(targetPeerId, emoji);
+      if (!canUseRoomGestures || (readTossTarget(targetPeerId) && !claimKnock())) return false;
+      void sendSceneReaction(targetPeerId, emoji).catch(() => {
+        if (readGreetingTarget(targetPeerId))
+          pushToast({
+            tone: "warning",
+            title: "打招呼发送失败",
+            description: "请等房间连接恢复后再试。",
+            dedupeKey: "greeting-send-failed",
+          });
+      });
     },
-    [sendSceneReaction],
+    [canUseRoomGestures, claimKnock, pushToast, sendSceneReaction],
   );
   const handleMemberVolumeChange = useCallback(
     (memberId: string, volume: number) => setMemberVolume(memberId, volume),
@@ -559,17 +624,7 @@ export const RoomPage = () => {
   }, [localGameIconKey, localActivity, localMemberId, localSceneZone, localMusicActivityKey]);
 
   const knock = async () => {
-    const remaining = KNOCK_COOLDOWN_MS - (Date.now() - lastKnockAt.current);
-    if (remaining > 0) {
-      pushToast({
-        tone: "neutral",
-        title: "刚刚已经敲过啦",
-        dedupeKey: "knock-cooldown",
-        description: `${Math.ceil(remaining / 1000)} 秒后可以再敲一次。`,
-      });
-      return;
-    }
-    lastKnockAt.current = Date.now();
+    if (!claimKnock()) return;
     setLocalKnockPulse((current) => current + 1);
     await sendKnock();
   };
@@ -914,6 +969,22 @@ export const RoomPage = () => {
     }
   };
 
+  const clearAwaySceneOnAudioResume = () => {
+    const member = useRoomStore.getState().room.members.find((entry) => entry.isLocal);
+    if (!member || (member.sceneZone !== "restroomZone" && member.activity !== "restroom"))
+      return false;
+    const away = awaySessionRef.current;
+    awaySessionRef.current = undefined;
+    moveLocalMember(
+      away?.seat ?? lastSeatZoneRef.current,
+      member.gameName ? "gaming" : (away?.activity ?? "idle"),
+      member.gameName,
+      member.musicActivity,
+      member.gameIconDataUrl,
+    );
+    return true;
+  };
+
   const handleZoneSelect = (zone: SceneZoneId, activity: MemberActivity) => {
     if (isSeatZone(zone)) {
       lastSeatZoneRef.current = zone;
@@ -963,14 +1034,13 @@ export const RoomPage = () => {
     >
       {microphoneRecoveryNotice}
       <div>
-        {roomPickerOpen && (
-          <RoomSwitchDialog
-            currentRoom={room.privateRoom}
-            busy={isSwitchingChannelLocally || roomAction === "joining"}
-            onClose={() => setRoomPickerOpen(false)}
-            onJoin={(target) => handleSwitchChannel(target.roomId)}
-          />
-        )}
+        <RoomSwitchDialog
+          open={roomPickerOpen}
+          currentRoom={room.privateRoom}
+          busy={isSwitchingChannelLocally || roomAction === "joining"}
+          onClose={() => setRoomPickerOpen(false)}
+          onJoin={(target) => handleSwitchChannel(target.roomId)}
+        />
         <TopStatusBar
           isSwitchingChannel={isSwitchingChannelLocally || roomAction === "joining"}
           isRecording={recordingStatus.state === RecordingState.Recording}
@@ -988,8 +1058,10 @@ export const RoomPage = () => {
         <section className="room-scene-column island-panel min-h-0 overflow-hidden">
           <TeamIsland
             members={room.members}
+            availabilityPresentation={availabilityPresentation}
+            chronicle={chronicle}
             onZoneSelect={handleZoneSelect}
-            onReact={handleSceneReaction}
+            onReact={canUseRoomGestures ? handleSceneReaction : undefined}
             onVolumeChange={handleMemberVolumeChange}
             screenSharingPeerIds={screenSharingPeerIds}
             networkQuality={connectionQualityLevel}
@@ -1061,6 +1133,7 @@ export const RoomPage = () => {
                 isOpen={isRoomAskOpen}
                 inline
                 reduceMotion={reduceMotion}
+                microphone={dictationMicrophone}
                 onClose={() => {
                   setIsRoomAskOpen(false);
                   assistantBot.transition("idle");
@@ -1077,6 +1150,7 @@ export const RoomPage = () => {
             assistantMood={assistantBot.mood}
             onAssistantMoodChange={assistantBot.transition}
             canSend={canSend}
+            microphone={dictationMicrophone}
             reduceMotion={reduceMotion}
           />
         </div>
@@ -1101,6 +1175,23 @@ export const RoomPage = () => {
         draft={roomCollection.draft}
         isSaving={roomCollection.isSaving}
         items={roomCollection.items}
+        reports={roomReports}
+        onOpenGameLibrary={
+          isStoredRoomId(room.roomId) ? () => setGameLibraryRoomId(room.roomId) : undefined
+        }
+        gameLibrary={
+          gameLibraryRoomId === room.roomId
+            ? {
+                roomName: room.roomName,
+                loadGames: requestRoomGameLibrary,
+                onBack: () => setGameLibraryRoomId(undefined),
+              }
+            : undefined
+        }
+        onOpenReport={(report) => {
+          roomCollection.setIsOpen(false);
+          setOpenMemory(report);
+        }}
         onDraftChange={roomCollection.setDraft}
         onSave={() => void roomCollection.saveDraft()}
         onOpenItem={(content) => void roomCollection.openItem(content)}
@@ -1108,6 +1199,14 @@ export const RoomPage = () => {
         onRemoveItem={(itemId) => void removeRoomCollectionItem(itemId)}
         onClose={() => roomCollection.setIsOpen(false)}
       />
+      {openMemory?.roomId === room.roomId ? (
+        <DailyRoomReportModal
+          report={openMemory}
+          roomName={room.roomName}
+          title="房间回顾"
+          onClose={closeMemory}
+        />
+      ) : null}
 
       <RecordingStopDialog
         isOpen={Boolean(recordingStopIntent)}
@@ -1135,7 +1234,16 @@ export const RoomPage = () => {
 
       <RemoteControlStatus />
       <RoomDock
-        presenceControls={<MemberAvailabilityControls canSend={canSend} send={sendSceneReaction} />}
+        presenceControls={
+          <MemberAvailabilityControls
+            canSend={canSend}
+            send={sendSceneReaction}
+            clearAwayScene={clearAwaySceneOnAudioResume}
+            displayedChoice={
+              displayedLocal?.callModeActive ? "phone" : displayedLocal?.availabilityStatus
+            }
+          />
+        }
         isAudioProcessingBusy={isProcessingBusy}
         onApplyAudioPresetInput={(id) =>
           isProcessingBusy()

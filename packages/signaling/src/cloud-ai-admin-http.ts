@@ -2,6 +2,17 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { CloudAiAdminMutation } from "@private-voice/shared";
 import { CloudAiAdminAccess } from "./cloud-ai-admin-access";
 import type { CloudAiAdminStore } from "./cloud-ai-admin-store";
+import {
+  ASSISTANT_ANSWER_MAX_TOKENS,
+  ASSISTANT_CLOUD_REQUESTS_PER_MINUTE,
+  ASSISTANT_QUESTION_MAX_CHARS,
+} from "../../shared/src/constants/assistant-question";
+
+const assistantPolicy = {
+  questionMaxChars: ASSISTANT_QUESTION_MAX_CHARS,
+  answerMaxTokens: ASSISTANT_ANSWER_MAX_TOKENS,
+  requestsPerMinute: ASSISTANT_CLOUD_REQUESTS_PER_MINUTE,
+};
 
 export class CloudAiAdminHttp {
   private pending = 0;
@@ -43,7 +54,7 @@ export class CloudAiAdminHttp {
       }
       const store = await this.store;
       if (req.method === "GET") {
-        send(200, store.snapshot());
+        send(200, { ...store.snapshot(), assistantPolicy });
         return true;
       }
       if (req.method !== "POST") {
@@ -75,7 +86,7 @@ export class CloudAiAdminHttp {
       } catch {
         throw Error("cloud_ai_admin_invalid_input");
       }
-      send(200, await store.mutate(mutation));
+      send(200, { ...(await store.mutate(mutation)), assistantPolicy });
     } catch (error) {
       const code =
         error instanceof Error && /^cloud_ai_admin_[a-z_]{1,60}$/.test(error.message)

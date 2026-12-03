@@ -174,6 +174,17 @@ export interface DailyRoomGameSummary {
   participantCount: number;
 }
 
+export interface RoomGameLibraryEntry {
+  name: string;
+  firstPlayedDate: string;
+  lastPlayedDate: string;
+}
+
+export interface RoomGameLibraryPage {
+  games: RoomGameLibraryEntry[];
+  nextAfter?: string;
+}
+
 export interface DailyRoomGameActivity {
   identityId?: string;
   nickname: string;
@@ -219,6 +230,15 @@ export interface DailyRoomChronicleRecap {
   text: string;
 }
 
+export interface DailyRoomGameMatch {
+  gameName: "英雄联盟";
+  mode?: import("./game-session.types").LeagueMode;
+  startedAt?: number;
+  observedAt: number;
+  participantNicknames: string[];
+  sameMatch: boolean;
+}
+
 export interface DailyRoomReport {
   roomName?: string;
   schemaVersion?: 1;
@@ -239,6 +259,7 @@ export interface DailyRoomReport {
   screenShareDurationMs?: number;
   games: DailyRoomGameSummary[];
   gameActivities: DailyRoomGameActivity[];
+  gameMatches?: DailyRoomGameMatch[];
   participants?: DailyRoomParticipantSummary[];
   /** Local recording recaps appear here only after a user explicitly publishes them. */
   recordingRecaps?: DailyRoomRecordingRecap[];

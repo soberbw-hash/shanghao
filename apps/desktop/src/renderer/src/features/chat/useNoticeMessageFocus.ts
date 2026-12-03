@@ -1,6 +1,13 @@
 import { useEffect, useRef } from "react";
 import type { ChatMessage } from "@private-voice/shared";
 
+export function centerNoticeInList(list: HTMLElement, row: HTMLElement): void {
+  const listRect = list.getBoundingClientRect();
+  const rowRect = row.getBoundingClientRect();
+  // Only move the chat list. scrollIntoView also scrolls the application shell.
+  list.scrollTop += rowRect.top + rowRect.height / 2 - (listRect.top + listRect.height / 2);
+}
+
 export function useNoticeMessageFocus(
   messages: ChatMessage[],
   focusedMessage: { messageId?: string } | undefined,
@@ -24,11 +31,12 @@ export function useNoticeMessageFocus(
       lastFocusedMessage.current === focusedMessage
     )
       return;
-    const row = listRef.current?.querySelector<HTMLElement>(
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(focusedMessage.messageId)}"]`,
     );
-    if (row?.isConnected) {
-      row.scrollIntoView({ block: "center", behavior: "instant" });
+    if (list && row?.isConnected) {
+      centerNoticeInList(list, row);
       lastFocusedMessage.current = focusedMessage;
     }
   }, [focusedMessage, hasTarget, alternateContentActive, listRef]);

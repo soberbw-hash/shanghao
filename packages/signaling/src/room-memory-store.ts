@@ -1,12 +1,11 @@
-import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import {
   isPrivateRoomId,
-  isRoomMemorySnapshot,
   ROOM_MEMORY_ENTRY_LIMIT,
   ROOM_MEMORY_FACT_LIMIT,
   ROOM_MEMORY_TEXT_LIMIT,
   isOptionalRoomMemoryText,
+  roomAutomaticMemoryText,
   type RoomMemorySnapshot,
   type SaveRoomMemoryRequest,
 } from "@private-voice/shared";
@@ -16,51 +15,22 @@ import {
   publicRoomMemory as publicMemory,
   saveAutomaticMemoryDocument,
 } from "./room-memory-document";
-interface StoredMemory extends RoomMemorySnapshot {
-  rejected: string[];
-  sources: string[];
-}
-interface MemoryData {
-  version: 1;
-  rooms: StoredMemory[];
-}
-export class RoomMemoryError extends Error {}
+import {
+  fingerprint,
+  freshRoomMemory as fresh,
+  hasProcessedSource,
+  invalidRoomMemory as invalid,
+  isRoomMemorySource,
+  markSourceProcessed,
+  RoomMemoryError,
+  validateRoomMemoryData,
+  type MemoryData,
+  type RoomMemorySource,
+  type StoredMemory,
+} from "./room-memory-state";
+
+export { RoomMemoryError } from "./room-memory-state";
 const MAX_MEMORY_BYTES = 16 * 1024 * 1024;
-function invalid(): never {
-  throw new RoomMemoryError("room_memory_invalid");
-}
-const fresh = (roomId: string): StoredMemory => ({
-  roomId,
-  revision: 0,
-  manualText: "",
-  autoEnabled: true,
-  entries: [],
-  rejected: [],
-  sources: [],
-});
-const validate = (value: unknown): MemoryData => {
-  const data = value as MemoryData;
-  if (!data || data.version !== 1 || !Array.isArray(data.rooms) || data.rooms.length > 10_000)
-    invalid();
-  const ids = new Set<string>();
-  for (const memory of data.rooms) {
-    if (
-      !isRoomMemorySnapshot(memory) ||
-      ids.has(memory.roomId) ||
-      !Array.isArray(memory.rejected) ||
-      memory.rejected.length > 256 ||
-      !memory.rejected.every((id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)) ||
-      !Array.isArray(memory.sources) ||
-      memory.sources.length > 256 ||
-      !memory.sources.every((id) => typeof id === "string" && /^[a-f0-9]{64}$/.test(id))
-    )
-      invalid();
-    ids.add(memory.roomId);
-  }
-  return data;
-};
-const fingerprint = (value: string) =>
-  createHash("sha256").update(value.trim().toLowerCase().replace(/\s+/g, " ")).digest("hex");
 /** Atomic per-room revisions; no automatic operation overwrites human text or corrections. */
 export class RoomMemoryStore {
   private readonly memories: Map<string, StoredMemory>;
@@ -77,7 +47,7 @@ export class RoomMemoryStore {
       }
     }
     return new RoomMemoryStore(
-      await VersionedJsonStore.open(file, { version: 1, rooms: [] }, validate),
+      await VersionedJsonStore.open(file, { version: 1, rooms: [] }, validateRoomMemoryData),
     );
   }
   get(roomId: string): RoomMemorySnapshot {
@@ -137,26 +107,20 @@ export class RoomMemoryStore {
   async add(
     roomId: string,
     revision: number,
-    source: { id: string; title: string; text: string },
+    source: RoomMemorySource,
     facts: unknown,
   ): Promise<void> {
-    if (
-      !isPrivateRoomId(roomId) ||
-      !Array.isArray(facts) ||
-      !source ||
-      typeof source.id !== "string" ||
-      source.id.length > 128 ||
-      typeof source.title !== "string" ||
-      source.title.length > 120 ||
-      typeof source.text !== "string" ||
-      source.text.length > 12000
-    )
-      invalid();
-    const sourceKey = fingerprint(`${source.id}|${source.text}`);
+    if (!isPrivateRoomId(roomId) || !Array.isArray(facts) || !isRoomMemorySource(source)) invalid();
     const committed = await this.store.transact((data) => {
       const memory = this.obtain(data, roomId);
-      if (!memory.autoEnabled || memory.revision !== revision || memory.sources.includes(sourceKey))
+      if (!memory.autoEnabled || memory.revision !== revision || hasProcessedSource(memory, source))
         return this.commitResult(data, memory);
+      const countBefore = memory.entries.length;
+      const knownText = new Set(
+        [memory.manualText, roomAutomaticMemoryText(memory)]
+          .flatMap((text) => text.split(/[。；;！？!?\r\n]+/u))
+          .map(fingerprint),
+      );
       for (const value of facts.slice(0, 8)) {
         const fact = value as { text?: unknown; quote?: unknown };
         if (
@@ -171,13 +135,16 @@ export class RoomMemoryStore {
         )
           continue;
         const id = fingerprint(fact.text);
+        const sentence = fingerprint(fact.text.replace(/[。；;！？!?\s]+$/u, ""));
         if (
           memory.entries.length >= ROOM_MEMORY_ENTRY_LIMIT ||
           memory.rejected.includes(id) ||
-          memory.entries.some((entry) => entry.id === id)
+          memory.entries.some((entry) => entry.id === id) ||
+          knownText.has(sentence)
         )
           continue;
         if (!appendAutomaticMemoryFact(memory, fact.text)) continue;
+        knownText.add(sentence);
         memory.entries.push({
           id,
           text: fact.text.trim(),
@@ -187,17 +154,18 @@ export class RoomMemoryStore {
           updatedAt: new Date().toISOString(),
         });
       }
-      memory.sources = [...memory.sources, sourceKey].slice(-256);
-      memory.revision++;
+      markSourceProcessed(memory, source);
+      if (memory.entries.length !== countBefore) memory.revision++;
       return this.commitResult(data, memory);
     });
     this.memories.set(roomId, committed);
   }
-  hasSource(roomId: string, source: { id: string; text: string }): boolean {
-    return (
-      this.memories.get(roomId)?.sources.includes(fingerprint(`${source.id}|${source.text}`)) ??
-      false
-    );
+  hasSource(roomId: string, source: RoomMemorySource): boolean {
+    const memory = this.memories.get(roomId);
+    return !!memory && hasProcessedSource(memory, source);
+  }
+  chronicleOffset(roomId: string, date: string): number {
+    return this.memories.get(roomId)?.chronicleOffsets?.[date] ?? 0;
   }
   flush() {
     return this.store.flush();

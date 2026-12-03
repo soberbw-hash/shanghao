@@ -54,6 +54,112 @@
   isolation: isolate;
 }
 
+.walking-animal-seat-pose,
+.desk-animal-cup-pose {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.walking-animal-seat-pose {
+  inset: -5px;
+}
+
+.walking-animal-seat-pose[data-rear] {
+  inset: auto 5px 0;
+  aspect-ratio: 1;
+}
+
+.walking-animal-run-cycle[hidden],
+.walking-animal-seat-pose[hidden],
+.desk-animal-cup-pose[hidden] {
+  display: none;
+}
+
+.character-four-frame-strip {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 400%;
+  height: 100%;
+  max-width: none;
+  user-select: none;
+}
+
+.desk-animal-cup-pose {
+  z-index: 4;
+  opacity: 0;
+}
+
+.desk-animal[data-sip] .desk-animal-body-rig {
+  animation: none;
+}
+
+.desk-animal[data-sip] .desk-animal-portrait {
+  animation: desk-panda-sip-portrait 1.65s steps(1, end) both;
+}
+
+.desk-animal[data-sip] .desk-animal-cup-pose {
+  animation: desk-panda-sip-visibility 1.65s steps(1, end) both;
+}
+
+.desk-animal[data-sip] .character-four-frame-strip {
+  animation: desk-panda-sip-frame 1.65s steps(1, end) both;
+}
+
+@keyframes desk-panda-sip-portrait {
+  0%,
+  92%,
+  100% {
+    opacity: 1;
+  }
+  10% {
+    opacity: 0;
+  }
+}
+
+@keyframes desk-panda-sip-visibility {
+  0%,
+  92%,
+  100% {
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+}
+
+@keyframes desk-panda-sip-frame {
+  0%,
+  84%,
+  100% {
+    transform: translateX(0);
+  }
+  16% {
+    transform: translateX(-25%);
+  }
+  32% {
+    transform: translateX(-50%);
+  }
+  63% {
+    transform: translateX(-75%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desk-animal[data-sip] .desk-animal-portrait,
+  .desk-animal[data-sip] .desk-animal-cup-pose,
+  .desk-animal[data-sip] .character-four-frame-strip {
+    animation: none;
+  }
+}
+
+.is-visual-motion-paused .desk-animal[data-sip] *,
+.review-motion-paused .desk-animal[data-sip] * {
+  animation-play-state: paused;
+}
+
 .walking-animal-pose {
   position: absolute;
   inset: 0;
@@ -399,8 +505,7 @@
 }
 
 .layered-animal-away {
-  opacity: 0.78;
-  filter: saturate(0.84);
+  filter: saturate(0.96);
 }
 
 .layered-animal-away .layered-animal-head {
@@ -426,7 +531,6 @@
 .scene-character-anchor {
   --character-scale: 1;
   --label-offset-y: 0px;
-  --voice-level: 0;
   --voice-scale: 1;
   --voice-halo-opacity: 0.16;
   --voice-halo-scale: 0.82;
@@ -449,8 +553,7 @@
   cursor: pointer;
 }
 
-.room-character-interaction-target.is-interactive .room-character-label,
-.room-character-interaction-target.is-interactive .room-character-away-label {
+.room-character-interaction-target.is-interactive .room-character-label {
   cursor: pointer;
   pointer-events: auto;
 }
@@ -546,158 +649,111 @@
     box-shadow 90ms linear;
 }
 
-.room-character-muted {
-  opacity: 0.72;
-}
-
 .room-character-reconnecting {
   opacity: 0.6;
 }
 
-.room-character-deafened-badge {
-  position: absolute;
-  right: 2px;
-  top: 2px;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 2px solid white;
-  border-radius: 999px;
-  background: #f0f4f8;
-  color: #6366f1;
-  box-shadow: 0 2px 6px rgba(30, 45, 70, 0.1);
-}
-
-.room-character-local-muted-badge {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  display: grid;
-  width: 22px;
-  height: 22px;
-  place-items: center;
-  border: 2px solid white;
-  border-radius: 999px;
-  background: #fff1f2;
-  box-shadow: 0 2px 7px rgba(190, 42, 57, 0.16);
-  color: #d63c4b;
-}
-
 .room-character-label {
+  --scene-label-name: #263e55;
+  --scene-label-detail: #2f4e6a;
+  --scene-label-voice: #096ba1;
+  --scene-label-shadow: none;
   position: absolute;
   box-sizing: border-box;
   z-index: 4;
   left: 50%;
   top: 100%;
   transform: translateX(-50%);
-  margin-top: calc(6px + var(--label-offset-y));
+  margin-top: calc(7px + var(--label-offset-y, 0px));
   display: inline-flex;
-  min-width: 112px;
-  max-width: 146px;
+  width: max-content;
+  max-width: clamp(100px, 19cqw, 152px);
   flex-direction: column;
-  align-items: stretch;
-  gap: 1px;
-  white-space: nowrap;
-  border: 1px solid rgba(211, 224, 242, 0.92);
-  border-radius: 12px;
-  background: rgba(250, 252, 255, 0.96);
-  padding: 5px 8px;
-  box-shadow: var(--sg-shadow-control);
-  color: var(--sg-ink-1);
+  align-items: center;
+  gap: 2px;
+  padding-inline: 14px;
+  color: var(--scene-label-name);
+  text-shadow: var(--scene-label-shadow);
   font-size: 12px;
-  font-weight: 600;
+  line-height: 16px;
   pointer-events: none;
-  backdrop-filter: blur(8px) saturate(1.06);
-  -webkit-backdrop-filter: blur(8px) saturate(1.06);
   transition:
     transform var(--duration-normal) var(--ease-out-soft),
-    opacity var(--duration-fast) var(--ease-out-soft),
-    color var(--duration-fast) var(--ease-out-soft),
-    background-color var(--duration-fast) var(--ease-out-soft),
-    box-shadow var(--duration-normal) var(--ease-out-soft);
+    opacity var(--duration-fast) var(--ease-out-soft);
 }
 
-.scene-character-motion:is(
-    .phase-entering,
-    .phase-standing-up,
-    .phase-walking,
-    .phase-approaching,
-    .phase-turning,
-    .phase-sitting,
-    .phase-leaving
-  )
-  .room-character-label {
-  background: rgba(250, 252, 255, 0.985);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
+.team-island.weather-room-phase-night .room-character-label {
+  --scene-label-name: #f2f8ff;
+  --scene-label-detail: #deebff;
+  --scene-label-voice: #9bddff;
+  --scene-label-shadow: 0 1px 2px #182742, 0 0 6px #263c62eb;
 }
 
-.room-character-label.speaking {
-  color: var(--sg-blue-deep);
-  background: rgba(239, 248, 255, 0.93);
-  border-color: rgba(77, 163, 255, 0.25);
-  box-shadow:
-    0 4px var(--voice-glow-radius) rgba(77, 163, 255, 0.16),
-    var(--sg-shadow-control);
+.scene-character-cues {
+  position: absolute;
+  z-index: 9;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  display: flex;
+  width: max-content;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  transform: translateX(-50%);
+  transform-origin: center bottom;
+  pointer-events: none;
 }
 
-.room-character-label.muted {
-  color: #d83b4d;
-  border-color: rgba(224, 78, 91, 0.28);
-  background: rgba(255, 244, 245, 0.97);
-}
-.room-character-label.reconnecting {
-  color: #c47b0b;
-}
-.room-character-label.offline {
-  color: #9ca3af;
-}
-.room-character-label.deafened {
-  color: #6366f1;
-  background: rgba(238, 242, 255, 0.95);
+.scene-character-cues[data-seated] {
+  /* The desk is 2cqh below the actor anchor. Its monitor starts about 5cqw above the desk center. */
+  bottom: calc(100% + max(8px, 5.2cqw - 2cqh + 4px));
+  min-width: 26px;
 }
 
-.room-character-label.gaming {
-  border-color: rgba(99, 177, 239, 0.26);
-  background: rgba(243, 249, 255, 0.95);
-  box-shadow:
-    0 5px 15px rgba(53, 116, 184, 0.1),
-    var(--sg-shadow-control);
+.scene-character-messages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
 }
 
-.room-character-label.gaming .room-character-state {
-  color: #286fb8;
-  font-weight: 650;
+.scene-character-cues[data-seated] .scene-character-messages {
+  position: absolute;
+  bottom: 0;
+  left: calc(100% + 7px);
+  align-items: flex-start;
+  width: max-content;
+}
+
+.scene-character-cues > :empty,
+.scene-character-messages > :empty,
+.scene-character-messages:not(:has(.scene-character-chat-bubble, .scene-character-reaction)) {
+  display: none;
 }
 
 .scene-character-reaction-stack {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
+  position: relative;
+  width: 78px;
+  height: 21px;
 }
 
-.scene-character-chat-bubble-position {
-  position: absolute;
-  z-index: 9;
-  top: 7px;
-  left: calc(50% + 39px);
-  width: max-content;
-  max-width: 168px;
-  pointer-events: none;
+.scene-character-audio-cues {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
 }
 
 .scene-character-chat-bubble {
   position: relative;
   display: -webkit-box;
-  max-width: 168px;
+  max-width: clamp(76px, 17cqw, 146px);
   overflow: hidden;
   overflow-wrap: anywhere;
   border: 1px solid rgba(176, 207, 239, 0.78);
-  border-radius: 13px 13px 13px 5px;
+  border-radius: 11px;
   background: rgba(244, 250, 255, 0.9);
-  padding: 7px 10px;
+  padding: 5px 9px;
   box-shadow:
     0 8px 22px rgba(52, 91, 137, 0.13),
     inset 0 1px 0 rgba(255, 255, 255, 0.84);
@@ -705,35 +761,60 @@
   font-size: 12px;
   font-weight: 650;
   line-height: 1.35;
-  text-align: left;
+  text-align: center;
   text-wrap: balance;
   white-space: normal;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  backdrop-filter: blur(12px) saturate(112%);
-  -webkit-backdrop-filter: blur(12px) saturate(112%);
-  transform-origin: left bottom;
+  -webkit-line-clamp: 2;
+  transform-origin: center bottom;
 }
 
-.scene-character-chat-bubble::after {
-  position: absolute;
-  bottom: -5px;
-  left: 7px;
-  width: 10px;
-  height: 10px;
-  border-right: 1px solid rgba(176, 207, 239, 0.62);
-  border-bottom: 1px solid rgba(176, 207, 239, 0.62);
-  background: rgba(244, 250, 255, 0.92);
-  content: "";
-  transform: rotate(45deg);
+.scene-character-cues[data-seated] .scene-character-chat-bubble {
+  max-width: clamp(68px, 12cqw, 128px);
+}
+
+@container room-scene (max-width: 720px) {
+  .scene-character-cues[data-seated] .scene-character-chat-bubble {
+    max-width: clamp(56px, 10.7cqw, 84px);
+    padding-inline: 7px;
+  }
+
+  .scene-character-cues[data-seat="gameDesk2"][data-seated] {
+    /* Fit between the bottom of the calendar and the top edge of the monitor. */
+    translate: 0 4px;
+  }
+
+  .scene-character-cues[data-seat="gameDesk2"][data-seated] .scene-character-messages {
+    bottom: calc(100% + 4px);
+  }
+
+  .scene-character-cues:is([data-seat="gameDesk4"], [data-seat="gameDesk5"])[data-seated]
+    .scene-character-messages {
+    bottom: -43px;
+    left: max(calc(100% + 7px), calc(50% + 4.8cqw + 6px));
+  }
+
+  .scene-character-cues:is([data-seat="gameDesk4"], [data-seat="gameDesk5"])[data-seated]
+    .scene-character-chat-bubble {
+    display: block;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@container room-scene (min-width: 721px) and (min-aspect-ratio: 19 / 10) {
+  .scene-character-cues[data-seat="gameDesk2"][data-seated] .scene-character-audio-cues {
+    /* In a wide crop the calendar drops toward the monitor. Use the wall gap to its left. */
+    translate: calc(-50% - 4.5cqw - 8px) -16px;
+  }
 }
 
 .scene-character-reaction {
   position: absolute;
-  top: -30px;
+  top: 0;
   z-index: 5;
   transform: translateX(-50%);
-  font-size: 26px;
+  font-size: 19px;
   filter: drop-shadow(0 5px 10px rgba(64, 84, 112, 0.18));
 }
 
@@ -776,45 +857,51 @@
   background: rgba(242, 248, 255, 0.94);
 }
 
-.room-character-identity,
-.room-character-state {
+.room-character-identity {
+  position: relative;
+  display: flex;
   min-width: 0;
+  max-width: 100%;
+  align-items: center;
+}
+
+.room-character-nickname {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room-character-speaking-indicator {
+  position: absolute;
+  inset-inline-start: calc(100% + 3px);
+  display: flex;
+  color: var(--scene-label-voice);
+}
+
+.room-character-speaking-indicator > svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.5;
+}
+
+.room-character-state {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   justify-content: center;
-  line-height: 16px;
-}
-
-.room-character-identity {
-  display: flex;
-  min-height: 16px;
-  flex: 0 0 16px;
   gap: 4px;
-}
-
-.room-character-state {
-  display: flex;
-  width: 100%;
-  height: 16px;
-  flex: 0 0 16px;
-  min-height: 16px;
-  justify-content: center;
-  gap: 4px;
-}
-
-.room-character-state.is-placeholder {
-  visibility: hidden;
+  color: var(--scene-label-detail);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
 }
 
 .room-character-state-icon {
-  display: grid;
-  width: 14px;
-  height: 16px;
-  flex: 0 0 14px;
-  place-items: center;
-}
-
-.room-character-state-icon:not(.has-icon) {
-  display: none;
+  width: 11px;
+  height: 11px;
+  flex: 0 0 11px;
 }
 
 .room-character-state-text {
@@ -824,96 +911,6 @@
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.room-character-label.muted .room-character-state {
-  color: #d83b4d;
-  font-weight: 680;
-}
-
-.room-character-away-label {
-  position: absolute;
-  left: 50%;
-  top: 100%;
-  transform: translateX(-50%);
-  margin-top: 3px;
-  display: inline-flex;
-  max-width: 104px;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid rgba(211, 224, 242, 0.82);
-  border-radius: 999px;
-  background: rgba(252, 253, 255, 0.94);
-  padding: 2px 7px;
-  color: #52657d;
-  font-size: 9px;
-  font-weight: 650;
-  line-height: 13px;
-  white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(67, 92, 128, 0.08);
-  pointer-events: none;
-}
-
-.room-character-label.room-character-away-label {
-  min-width: 0;
-  width: max-content;
-  max-width: 180px;
-  flex-direction: row;
-  padding: 4px 9px;
-  transform: translateX(-50%) scale(calc(1 / var(--character-scale)));
-  transform-origin: center top;
-  font-size: 12px;
-  line-height: 18px;
-}
-
-.room-character-away-name {
-  display: block;
-  max-width: 132px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.room-character-away-status {
-  color: #71839b;
-  font-size: 10px;
-}
-
-.room-character-nickname {
-  max-width: 96px;
-  overflow: hidden;
-  color: var(--text-primary);
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.room-character-latency {
-  flex: none;
-  min-width: 43px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
-.room-character-latency.good {
-  color: #16875b;
-}
-.room-character-latency.fair {
-  color: #60758f;
-}
-.room-character-latency.slow {
-  color: #b56813;
-}
-.room-character-latency.poor {
-  color: #c93b48;
-}
-.room-character-latency.unknown {
-  color: #7c899a;
-}
-
-.room-character-state {
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 550;
 }
 
 .chat-date-divider {
@@ -979,8 +976,7 @@
   translate: -50% 0;
 }
 
-.scene-character-anchor.is-audio-controls-open .room-character-label,
-.scene-character-anchor.is-audio-controls-open .room-character-away-label {
+.scene-character-anchor.is-audio-controls-open .room-character-label {
   opacity: 0;
 }
 

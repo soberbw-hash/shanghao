@@ -2,6 +2,12 @@ import type { VoiceMemoryAnswer, VoiceMemoryGlobalQuestionRequest } from "@priva
 import type { AiTextGateway } from "./ai-text-gateway";
 import type { VoiceMemoryStore } from "./voice-memory-store";
 import { assistantAnswerText, roomQuestionPrompt } from "./voice-memory-question-prompt";
+import {
+  ASSISTANT_ANSWER_MAX_TOKENS,
+  ASSISTANT_QUESTION_MAX_CHARS,
+  isAssistantCodeAnswer,
+  isAssistantQuestionRestricted,
+} from "@private-voice/shared/constants/assistant-question";
 
 const capabilityQuestions = new Set([
   "你能做什么",
@@ -19,8 +25,9 @@ export const answerGlobalVoiceQuestion = async (
   store: Pick<VoiceMemoryStore, "related" | "get">,
   run: <T>(operation: (signal: AbortSignal) => Promise<T>) => Promise<T>,
 ): Promise<VoiceMemoryAnswer> => {
-  const question = request.question.trim().slice(0, 500);
+  const question = request.question.trim().slice(0, ASSISTANT_QUESTION_MAX_CHARS);
   if (!question) throw new Error("memory_question_required");
+  if (isAssistantQuestionRestricted(question)) throw new Error("cloud_ai_scope_restricted");
   return run(async (signal) => {
     const roomId = gateway.questionRoomId();
     if (request.roomId !== undefined && request.roomId !== roomId)
@@ -54,14 +61,16 @@ export const answerGlobalVoiceQuestion = async (
       roomId,
       purpose: "question",
       manual: true,
-      maxNewTokens: 700,
+      maxNewTokens: ASSISTANT_ANSWER_MAX_TOKENS,
       signal,
       prompt: roomQuestionPrompt(question, candidates),
     });
     if (signal.aborted) throw new Error("ai_task_paused");
     if (gateway.questionRoomId() !== roomId) throw new Error("ai_question_room_changed");
+    const text = assistantAnswerText(answer.text);
+    if (isAssistantCodeAnswer(text)) throw new Error("cloud_ai_scope_restricted");
     return {
-      text: assistantAnswerText(answer.text),
+      text,
       sources: (Array.isArray(answer.sources) ? answer.sources : [])
         .flatMap((source) => {
           const match = /^memory-(\d+)$/.exec(source.segmentId);

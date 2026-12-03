@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -9,6 +9,134 @@ import { DailyRoomReportStore } from "../../../packages/signaling/src/daily-room
 import { DailyRoomCommentaryService } from "../../../packages/signaling/src/daily-room-commentary-service";
 
 const at = (value: string): number => Date.parse(`${value}+08:00`);
+
+test("only identical match evidence groups players, even when they enter the room much later", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-match-report-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, "daily.json");
+  const store = await DailyRoomReportStore.create(file);
+  const startedAt = at("2026-11-28T20:11:00");
+  const session = { source: "league", phase: "in-game", mode: "大乱斗", startedAt } as const;
+  const same = "a".repeat(64);
+  store.recordLeagueMatch("main", "first", "甲", session, same, startedAt + 30_000);
+  store.recordLeagueMatch("main", "late", "乙", session, same, startedAt + 3_600_000);
+  store.recordLeagueMatch("main", "late", "乙", session, same, startedAt + 3_660_000);
+  store.recordLeagueMatch("main", "other", "丙", session, "b".repeat(64), startedAt + 30_000);
+  store.recordLeagueMatch("main", "one-clock", "丁", session, undefined, startedAt + 30_000);
+  store.recordLeagueMatch("main", "other-clock", "戊", session, undefined, startedAt + 30_000);
+  store.recordLeagueMatch(
+    "main",
+    "waiting",
+    "己",
+    { ...session, phase: "loading" },
+    same,
+    startedAt + 30_000,
+  );
+  store.recordLeagueMatch("side", "outside", "庚", session, same, startedAt + 30_000);
+  const nextMorning = at("2026-11-29T07:00:00");
+  await store.flush();
+  const restored = await DailyRoomReportStore.create(file);
+  const rows = restored.getHistory("main", nextMorning)[0]?.gameMatches ?? [];
+  assert.equal(rows.length, 4);
+  assert.deepEqual(
+    rows.filter((match) => match.sameMatch).map((match) => match.participantNicknames),
+    [["甲", "乙"]],
+  );
+  assert.equal(
+    rows.every((match) => match.startedAt === startedAt),
+    true,
+  );
+  assert.equal(JSON.stringify(rows).includes(same), false);
+  assert.deepEqual(restored.getRecentGameMatches("main", nextMorning), rows);
+  assert.equal(restored.getHistory("side", nextMorning)[0]?.gameMatches?.[0]?.sameMatch, false);
+  const prompts: string[] = [];
+  const commentary = new DailyRoomCommentaryService(Promise.resolve(restored), {
+    isConfigured: () => true,
+    execute: async (request) => {
+      prompts.push(request.prompt);
+      return '{"commentary":"甲和乙晚上开了一局大乱斗。"}';
+    },
+  });
+  await commentary.ensure(restored.getHistory("main", nextMorning)[0]!);
+  await restored.flush();
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0]!, /"startedAt":"2026-11-28 20:11".*"sameMatch":true/);
+  assert.equal(prompts[0]!.includes(same), false);
+});
+
+test("legacy chronicle recaps remain readable after migrating and compacting the room store", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-chronicle-migration-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, "daily.json");
+  const date = "2026-11-20";
+  const current = at("2026-11-21T09:00:00");
+  const createdAt = new Date(at("2026-11-20T20:00:00")).toISOString();
+  const chronicleRecaps = Array.from({ length: 70 }, (_, i) => ({
+    id: `saved-${i}`,
+    createdAt,
+    text: `旧版纪事 ${i}`,
+  }));
+  await writeFile(
+    file,
+    JSON.stringify({
+      version: 3,
+      rooms: { main: { [date]: { hadActivity: true, chronicleRecaps } } },
+    }),
+  );
+  const migrated = await DailyRoomReportStore.create(file);
+  migrated.compactChronicleHistory(current);
+  await migrated.flush();
+  const reopened = await DailyRoomReportStore.create(file);
+  assert.equal(reopened.getChronicleDay("main", current, date).entries.length, 70);
+  assert.equal(reopened.getHistory("main", current)[0]?.chronicleRecaps?.length, 60);
+  assert.deepEqual(reopened.getChronicleDates("side", current), []);
+});
+
+test("the room game library survives daily pruning, midnight, and a server restart", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-game-library-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, "daily.json");
+  const store = await DailyRoomReportStore.create(file);
+  store.recordGame("main", "alice", "甲", "英雄联盟", at("2026-08-01T23:59:00"));
+  store.recordGame("main", "alice", "甲", undefined, at("2026-08-02T00:05:00"));
+  store.recordGame("side", "bob", "乙", "泰拉瑞亚", at("2026-08-02T19:00:00"));
+  store.recordGame("side", "bob", "乙", undefined, at("2026-08-02T19:01:00"));
+  store.recordGame("main", "alice", "甲", "CS2", at("2026-09-10T19:00:00"));
+  store.recordGame("main", "alice", "甲", undefined, at("2026-09-10T19:01:00"));
+  await store.flush();
+
+  const loaded = await DailyRoomReportStore.create(file);
+  const now = at("2026-09-11T12:00:00");
+  assert.deepEqual(
+    loaded.getHistory("main", now).flatMap(({ games }) => games.map(({ name }) => name)),
+    ["CS2"],
+  );
+  assert.deepEqual(loaded.getGameLibrary("main", "", now).games, [
+    { name: "CS2", firstPlayedDate: "2026-09-10", lastPlayedDate: "2026-09-10" },
+    { name: "英雄联盟", firstPlayedDate: "2026-08-01", lastPlayedDate: "2026-08-02" },
+  ]);
+  assert.deepEqual(
+    loaded.getGameLibrary("side", "", now).games.map(({ name }) => name),
+    ["泰拉瑞亚"],
+  );
+});
+
+test("library cursors preserve every title when game names include non-ASCII characters", async () => {
+  const store = await DailyRoomReportStore.create();
+  const now = at("2026-08-10T20:00:00");
+  for (let i = 0; i < 258; i++) {
+    store.recordGame("main", `peer-${i}`, "甲", `测试游戏 ${String(i).padStart(3, "0")}`, now);
+  }
+  const first = store.getGameLibrary("main", "", now);
+  assert.equal(first.games.length, 256);
+  assert.equal(first.nextAfter, "测试游戏 255");
+  const second = store.getGameLibrary("main", first.nextAfter!, now);
+  assert.deepEqual(
+    second.games.map(({ name }) => name),
+    ["测试游戏 256", "测试游戏 257"],
+  );
+  assert.equal(second.nextAfter, undefined);
+});
 
 test("special game names remain own data across persistence and reload", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-daily-games-"));
@@ -134,7 +262,7 @@ test("daily report deduplicates the same visible nickname and persists one share
       store.setCommentary(
         "main",
         "2026-08-10",
-        " 昨天房间很安静，Sober 一个人也把气氛坐出了包场感 ☕ \n 但好歹人还在，房间没有彻底长草。 ",
+        " 昨天房间很安静，Sober 一个人也把气氛坐出了包场感。 \n 但好歹人还在，房间没有彻底长草。 ",
       ),
       true,
     );
@@ -149,7 +277,7 @@ test("daily report deduplicates the same visible nickname and persists one share
     assert.deepEqual(report?.participantNicknames, ["Sober"]);
     assert.equal(
       report?.commentary,
-      "昨天房间很安静，Sober 一个人也把气氛坐出了包场感 ☕\n但好歹人还在，房间没有彻底长草。",
+      "昨天房间很安静，Sober 一个人也把气氛坐出了包场感。\n但好歹人还在，房间没有彻底长草。",
     );
   } finally {
     await rm(directory, { recursive: true, force: true });

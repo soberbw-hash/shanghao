@@ -3,6 +3,10 @@ import { Archive, Gamepad2, Image, Link2, StickyNote } from "lucide-react";
 import type { RoomCollectionItem } from "@private-voice/shared";
 import { cn } from "@private-voice/ui";
 import cabinetAsset from "../../assets/scenes/shanghao-room/cabinet.png";
+import { useRoomFestival } from "../../hooks/useRoomFestival";
+import { festivalProps } from "../../features/voice-scene/roomFestivalArt";
+import { RoomFestivalDecor } from "./RoomFestivalDecor";
+import { cabinetCandle } from "../../features/visual-runtime/roomEnvironmentAssets";
 
 import {
   readRoomCollectionDragPayload,
@@ -62,6 +66,9 @@ export const RoomCollectionShelf = ({
   onDragOverChange,
   onSaveDragged,
 }: RoomCollectionShelfProps) => {
+  const festival = useRoomFestival();
+  const hasFestivalShelfProp =
+    festival && festivalProps[festival].some(([, mount]) => mount === "shelf");
   const visibleItems = items.slice(-6);
   const upperItems = visibleItems.slice(-3);
   const lowerItems = visibleItems.slice(-6, -3);
@@ -72,7 +79,7 @@ export const RoomCollectionShelf = ({
       <button
         type="button"
         className={cn("room-collection-shelf", isOpen && "is-open", isDragOver && "is-drop-target")}
-        aria-label={`打开${itemCountLabel}`}
+        aria-label={`打开回忆柜，${itemCountLabel}`}
         aria-pressed={isOpen}
         onClick={onOpen}
         onDragEnter={(event) => {
@@ -106,6 +113,12 @@ export const RoomCollectionShelf = ({
           aria-hidden="true"
           draggable={false}
         />
+        {!hasFestivalShelfProp && (
+          <span className="room-accent-lamp is-cabinet" aria-hidden="true">
+            <img src={cabinetCandle} alt="" draggable={false} />
+          </span>
+        )}
+        <RoomFestivalDecor location="shelf" />
         <span className="room-collection-shelf-body" aria-hidden="true">
           <span className="room-collection-shelf-top" />
           <span className="room-collection-shelf-display">
@@ -131,20 +144,16 @@ export const RoomCollectionShelf = ({
             )}
           </span>
           <span className="room-collection-shelf-base" />
-          <span className="room-collection-drop-feedback">
-            <Archive />
-            <span>松开放入</span>
-          </span>
+        </span>
+        <span className="room-collection-drop-feedback" aria-hidden="true">
+          <Archive />
+          <span>松开放入收藏</span>
         </span>
         {hasUnreadItems ? (
           <span className="room-collection-shelf-unread" aria-label="有新收藏" />
         ) : null}
         <span className="room-collection-shelf-tooltip">
-          {isDragOver
-            ? "松开放入收藏"
-            : visibleItems.length
-              ? itemCountLabel
-              : "把聊天消息拖到这里收藏"}
+          {visibleItems.length ? itemCountLabel : "打开回忆柜 · 可拖入聊天消息"}
         </span>
       </button>
     </div>

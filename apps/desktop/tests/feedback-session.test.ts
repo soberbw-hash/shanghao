@@ -11,29 +11,23 @@ import {
 } from "../src/renderer/src/features/room/privateRoomDirectoryCache";
 import { RecordingMarkerCue } from "../src/renderer/src/components/settings/RecordingMarkerCue";
 
-test("fresh room sessions draw all five characters and avoid consecutive repetition", () => {
-  const original = Math.random;
+test("fallback joins on older relays draw from all five compatible characters", (context) => {
+  const random = context.mock.method(Math, "random", () => 0);
   const seen = new Set<string>();
-  try {
-    for (let index = 0; index < 100; index++) {
-      Math.random = () => (index % 4) / 4;
-      const avatar = randomRoomAvatar("fox");
-      assert.notEqual(avatar, [...seen].at(-1));
-      seen.delete(avatar);
-      seen.add(avatar);
-    }
-    assert.equal(seen.size, 5);
-  } finally {
-    Math.random = original;
+  for (let index = 0; index < 5; index++) {
+    random.mock.mockImplementation(() => index / 5);
+    seen.add(randomRoomAvatar());
   }
+  assert.deepEqual([...seen], ["fox", "cat", "duck", "panda", "corgi"]);
 });
 
 test("avatar IPC retains built-in identity and expanded fallback remains compatible", () => {
   const ipc = readFileSync("src/main/ipc.ts", "utf8");
   assert.match(
     ipc,
-    /accountAvatarPresetId:\s*request\?\.accountAvatarPresetId && isAccountAvatarPresetId/,
+    /IPC_CHANNELS\.account\.updateAvatar,[\s\S]{0,300}isAccountAvatarPresetId\(request\?\.accountAvatarPresetId\)/,
   );
+  assert.doesNotMatch(ipc, /IPC_CHANNELS\.profile\.pickAvatar/);
   assert.equal(ACCOUNT_AVATAR_PRESET_IDS.length, 67);
   for (const identity of ["sober", "legacy-user", "中文账号", "123"]) {
     assert.ok(
