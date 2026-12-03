@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-/* global require, __dirname, console, setTimeout, clearTimeout */
+/* global require, __dirname, console, setTimeout, clearTimeout, process */
 const { app, BrowserWindow } = require("electron");
 app.disableHardwareAcceleration();
 const path = require("node:path");
@@ -55,7 +55,7 @@ app
     const load = (async () => {
       deadline = setTimeout(() => resultReject(new Error("Motion regression timed out")), 60000);
       window.webContents.on("console-message", (event) => {
-        if (event.message === "DOOR_PREVIEW")
+        if (event.message === "DOOR_PREVIEW" && !process.env.SHANGHAO_TRAVEL_AVATAR)
           snapshots.push(
             window.webContents
               .capturePage()
@@ -76,7 +76,8 @@ app
       window.webContents.on("render-process-gone", (_event, details) =>
         resultReject(new Error(JSON.stringify(details))),
       );
-      await window.loadURL(`${server.resolvedUrls.local[0]}tests/fixtures/character-travel.html`);
+      const avatar = process.env.SHANGHAO_TRAVEL_AVATAR ?? "fox";
+      await window.loadURL(`${server.resolvedUrls.local[0]}tests/fixtures/character-travel.html?avatar=${encodeURIComponent(avatar)}`);
     })();
     await Promise.race([load.then(() => result), result]);
     await Promise.all(snapshots);

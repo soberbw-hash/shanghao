@@ -13,6 +13,7 @@ interface Dependencies {
   ownsRoom(): boolean;
   phone(active: boolean): Promise<void>;
   select(status?: MemberAvailability): void;
+  pendingChoice?(choice?: AvailabilityChoice): void;
   hold(): () => void;
   reconcile(): void;
   failed(): void;
@@ -29,7 +30,7 @@ export class MemberAvailabilityController {
   private running = false;
   private closed = false;
   private intent?: AvailabilityChoice;
-  private pending?: { choice?: AvailabilityChoice };
+  private pending?: { choice?: AvailabilityChoice; resumeAudio?: boolean };
   private release?: () => void;
   constructor(private readonly deps: Dependencies) {}
 
@@ -44,19 +45,25 @@ export class MemberAvailabilityController {
         : this.deps.status();
     this.intent = current === choice ? undefined : choice;
     this.pending = { choice: this.intent };
+    this.deps.pendingChoice?.(this.intent);
     if (!this.running) void this.run();
   }
 
-  resumeMicrophone(): boolean {
+  resumeAudio(fromAwayScene = false): boolean {
     if (
       this.closed ||
       !this.deps.ownsRoom() ||
-      !((this.running && this.intent) || this.deps.status() || this.deps.audio().phoneModeActive)
+      !(
+        fromAwayScene ||
+        (this.running && this.intent) ||
+        this.deps.status() ||
+        this.deps.audio().phoneModeActive
+      )
     )
       return false;
-    this.baseline = { isMuted: false, isDeafened: false, isManuallyMuted: false };
     this.intent = undefined;
-    this.pending = {};
+    this.pending = { resumeAudio: true };
+    this.deps.pendingChoice?.();
     if (!this.running) void this.run();
     return true;
   }
@@ -73,24 +80,47 @@ export class MemberAvailabilityController {
     });
     try {
       while (this.pending && !this.closed && this.deps.ownsRoom()) {
-        const { choice } = this.pending;
+        const { choice, resumeAudio } = this.pending;
         this.pending = undefined;
         try {
           const before = this.deps.audio();
           if (!this.baseline && !before.phoneModeActive) this.baseline = snapshot(before);
           if (choice === "phone") {
-            if (!before.phoneModeActive) await this.deps.phone(true);
+            if (!before.phoneModeActive) {
+              if (!before.isMuted)
+                before.setAudioState({
+                  isMuted: true,
+                  isDeafened: before.isDeafened,
+                  isManuallyMuted: false,
+                });
+              await this.deps.phone(true);
+            }
             if (this.closed || !this.deps.ownsRoom()) return;
             if (!this.deps.audio().phoneModeActive) throw Error("phone_entry_unconfirmed");
             // Keyboard cancellation of a mouse-selected phone status must also restore the original baseline.
             if (this.baseline) this.deps.audio().setPhoneModeResumeState(this.baseline);
             if (!this.pending) this.deps.select(undefined);
           } else {
+            const restore = resumeAudio
+              ? { isMuted: false, isDeafened: false, isManuallyMuted: false }
+              : this.baseline;
+            if (before.phoneModeActive && restore && (choice || resumeAudio)) {
+              // Native confirmation publishes this state before its invoke promise resolves.
+              before.setPhoneModeResumeState(
+                choice
+                  ? {
+                      isMuted: true,
+                      isDeafened: choice === "away" || restore.isDeafened,
+                      isManuallyMuted: false,
+                    }
+                  : restore,
+              );
+            }
             if (before.phoneModeActive) await this.deps.phone(false);
             if (this.closed || !this.deps.ownsRoom()) return;
             if (this.deps.audio().phoneModeActive) throw Error("phone_exit_unconfirmed");
             if (this.pending) continue; // Do not briefly restore the mic for an obsolete click.
-            const original = this.baseline ?? snapshot(this.deps.audio());
+            const original = restore ?? snapshot(this.deps.audio());
             this.deps.audio().setAudioState(
               choice
                 ? {
@@ -118,7 +148,10 @@ export class MemberAvailabilityController {
       release();
       if (this.release === release) this.release = undefined;
       this.running = false;
-      if (!this.closed && this.deps.ownsRoom()) this.deps.reconcile();
+      if (!this.closed && this.deps.ownsRoom()) {
+        this.deps.pendingChoice?.();
+        this.deps.reconcile();
+      }
     }
   }
 

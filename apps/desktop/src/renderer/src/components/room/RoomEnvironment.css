@@ -1,0 +1,829 @@
+.team-island {
+  --room-light-transition: 360ms cubic-bezier(0.4, 0, 0.2, 1);
+  --room-surface-light: 0.98;
+  --room-surface-color: 0.93;
+  --room-contact: #263f655e;
+  --room-window-strength: 0.72;
+  --room-light-edge-mask:
+    linear-gradient(to right, transparent, #000 18% 82%, transparent),
+    linear-gradient(to bottom, transparent, #000 16% 78%, transparent);
+  --room-desk-cutout: url("../../assets/scenes/shanghao-room/workstation.png");
+  --desk-cast-transform: matrix(1, 0.015, -0.2, -0.17, 0, 0);
+  --desk-cast-opacity: 0.35;
+  --desk-reflection: #ffe5b5;
+  --room-lamp-x: 86.5%;
+  --room-plant-x: 93.5%;
+  --room-prop-floor: 37.5%;
+  --room-door-glow: 0;
+  --room-candle-strength: 0.1;
+}
+
+.team-island:has(.room-environment[data-light="morning"]) {
+  --room-surface-light: 1.02;
+  --room-surface-color: 0.96;
+  --room-window-strength: 0.87;
+  --desk-cast-transform: matrix(1, 0.015, -0.61, -0.3, 0, 0);
+  --desk-cast-opacity: 0.46;
+  --desk-reflection: #ffd8a1;
+}
+
+.team-island:has(.room-environment[data-light="overcast"]) {
+  --room-surface-light: 0.96;
+  --room-surface-color: 0.94;
+  --room-window-strength: 0.67;
+}
+
+.team-island:has(.room-environment[data-light="rain-day"]) {
+  --room-surface-light: 0.98;
+  --room-surface-color: 0.93;
+  --room-window-strength: 0.57;
+}
+
+.team-island:has(.room-environment[data-light="snow-day"]) {
+  --room-surface-light: 0.99;
+  --room-surface-color: 0.92;
+  --room-window-strength: 0.68;
+}
+
+.team-island:has(.room-environment[data-light="twilight"]) {
+  --room-surface-light: 0.92;
+  --room-surface-color: 0.93;
+  --room-window-strength: 0.68;
+  --desk-cast-transform: matrix(1, 0.015, -0.73, -0.29, 0, 0);
+  --desk-cast-opacity: 0.36;
+  --desk-reflection: #ffc1bb;
+  --room-door-glow: 0.28;
+  --room-candle-strength: 0.3;
+}
+
+.team-island:has(.room-environment[data-light$="night"]) {
+  --room-surface-light: 0.8;
+  --room-surface-color: 0.87;
+  --room-contact: #25204472;
+  --room-window-strength: 0.29;
+  --room-door-glow: 0.7;
+  --room-candle-strength: 0.62;
+}
+
+.team-island:has(.room-environment[data-light="rain-night"]) {
+  --room-surface-light: 0.85;
+  --room-window-strength: 0.3;
+  --room-door-glow: 0.54;
+  --room-candle-strength: 0.72;
+}
+
+.room-environment {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.room-environment .scene-extended-environment {
+  display: block;
+  object-fit: fill;
+}
+
+.room-environment-diffuse {
+  position: absolute;
+  inset: -16% 0;
+  opacity: 0;
+  transition: opacity var(--room-light-transition);
+}
+
+.room-environment-diffuse[data-layer="base"] {
+  background:
+    radial-gradient(ellipse at 19% 25%, #f8dff873, transparent 61%),
+    linear-gradient(118deg, #b4b4ed30, #6c86c44d 85%);
+}
+
+[data-light="day"] .room-environment-diffuse[data-layer="base"] {
+  opacity: 0.24;
+}
+
+.room-environment-diffuse[data-layer="morning"] {
+  background: radial-gradient(ellipse at 18% 40%, #ffe3c385, #fdd0b237 44%, transparent 72%);
+}
+
+[data-light="morning"] .room-environment-diffuse[data-layer="morning"] {
+  opacity: 0.62;
+}
+
+[data-light="overcast"] .room-environment-diffuse[data-layer="base"] {
+  opacity: 0.7;
+}
+
+:is([data-light="rain-day"], [data-light="snow-day"]) .room-environment-diffuse[data-layer="base"] {
+  opacity: 0.45;
+}
+
+.room-environment-diffuse[data-layer="twilight"] {
+  background:
+    radial-gradient(ellipse at 22% 28%, #ffc0cc82, transparent 70%),
+    linear-gradient(120deg, #c797d438, #687ab558 68%, #46588164);
+}
+
+[data-light="twilight"] .room-environment-diffuse[data-layer="twilight"] {
+  opacity: 0.59;
+}
+
+.room-environment-diffuse[data-layer="night"] {
+  background:
+    radial-gradient(ellipse at 11% 26%, #a5a7e65e, transparent 54%),
+    linear-gradient(128deg, #5053838a, #313a66ad 62%, #27345d9c);
+}
+
+[data-light="night"] .room-environment-diffuse[data-layer="night"] {
+  opacity: 0.83;
+}
+
+[data-light="rain-night"] .room-environment-diffuse[data-layer="night"] {
+  opacity: 0.72;
+}
+
+.room-environment-window-light {
+  position: absolute;
+  inset: -6% 26% -8% -12%;
+  --room-window-fill: #ffecd9;
+  background:
+    radial-gradient(
+      ellipse at 28% 33%,
+      color-mix(in srgb, var(--room-window-fill) 72%, transparent),
+      transparent 36%
+    ),
+    radial-gradient(
+      ellipse at 54% 59%,
+      color-mix(in srgb, var(--room-window-fill) 75%, transparent),
+      transparent 44%
+    );
+  transform: skewX(14deg);
+  mask-image: var(--room-light-edge-mask);
+  mask-composite: intersect;
+  opacity: 0;
+  transition: opacity var(--room-light-transition);
+}
+
+.room-environment-window-light[data-source="dusk"] {
+  --room-window-fill: #ffc3d2;
+}
+
+.room-environment-window-light[data-source="sky"] {
+  --room-window-fill: #c3caff;
+}
+
+.room-environment-window-light[data-source="overcast"] {
+  --room-window-fill: #f3d2f2;
+}
+
+.room-environment-window-light[data-source="rain"] {
+  --room-window-fill: #b6d7f4;
+}
+
+[data-weather="heavy_rain"] .room-environment-window-light[data-source="rain"] {
+  --room-window-fill: #b5dce6;
+}
+
+[data-weather="thunderstorm"] .room-environment-window-light[data-source="rain"] {
+  --room-window-fill: #c8c1ea;
+}
+
+.room-environment-window-light[data-source="snow"] {
+  --room-window-fill: #e6e5ff;
+}
+
+:is([data-light="day"], [data-light="morning"])[data-curtain="open"] [data-source="sun"],
+[data-light="twilight"][data-curtain="open"] [data-source="dusk"],
+[data-light="overcast"][data-curtain="open"] [data-source="overcast"],
+:is([data-light="rain-day"], [data-light="rain-night"])[data-curtain="open"] [data-source="rain"],
+[data-light="snow-day"][data-curtain="open"] [data-source="snow"],
+[data-light="night"][data-curtain="open"] [data-source="sky"] {
+  opacity: var(--room-window-strength);
+}
+
+.room-floor-moonlight,
+.room-floor-night-glow {
+  position: absolute;
+  top: max(37%, calc(var(--room-window-top) + 19.7cqw + 3cqh));
+  opacity: 0;
+  transition: opacity var(--room-light-transition);
+}
+
+.room-floor-night-glow {
+  left: 3%;
+  width: 40%;
+  height: 24%;
+  background: radial-gradient(ellipse at 44% 40%, #cadfff65, #a9c9ff2d 38%, transparent 73%);
+  transform: rotate(-9deg) skewX(27deg);
+  transform-origin: left top;
+}
+
+[data-light$="night"][data-curtain="open"] .room-floor-night-glow {
+  opacity: 0.3;
+}
+
+[data-light="rain-night"][data-curtain="open"] .room-floor-night-glow {
+  opacity: 0.4;
+}
+
+/* Clear moonlight retains the two panes on the floor. Cloudy skies leave only the soft spill. */
+.room-floor-moonlight {
+  left: 8%;
+  width: 25%;
+  height: 19%;
+  transform: rotate(-11deg) skewX(29deg);
+  transform-origin: left top;
+  background: radial-gradient(ellipse at 44% 42%, #c5dcff45, #a8c9ff20 43%, transparent 73%);
+}
+
+.room-floor-moonlight::after {
+  position: absolute;
+  inset: 2% -8% 0;
+  background:
+    radial-gradient(ellipse 27% 50% at 26% 45%, #cee6ff46, #cee6ff21 47%, transparent 100%),
+    radial-gradient(ellipse 28% 50% at 73% 46%, #c3ddff39, #c3ddff1a 45%, transparent 100%);
+  content: "";
+}
+
+.room-floor-sunlight {
+  position: absolute;
+  top: max(35%, calc(var(--room-window-top) + 19.7cqw + 3cqh));
+  left: var(--sun-left);
+  width: var(--sun-width);
+  height: var(--sun-depth);
+  opacity: 0;
+  transform: var(--sun-projection);
+  transform-origin: left top;
+  transition: opacity var(--room-light-transition);
+}
+
+/* The broad reflection picks up the rug and floor grain. The inner patch keeps the split of the two panes. */
+.room-floor-sunlight::before,
+.room-floor-sunlight::after {
+  position: absolute;
+  content: "";
+}
+
+.room-floor-sunlight::before {
+  inset: -26% -33% -22%;
+  background: radial-gradient(ellipse 48% 50% at 48% 49%, var(--sun-bounce), transparent 100%);
+}
+
+.room-floor-sunlight::after {
+  inset: -12% -12% -9%;
+  --sun-penumbra: color-mix(in srgb, var(--sun-ray) 54%, transparent);
+  background:
+    radial-gradient(
+      ellipse 27% 49% at 28% 46%,
+      var(--sun-ray),
+      var(--sun-penumbra) 42%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 26% 47% at 72% 49%,
+      var(--sun-ray),
+      var(--sun-penumbra) 40%,
+      transparent 100%
+    );
+}
+
+.room-floor-sunlight[data-sun-preset="morning"] {
+  --sun-left: 8%;
+  --sun-width: 32%;
+  --sun-depth: 34%;
+  --sun-projection: rotate(-10deg) skewX(39deg);
+  --sun-ray: #ffe4b89e;
+  --sun-bounce: #ffdc9b91;
+}
+
+.room-floor-sunlight[data-sun-preset="noon"] {
+  --sun-left: 7%;
+  --sun-width: 33%;
+  --sun-depth: 24%;
+  --sun-projection: rotate(-9deg) skewX(27deg);
+  --sun-ray: #fff2d6a6;
+  --sun-bounce: #ffe0a476;
+}
+
+.room-floor-sunlight[data-sun-preset="sunset"] {
+  --sun-left: 13%;
+  --sun-width: 28%;
+  --sun-depth: 39%;
+  --sun-projection: rotate(-8deg) skewX(43deg);
+  --sun-ray: #ffc5bc63;
+  --sun-bounce: #ffc4b96b;
+}
+
+.room-environment[data-curtain="open"] {
+  --floor-sun-opacity: 0.88;
+
+  &[data-soft-sunlight] {
+    --floor-sun-opacity: 0.48;
+  }
+
+  &[data-sunlight="morning"] [data-sun-preset="morning"],
+  &[data-sunlight="noon"] [data-sun-preset="noon"],
+  &[data-sunlight="sunset"] [data-sun-preset="sunset"] {
+    opacity: var(--floor-sun-opacity);
+  }
+}
+
+.room-lamp-floor-light,
+.room-lamp-wall-light {
+  position: absolute;
+  left: var(--room-lamp-x);
+  top: var(--room-prop-floor);
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity var(--room-light-transition);
+}
+
+.room-lamp-floor-light {
+  width: 27%;
+  height: 20%;
+  background: radial-gradient(ellipse, #ffe1a780, #ffc68c42 36%, transparent 70%);
+  transform: translate(-49%, -36%) rotate(-13deg);
+}
+
+.room-lamp-wall-light {
+  width: 24%;
+  height: 39%;
+  background: radial-gradient(ellipse, #ffdca659, #ffc2841e 47%, transparent 70%);
+  transform: translate(-41%, -77%);
+}
+
+[data-lamp="on"] :is(.room-lamp-floor-light, .room-lamp-wall-light) {
+  opacity: 0.88;
+}
+
+.room-accent-lamp {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.room-accent-lamp.is-cabinet {
+  --accent-strength: var(--room-candle-strength);
+  left: 23.5%;
+  bottom: 64%;
+  width: 12%;
+  aspect-ratio: 252 / 256;
+}
+
+.room-accent-lamp img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: brightness(calc(var(--room-surface-light) + 0.32 * var(--accent-strength))) saturate(0.88);
+  transition: filter var(--room-light-transition);
+}
+
+.room-accent-lamp::before {
+  position: absolute;
+  opacity: var(--accent-strength);
+  transition: opacity var(--room-light-transition);
+  content: "";
+}
+
+.room-accent-lamp.is-cabinet::before {
+  inset: -85% -141% -36%;
+  background:
+    radial-gradient(ellipse 34% 31% at 50% 57%, #ffddab80, #ffd19b31 50%, transparent 100%),
+    radial-gradient(ellipse 42% 10% at 53% 81%, #ffe0a982, #ffc9852a 54%, transparent 100%);
+}
+
+.room-accent-lamp::after {
+  position: absolute;
+  inset: auto 7% -4%;
+  height: 10%;
+  background: radial-gradient(ellipse, var(--room-contact), transparent 71%);
+  content: "";
+}
+
+.room-plant,
+.room-rabbit-lamp {
+  position: absolute;
+  top: var(--room-prop-floor);
+  display: block;
+  border-radius: 45%;
+  outline-offset: 2px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.room-plant {
+  left: var(--room-plant-x);
+  z-index: 13;
+  width: clamp(76px, 11.5cqw, 240px);
+  aspect-ratio: 1168 / 1376;
+  transform: translate(-50%, -91%);
+}
+
+.room-rabbit-lamp {
+  left: var(--room-lamp-x);
+  z-index: 14;
+  width: clamp(48px, 8.3cqw, 155px);
+  aspect-ratio: 1296 / 1200;
+  transform: translate(-50%, -84%);
+}
+
+.room-prop-contact {
+  position: absolute;
+  left: 50%;
+  top: 91%;
+  width: 58%;
+  height: 11%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(ellipse, var(--room-contact), transparent 70%);
+}
+
+.room-rabbit-lamp .room-prop-contact {
+  top: 84%;
+}
+
+.room-environment :is(.room-plant, .room-rabbit-lamp) img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: brightness(var(--room-surface-light)) saturate(var(--room-surface-color));
+  transition: filter var(--room-light-transition);
+  transform-origin: 50% 67%;
+  pointer-events: none;
+}
+
+.room-plant-leaves {
+  clip-path: inset(0 0 33% 0);
+  animation: room-plant-breeze 121s -39s ease-in-out infinite;
+}
+
+.room-plant-pot {
+  clip-path: inset(67% 0 0);
+}
+
+[data-lamp="on"] .room-plant img {
+  filter: brightness(calc(var(--room-surface-light) + 0.21)) saturate(0.89) sepia(0.12);
+}
+
+[data-lamp="on"] .room-rabbit-lamp img {
+  filter: brightness(1.12) saturate(0.96) sepia(0.28) drop-shadow(0 0 8px #ffce886a);
+}
+
+@keyframes room-plant-breeze {
+  0%,
+  72%,
+  76%,
+  100% {
+    transform: none;
+  }
+  74% {
+    transform: rotate(2.5deg);
+  }
+}
+
+@property --room-viewport-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --room-viewport-height {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+.scene-coordinate-space {
+  --room-viewport-width: 100cqw;
+  --room-viewport-height: 100cqh;
+}
+
+.room-curtain-track {
+  position: absolute;
+  z-index: 12;
+  /* Keep the curtain attached above the visible ceiling even when the canvas is cropped. */
+  --room-curtain-top: calc(
+    (100cqh - var(--room-viewport-height)) / 2 - 0.02 * var(--room-viewport-height)
+  );
+  top: var(--room-curtain-top);
+  left: -1%;
+  width: 36%;
+  /* The hem follows the outside of the window when it moves down in wide layouts. */
+  --room-curtain-closed-height: calc(var(--room-window-top) + 20cqw - var(--room-curtain-top));
+  --room-curtain-gathered-height: max(10cqh, calc(28cqh - var(--room-curtain-top)));
+  height: var(--room-curtain-closed-height);
+  pointer-events: none;
+}
+
+.room-curtain-fabric {
+  position: absolute;
+  inset: 0;
+  transform-origin: left top;
+  transform: translateX(max(0px, calc(51cqw - var(--room-viewport-width) / 2)))
+    scale(0.29, calc(var(--room-curtain-gathered-height) / var(--room-curtain-closed-height)));
+  transition:
+    transform 650ms cubic-bezier(0.32, 0.12, 0.24, 1),
+    filter var(--room-light-transition);
+  filter: brightness(var(--room-surface-light)) saturate(var(--room-surface-color))
+    drop-shadow(4px 5px 5px #304c7b30);
+  cursor: pointer;
+  pointer-events: none;
+}
+
+.room-curtain-fabric:focus-visible {
+  outline: none;
+  filter: brightness(calc(var(--room-surface-light) + 0.12)) drop-shadow(0 0 2px #eef6ff);
+}
+
+.room-curtain-drawn {
+  position: absolute;
+  top: 0;
+  left: -1.8%;
+  width: 103.6%;
+  max-width: none;
+  /* Only the curved hem extends below the track. The right edge still meets the sill. */
+  height: 113.67%;
+  object-fit: fill;
+  opacity: 0;
+  transition: opacity 160ms ease-in-out 200ms;
+  pointer-events: none;
+}
+
+.room-curtain-fabric .scene-ceiling-curtain {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  /* The gathered artwork extends above the scene while keeping the original hem position. */
+  height: calc(100% * (50cqh / var(--room-curtain-gathered-height)));
+  object-fit: fill;
+  clip-path: shape(
+    from 4% 0,
+    line to 50% 0,
+    curve to 52% 68% with 50% 25% / 39% 45%,
+    curve to 74% 95% with 56% 79% / 68% 88%,
+    curve to 28% 100% with 65% 101% / 50% 100%,
+    curve to 0 86% with 7% 98% / 0 93%,
+    close
+  );
+  transition: opacity 160ms ease-in-out 140ms;
+  pointer-events: auto;
+}
+
+.team-island:has(.room-environment[data-curtain="closed"]) {
+  .room-curtain-fabric {
+    transform: translateX(0px) scale(1);
+  }
+
+  .room-curtain-drawn {
+    opacity: 1;
+    transition-delay: 20ms;
+    pointer-events: auto;
+  }
+
+  .scene-ceiling-curtain {
+    opacity: 0;
+    transition-delay: 20ms;
+    pointer-events: none;
+  }
+
+  .weather-window-tooltip {
+    visibility: hidden;
+  }
+
+  .weather-window-art.weather-window-vine {
+    opacity: 0;
+    transition-delay: 0ms, 105ms;
+  }
+
+  .weather-window-view * {
+    animation-play-state: paused;
+  }
+}
+
+.team-island .scene-workstation .scene-workstation-art {
+  filter: brightness(var(--room-surface-light)) saturate(var(--room-surface-color));
+  transition: filter var(--room-light-transition);
+}
+
+.team-island .scene-workstation .scene-workstation-art-frame {
+  filter: drop-shadow(2px 4px 3px #2f487044);
+}
+
+.team-island .scene-desk-shadow {
+  left: 18%;
+  right: 18%;
+  bottom: 1%;
+  background:
+    radial-gradient(ellipse at 14% 55%, var(--room-contact), transparent 38%),
+    radial-gradient(ellipse at 84% 55%, var(--room-contact), transparent 38%);
+  filter: blur(2px);
+}
+
+.team-island .scene-workstation {
+  --desk-window-exposure: 0.31;
+}
+
+.team-island .scene-workstation[data-seat-zone="gameDesk1"] {
+  --desk-window-exposure: 1;
+}
+
+.team-island .scene-workstation:is([data-seat-zone="gameDesk2"], [data-seat-zone="gameDesk4"]) {
+  --desk-window-exposure: 0.62;
+}
+
+.team-island .room-desk-cast,
+.team-island .room-desk-cast::before,
+.team-island .scene-workstation-art-frame::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.team-island .room-desk-cast::before,
+.team-island .scene-workstation-art-frame::after {
+  mask: var(--room-desk-cutout) center / 100% 100% no-repeat;
+  content: "";
+}
+
+/* Project the same silhouette around the artwork's feet to keep it attached to the desk. */
+.team-island .room-desk-cast {
+  opacity: calc(
+    var(--room-direct-light, 0) * var(--desk-window-exposure) * var(--desk-cast-opacity)
+  );
+  filter: blur(clamp(0.7px, 0.15cqw, 3px));
+  transition: opacity var(--room-light-transition);
+}
+
+.team-island .room-desk-cast::before {
+  transform-origin: 50% 91%;
+  transform: var(--desk-cast-transform);
+  background: linear-gradient(180deg, #35416c50 10%, #303f6fa8 88%);
+  transition: transform var(--room-light-transition);
+}
+
+.team-island .scene-workstation-art-frame::after {
+  opacity: calc(var(--room-direct-light, 0) * var(--desk-window-exposure) * 0.33);
+  background: linear-gradient(128deg, var(--desk-reflection), transparent 72%);
+  transition: opacity var(--room-light-transition);
+}
+
+.team-island:has(.room-environment[data-curtain="open"][data-sunlight]) {
+  --room-direct-light: 1;
+}
+
+.team-island:has(.room-environment[data-curtain="open"][data-sunlight][data-soft-sunlight]) {
+  --room-direct-light: 0.59;
+}
+
+.team-island .scene-window-nook {
+  filter: drop-shadow(0 4px 3px #243c623d);
+}
+
+.team-island .weather-window-art {
+  filter: brightness(var(--room-surface-light)) saturate(var(--room-surface-color));
+  transition: filter var(--room-light-transition);
+}
+
+.team-island .weather-window-art {
+  /* Keep the sill in the frame's shadow silhouette when its trailing vine is hidden. */
+  --weather-window-sill: 74.9%;
+  clip-path: inset(0 0 calc(100% - var(--weather-window-sill)));
+}
+
+.team-island .weather-window-art.weather-window-vine {
+  clip-path: inset(var(--weather-window-sill) 0 0);
+  opacity: 1;
+  transition:
+    filter var(--room-light-transition),
+    opacity 160ms ease-out 375ms;
+}
+
+.team-island .scene-service-restroom .scene-welcome-door-art {
+  filter: brightness(var(--room-surface-light)) saturate(var(--room-surface-color));
+  transition: filter var(--room-light-transition);
+}
+
+.team-island .scene-welcome-door {
+  overflow: visible;
+}
+
+.team-island .scene-welcome-door-art::after {
+  /* The door art covers the warm spill above the sloping threshold. */
+  position: absolute;
+  z-index: -1;
+  left: 23%;
+  top: 82%;
+  width: 168%;
+  height: 32%;
+  transform: rotate(-7deg);
+  transform-origin: 20% 40%;
+  background:
+    radial-gradient(ellipse 26% 18% at 26% 34%, #ffe8bd79, #ffcf9b30 48%, transparent 100%),
+    radial-gradient(ellipse 49% 44% at 48% 51%, #ffd29c50, #ffc28624 46%, transparent 100%);
+  opacity: var(--room-door-glow);
+  transition: opacity var(--room-light-transition);
+  pointer-events: none;
+  content: "";
+}
+
+.team-island .room-collection-shelf .room-collection-shelf-art {
+  filter: brightness(var(--room-surface-light)) saturate(var(--room-surface-color))
+    drop-shadow(3px 5px 3px #263f654d);
+  transition: filter var(--room-light-transition);
+}
+
+.team-island :is(.scene-wall-clock, .room-date-calendar) {
+  filter: brightness(var(--room-surface-light)) saturate(var(--room-surface-color))
+    drop-shadow(0 4px 3px #263f6540);
+  transition: filter var(--room-light-transition);
+}
+
+.team-island:has(.room-environment[data-light$="night"]) {
+  --room-character-light: 0.88;
+  --room-character-saturation: 0.91;
+}
+
+.team-island:has(.room-environment[data-light$="night"]) .room-character-visual-layer.is-active {
+  filter: brightness(var(--room-character-light)) saturate(var(--room-character-saturation));
+}
+
+.team-island .scene-welcome-door-art::before {
+  position: absolute;
+  inset: auto 12% 4.5% 12%;
+  height: 8%;
+  transform: rotate(-7deg);
+  background: radial-gradient(ellipse, var(--room-contact), transparent 72%);
+  content: "";
+}
+
+.team-island:has(.room-environment[data-lamp="on"])
+  [data-seat-zone="gameDesk3"]
+  .scene-workstation-art {
+  filter: brightness(calc(var(--room-surface-light) + 0.09)) saturate(0.91) sepia(0.14);
+}
+
+@container room-scene (max-aspect-ratio: 6 / 5) {
+  .room-environment {
+    --room-lamp-x: 78%;
+    --room-plant-x: 86%;
+  }
+}
+
+@container room-scene (max-aspect-ratio: 9 / 10) {
+  .room-environment {
+    --room-lamp-x: 72%;
+    --room-plant-x: 82%;
+    --room-prop-floor: 34%;
+  }
+}
+
+@container room-scene (max-aspect-ratio: 7 / 10) {
+  .room-environment {
+    --room-lamp-x: 61%;
+    --room-plant-x: 69%;
+  }
+}
+
+.team-island.is-visual-motion-paused .room-plant-leaves {
+  animation-play-state: paused;
+}
+
+.team-island.is-visual-motion-paused
+  :is(
+    .room-environment-diffuse,
+    .room-environment-window-light,
+    .room-floor-sunlight,
+    .room-floor-moonlight,
+    .room-floor-night-glow,
+    .room-desk-cast,
+    .room-lamp-floor-light,
+    .room-lamp-wall-light
+  ) {
+  transition: none;
+}
+
+.team-island.is-visual-motion-paused .room-desk-cast::before,
+.team-island.is-visual-motion-paused .room-accent-lamp::before,
+.team-island.is-visual-motion-paused .scene-welcome-door-art::after,
+.team-island.is-visual-motion-paused .scene-workstation-art-frame::after {
+  transition: none;
+}
+
+.team-island.is-visual-motion-paused
+  :is(
+    .room-curtain-fabric,
+    .room-curtain-drawn,
+    .scene-ceiling-curtain,
+    .weather-window-art,
+    .scene-workstation-art,
+    .scene-welcome-door-art,
+    .room-collection-shelf-art,
+    .room-accent-lamp img,
+    .scene-wall-clock,
+    .room-date-calendar,
+    .room-plant img,
+    .room-rabbit-lamp img
+  ) {
+  transition: none;
+}

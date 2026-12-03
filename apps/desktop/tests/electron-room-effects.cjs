@@ -87,7 +87,11 @@ app.whenReady().then(async () => {
       if (Math.abs(composerWidth() - idleWidth) > 1 ||
           parseFloat(getComputedStyle(composer).borderTopLeftRadius) !== idleRadius ||
           !getComputedStyle(composer).boxShadow.includes('inset'))
-        throw Error('focus moved the composer or painted outside its bounds');
+        throw Error('focus moved the composer or painted outside its bounds: ' + JSON.stringify({
+          idleWidth, focusedWidth: composerWidth(), idleRadius,
+          focusedRadius: getComputedStyle(composer).borderTopLeftRadius,
+          focusedShadow: getComputedStyle(composer).boxShadow,
+        }));
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '发个测试');
       input.dispatchEvent(new Event('input', { bubbles: true }));
       for (let attempt = 0; attempt < 40 && send.disabled; attempt++) await pause(20);
@@ -142,10 +146,11 @@ app.whenReady().then(async () => {
       const modal=document.querySelector('.screen-source-picker-confirm:modal');
       if(!modal || document.querySelector('main').dataset.screenStarted!=='visible')
         throw Error('screen enumeration started before its loading window');
-      if(getComputedStyle(modal,'::backdrop').backdropFilter!=='blur(6px)')
+      if(!getComputedStyle(modal,'::backdrop').backdropFilter.includes('blur(8px)'))
         throw Error('the screen picker backdrop lacks soft blur');
       modal.dispatchEvent(new Event('cancel',{ cancelable:true }));
-      await new Promise(r=>setTimeout(r,70));
+      for(let i=0;i<25&&document.querySelector('.screen-source-picker-confirm:modal');i++)
+        await new Promise(r=>setTimeout(r,25));
       if(document.querySelector('.screen-source-picker-confirm:modal'))
         throw Error('screen picker could not be dismissed');
       return true;
@@ -161,26 +166,30 @@ app.whenReady().then(async () => {
       await new Promise((resolve) => setTimeout(resolve, 240));
     })()`);
     await capture("room-chat-focused.png");
-    await window.webContents.executeJavaScript(`(async () => {
+    const pickerGeometry = await window.webContents.executeJavaScript(`(async () => {
       document.querySelector('[aria-label="打开音乐演示"]').click();
-      await new Promise((resolve) => setTimeout(resolve, 160));
+      await new Promise(requestAnimationFrame);
       const picker = document.querySelector('dialog:modal[data-sharing="false"]');
       if (!picker) throw Error('music picker did not open');
       const backdrop = getComputedStyle(picker, '::backdrop');
-      if (backdrop.backdropFilter !== 'blur(6px)' || backdrop.animationName !== 'room-picker-backdrop-in')
+      if (!backdrop.backdropFilter.includes('blur(8px)') || !backdrop.transitionProperty.includes('opacity'))
         throw Error('music picker has no soft room backdrop transition');
-      if (!picker || !getComputedStyle(picker).backdropFilter.includes('blur(12px)') ||
-          !picker.querySelector('feImage')?.getAttribute('href')?.startsWith('data:image/png'))
+      const style = getComputedStyle(picker);
+      if (style.backdropFilter !== 'blur(12px) saturate(1.12)')
         throw Error('the source picker should show glass before music starts');
+      return picker.getBoundingClientRect().toJSON();
     })()`);
     await capture("room-music-source-picker.png");
     await window.webContents.executeJavaScript(`(async () => {
       document.querySelector('dialog:modal footer button:last-child').click();
       await new Promise((resolve) => setTimeout(resolve, 160));
       const dialog = document.querySelector('dialog:modal');
-      if (!dialog || !getComputedStyle(dialog).backdropFilter.includes('blur(12px)') ||
-          !dialog.querySelector('feImage')?.getAttribute('href')?.startsWith('data:image/png'))
+      if (!dialog || getComputedStyle(dialog).backdropFilter !== 'blur(12px) saturate(1.12)')
         throw Error('the music dialog lacks translucent backdrop');
+      const initial = ${JSON.stringify(pickerGeometry)};
+      const active = dialog.getBoundingClientRect();
+      if (['x','y','width','height'].some(key=>Math.abs(active[key]-initial[key])>.5))
+        throw Error('starting music resized its window');
       const volume = dialog.querySelector('input[type=range]');
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(volume, '.88');
       volume.dispatchEvent(new Event('input', { bubbles: true }));
@@ -188,22 +197,6 @@ app.whenReady().then(async () => {
       if (dialog.querySelector('output').textContent !== '88%') throw Error('music volume does not respond');
     })()`);
     await capture("room-music-glass.png");
-    const refracted = (await window.webContents.capturePage()).toBitmap();
-    const rimStyle = await window.webContents.executeJavaScript(`(() => {
-      const style = document.querySelector('dialog:modal').style;
-      const filter = style.getPropertyValue('--audio-glass-rim');
-      style.removeProperty('--audio-glass-rim');
-      return filter;
-    })()`);
-    await window.webContents.executeJavaScript(
-      "new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
-    );
-    const blurred = (await window.webContents.capturePage()).toBitmap();
-    if (!rimStyle || refracted.equals(blurred))
-      throw Error("glass rim leaves the rendered pixels unchanged");
-    await window.webContents.executeJavaScript(
-      `document.querySelector('dialog:modal').style.setProperty('--audio-glass-rim', ${JSON.stringify(rimStyle)})`,
-    );
     await window.webContents.executeJavaScript(`(async () => {
       const room = document.querySelector('main');
       room.style.backgroundImage = 'linear-gradient(rgb(6 24 66 / 65%), rgb(26 19 58 / 65%)), var(--room-wallpaper)';
@@ -237,7 +230,7 @@ app.whenReady().then(async () => {
     console.log(
       JSON.stringify({
         ...result,
-        refractionRendered: true,
+        musicGlassStable: true,
         musicVolumeWorks: true,
         narrowMusicLayout: true,
         accessibleEffects: true,

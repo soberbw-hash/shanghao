@@ -95,6 +95,8 @@ export interface TranscriptionChunkOptions {
   durationMs: number;
   /** Bounded and local to this inference request. */
   context?: string;
+  textOnly?: boolean;
+  warmOnly?: boolean;
   benchmark?: boolean;
   signal?: AbortSignal;
   manual?: boolean;
@@ -726,6 +728,11 @@ export class AiRuntimeManager {
     };
   }
 
+  isAsrWarmAndIdle(modelId: AiAsrModelId): boolean {
+    const worker = this.asrWorker.health();
+    return worker.modelId === modelId && worker.phase === "ready" && worker.queuedJobs === 0;
+  }
+
   async transcribeChunk(
     options: TranscriptionChunkOptions,
   ): Promise<TranscriptionChunkRuntimeResult> {
@@ -764,6 +771,9 @@ export class AiRuntimeManager {
     }
     await this.validateInputFile(options.filePath);
     const modelId = options.modelId ?? this.models.activeAsr();
+    if (options.warmOnly && !this.isAsrWarmAndIdle(modelId)) {
+      throw new Error("assistant_dictation_local_busy");
+    }
     const status = await this.asrStatus(modelId);
     if (!status.ready) {
       const diagnostics = await this.pythonCudaDiagnostics(true).catch(() => undefined);
@@ -921,6 +931,8 @@ export class AiRuntimeManager {
           wavPath,
           durationMs: options.durationMs,
           context: isQwenForcedAlignerModel(modelId) ? options.context : undefined,
+          textOnly: options.textOnly,
+          warmOnly: options.warmOnly,
           resourceMode: options.resourceMode,
           signal: options.signal,
           timeoutMs: Math.max(240_000, options.durationMs * 8),
@@ -928,6 +940,12 @@ export class AiRuntimeManager {
       } catch (error) {
         resourceSampleActive = false;
         if (resourceSampler) clearInterval(resourceSampler);
+        if (
+          options.textOnly &&
+          (options.signal?.aborted ||
+            (error instanceof Error && error.message === "assistant_dictation_local_busy"))
+        )
+          throw error;
         const detail = error as Error & { stderr?: string; exitCode?: number };
         detail.stderr = this.asrWorker.health().diagnosticDetail;
         const exitMatch = detail.message.match(/asr_worker_exit_(-?\d+)/u);

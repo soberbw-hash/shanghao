@@ -49,7 +49,16 @@ app.whenReady().then(async () => {
    shell.querySelector('button').click();await pause(80);await level(0);check(fill.dataset.active==='false','silent microphone remains colored');
    const arrow=shell.querySelector('.voice-segmented-arrow');arrow.click();await pause(320);
    const popover=shell.querySelector('.audio-control-popover');check(popover&&popover.getBoundingClientRect().height>100,'device menu did not open');
-   check(getComputedStyle(shell).overflow!=='hidden','meter clips device menu');arrow.click();await pause(100);
+   check(getComputedStyle(shell).overflow!=='hidden','meter clips device menu');
+   const test=popover.querySelector('.audio-control-mic-test');
+   const primary=test.querySelector('.audio-control-mic-test-primary');
+   const description=test.querySelector('.audio-control-mic-test-description');
+   check(!test.querySelector('[role="meter"],[role="timer"]')&&description.scrollWidth<=description.clientWidth,'idle mic test has an empty meter or clipped instructions');
+   primary.click();await pause(130);
+   check(test.querySelector('[role="meter"]')?.getAttribute('aria-valuenow')==='50'&&test.querySelector('[role="timer"]')?.textContent.includes('2 秒'),'recording must show meter and countdown');
+   primary.click();await pause(130);
+   check(!test.querySelector('[role="meter"],[role="timer"]')&&test.querySelectorAll('.audio-control-mic-test-playback button').length===2,'finished mic test must show playback only');
+   arrow.click();await pause(100);
    return {fullCapsule:true,textAndIconsAbove:true,colorBands:snapshots,mutedHidden:true,remoteIgnored:true,hiddenPaused:true,deviceMenu:true,reducedMotion:${reduced}};
   })()`);
     const folder = await fs.mkdtemp(path.join(os.tmpdir(), "shanghao-microphone-preview-"));

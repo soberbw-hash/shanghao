@@ -2,6 +2,14 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, writeFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { CloudAiAdminMutation, CloudAiAdminSnapshot } from "@private-voice/shared";
+import { describeAiPromptRules } from "../../shared/src/constants/ai-prompt-template-rules";
+import {
+  AI_PROMPT_GUIDANCE,
+  AI_PROMPT_GUIDANCE_LIMIT,
+  AI_PROMPT_PROFILE_IDS,
+  isAiPromptProfileId,
+  type AiPromptOverrides,
+} from "../../shared/src/constants/ai-prompt-profiles";
 
 interface Provider {
   id: string;
@@ -16,6 +24,21 @@ interface Provider {
 interface State {
   revision: number;
   providers: Provider[];
+  prompts?: AiPromptOverrides;
+}
+function normalizeGuidance(value: unknown): string {
+  if (typeof value !== "string" || value.length > AI_PROMPT_GUIDANCE_LIMIT)
+    throw Error("cloud_ai_admin_invalid_input");
+  const normalized = value.replace(/\r\n?/gu, "\n").trim();
+  if (
+    !normalized ||
+    [...normalized].some((character) => {
+      const code = character.charCodeAt(0);
+      return (code < 32 && code !== 9 && code !== 10) || (code >= 127 && code <= 159);
+    })
+  )
+    throw Error("cloud_ai_admin_invalid_input");
+  return normalized;
 }
 const text = (value: unknown, max: number, empty = false): string => {
   if (
@@ -88,7 +111,16 @@ const validate = (raw: unknown): State => {
       apiKey: text(p.apiKey, 8192, true),
     };
   });
-  return { revision: state.revision, providers };
+  const prompts: AiPromptOverrides = {};
+  if (state.prompts !== undefined) {
+    if (!state.prompts || typeof state.prompts !== "object" || Array.isArray(state.prompts))
+      throw Error("cloud_ai_admin_storage_invalid");
+    for (const [id, guidance] of Object.entries(state.prompts)) {
+      if (!isAiPromptProfileId(id)) throw Error("cloud_ai_admin_storage_invalid");
+      prompts[id] = normalizeGuidance(guidance);
+    }
+  }
+  return { revision: state.revision, providers, prompts };
 };
 
 /** Server-only durable secrets; snapshots never expose keys, including to administrators. */
@@ -229,11 +261,23 @@ export class CloudAiAdminStore {
   snapshot(): CloudAiAdminSnapshot {
     return {
       revision: this.state.revision,
+      prompts: AI_PROMPT_PROFILE_IDS.map((id) => ({
+        id,
+        guidance: this.state.prompts?.[id] ?? AI_PROMPT_GUIDANCE[id],
+        defaultGuidance: AI_PROMPT_GUIDANCE[id],
+        fixedRules: describeAiPromptRules(id),
+      })),
       providers: this.state.providers.map(({ apiKey, ...provider }) => ({
         ...provider,
         hasKey: Boolean(apiKey),
       })),
     };
+  }
+  get revision(): number {
+    return this.state.revision;
+  }
+  promptOverrides(): Readonly<AiPromptOverrides> {
+    return this.state.prompts ?? {};
   }
   provider(kind: Provider["kind"]): Readonly<Provider> | undefined {
     const provider = this.state.providers.find((p) => p.kind === kind && p.active && p.apiKey);
@@ -254,7 +298,12 @@ export class CloudAiAdminStore {
       if (!this.file) throw Error("cloud_ai_admin_storage_not_configured");
       if (!input || input.revision !== this.state.revision) throw Error("cloud_ai_admin_conflict");
       let providers = this.state.providers.map((p) => ({ ...p }));
-      if (input.action === "save") {
+      const prompts = { ...this.state.prompts };
+      if (input.action === "set-prompt") {
+        if (!isAiPromptProfileId(input.profileId)) throw Error("cloud_ai_admin_invalid_input");
+        if (input.guidance === null) delete prompts[input.profileId];
+        else prompts[input.profileId] = normalizeGuidance(input.guidance);
+      } else if (input.action === "save") {
         const p = input.provider;
         const old = p?.id ? providers.find((candidate) => candidate.id === p.id) : undefined;
         if (
@@ -298,7 +347,7 @@ export class CloudAiAdminStore {
           for (const p of providers) if (p.kind === selected.kind) p.active = p.id === selected.id;
         }
       } else throw Error("cloud_ai_admin_invalid_input");
-      const next = validate({ revision: this.state.revision + 1, providers });
+      const next = validate({ revision: this.state.revision + 1, providers, prompts });
       await mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
       await this.write(`${this.file}.previous`, this.state);
       await this.write(this.file, next);

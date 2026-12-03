@@ -116,6 +116,9 @@ export class ChatMixVolumeLeases {
       const next = new Map(this.leases);
       next.set(id, lease);
       await this.commit(next);
+      // Confirmation belongs to this write, not the previous step of the ramp.
+      // Until it replies, either the previous or the intended volume may be ours.
+      this.confirmed.delete(id);
       const result = await this.backend.change(target, current.volume, intended, original);
       if (result.ok) {
         this.confirmed.add(id);

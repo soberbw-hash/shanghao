@@ -354,6 +354,8 @@ export interface VoiceMemoryOrganizationParticipant {
   sourceSegmentIds: string[];
 }
 
+export const RECORDING_ORGANIZATION_PIPELINE_VERSION = 9;
+
 export interface VoiceMemoryOrganizationResult {
   description: string;
   summary: VoiceMemorySummaryPoint[];
@@ -941,6 +943,8 @@ export interface VoiceMemoryProcessRequest {
   transcribe?: boolean;
   /** Discard the prior transcript/checkpoint and run recognition again from the beginning. */
   restartTranscription?: boolean;
+  /** Rebuild a completed recap from its existing transcript on explicit request. */
+  restartOrganization?: boolean;
   /** Re-run only these durable local ASR units, preserving their old transcript first. */
   retryUnitIds?: string[];
   /** Correct existing cloud/local originals without uploading audio or rerunning ASR. */

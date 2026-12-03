@@ -63,9 +63,8 @@ test("AI mascot originals are transparent bundled resources with a unified state
   assert.ok(!chat.includes('onAssistantMoodChange?.("greeting")'));
   assert.ok(chat.includes("onOpenAssistant={onOpenRoomAi}"));
   assert.ok(dialog.includes('" room-ask-inline"'));
-  assert.ok(welcome.includes("嗨，想问点什么？"));
-  assert.ok(!welcome.includes("我是上号 AI"));
-  assert.match(welcome, /askingLayout \?\s*\(\s*roomAiPanel/s);
+  assert.ok(welcome.includes("{roomAiPanel}"));
+  assert.ok(!welcome.includes("开始提问"));
   const css = source("styles/parts/221-ai-mascot.css");
   assert.match(
     css,
@@ -107,12 +106,31 @@ test("local account presets and names survive incoming presence", () => {
 });
 test("generated weather retains live effects and visibility/reduced-motion gating", () => {
   const weather = source("components/room/DynamicWeatherWindow.tsx");
-  for (const name of ["day", "cloudy", "rain", "snow", "night"]) {
-    assert.ok(existsSync(`src/renderer/src/assets/scenes/shanghao-room/weather-${name}.png`));
-    assert.ok(weather.includes(`weather-${name}.png`));
+  const landscape = source("features/weather/weatherLandscape.ts");
+  for (const name of [
+    "morning.webp",
+    "day.png",
+    "dusk.webp",
+    "partly-cloudy.webp",
+    "overcast.webp",
+    "fog.webp",
+    "light-rain-day.webp",
+    "light-rain-night.webp",
+    "heavy-rain-day.webp",
+    "heavy-rain.webp",
+    "thunderstorm-day.webp",
+    "thunderstorm.webp",
+    "snow.png",
+    "snow-night.webp",
+    "night-sky.webp",
+  ]) {
+    assert.ok(existsSync(`src/renderer/src/assets/scenes/shanghao-room/weather-${name}`));
+    assert.ok(landscape.includes(`weather-${name}`));
   }
-  for (const effect of ["rain", "snow", "fog", "cloud"])
+  for (const effect of ["snow", "fog", "cloud"])
     assert.ok(weather.includes(`weather-${effect}-layer`));
+  const rain = source("components/room/WeatherRain.tsx");
+  assert.ok(rain.includes("weather-rain-layer") && rain.includes("weather-rain-glass"));
   assert.ok(weather.includes("reduceMotion || !isPageVisible"));
   assert.ok(weather.includes("window-frame-v2.png"));
   assert.ok(weather.includes('theme.hasClouds || theme.scene === "clear"'));
@@ -126,16 +144,22 @@ test("generated weather retains live effects and visibility/reduced-motion gatin
   assert.match(sceneLife, /\.weather-cloud-layer\s*\{[^}]*container-type: inline-size/s);
   assert.match(sceneLife, /\.scene-ceiling-curtain\s*\{[^}]*animation: scene-curtain-breathe/s);
   assert.match(sceneLife, /\.scene-foreground-leaves\s*\{[^}]*animation: scene-foreground-sway/s);
-  assert.match(sceneLife, /\.scene-corner-pet-ear\s*\{[^}]*animation: scene-pet-ear-flick/s);
+  const lighting = source("components/room/RoomEnvironment.css");
+  assert.match(lighting, /\.room-plant-leaves\s*\{[^}]*animation: room-plant-breeze/s);
+  assert.match(
+    lighting,
+    /\[data-lamp="on"\] :is\(\.room-lamp-floor-light, \.room-lamp-wall-light\)/,
+  );
   assert.match(sceneLife, /\.team-island\.is-visual-motion-paused \.scene-ceiling-curtain/);
   const roomGlass = source("styles/parts/190-room-glass-unification.css");
   const roomAssets = source("styles/parts/180-room-asset-pass.css");
-  assert.match(roomAssets, /\.scene-window-nook\s*\{[^}]*top: -11\.5%/);
+  assert.match(roomAssets, /--room-window-top: -11\.5cqh/);
+  assert.match(roomAssets, /\.scene-window-nook\s*\{[^}]*top: var\(--room-window-top\)/);
   for (const ratio of ["29 / 20", "8 / 5", "19 / 10", "11 / 5"])
     assert.ok(roomAssets.includes(`@container room-scene (min-aspect-ratio: ${ratio})`));
   assert.match(
     roomAssets,
-    /@container room-scene \(min-aspect-ratio: 17 \/ 10\)\s*\{\s*\.room-date-calendar,\s*\.scene-wall-clock\s*\{\s*top: 7%/,
+    /@container room-scene \(min-aspect-ratio: 17 \/ 10\)\s*\{\s*\.room-date-calendar\s*\{\s*--calendar-top: 7%/,
   );
   assert.doesNotMatch(roomGlass, /\.scene-window-nook\s*\{/);
   assert.match(roomGlass, /weather-cloud-window-passage/);

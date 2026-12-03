@@ -84,7 +84,6 @@ import { readDeepFilterAssets } from "./deepfilter-assets";
 import { registerPhoneMicUsbIpc } from "./phone-mic-usb-ipc";
 import { registerTranscriptionProviderIpc } from "./transcription-provider-ipc";
 import { exportQuickMessagePack } from "./quick-message-export";
-import { clearAvatarImage, pickAvatarImage, readAvatarImage } from "./profile-media";
 import { registerRecordingStreamIpcHandlers } from "./recording-stream-ipc";
 import { registerRecordingTrackIpcHandlers } from "./recording-tracks-ipc";
 import { registerRecordingRecycleIpc } from "./recording-recycle-ipc";
@@ -383,7 +382,8 @@ export const registerIpcHandlers = ({
       if (payload.attention === true && (!room || foreground)) bringWindowToFront(mainWindow, true);
       if (payload.shakeWindow === true && (!room || foreground)) shakeMainWindow(mainWindow);
       if (payload.showNotification === false) return;
-      if (!settingsStore.getSnapshot().isSystemNotificationEnabled || (room && foreground)) return;
+      if (!settingsStore.getSnapshot().isSystemNotificationEnabled) return;
+      if (room && room.kind !== "chat" && foreground) return;
       const link = notificationWebLink(room?.link);
       const accountId = accounts.getSnapshot().profile?.userId;
       const server = settingsStore.getSnapshot().relayServerUrl;
@@ -661,10 +661,9 @@ export const registerIpcHandlers = ({
           typeof request?.displayName === "string"
             ? requireString(request.displayName, 32, "account_display_name")
             : undefined,
-        avatarDataUrl:
-          typeof request?.avatarDataUrl === "string"
-            ? requireString(request.avatarDataUrl, 720_000, "account_avatar")
-            : undefined,
+        accountAvatarPresetId: isAccountAvatarPresetId(request?.accountAvatarPresetId)
+          ? request.accountAvatarPresetId
+          : undefined,
       }),
   );
   ipcMain.handle(
@@ -686,20 +685,18 @@ export const registerIpcHandlers = ({
   );
   ipcMain.handle(
     IPC_CHANNELS.account.updateAvatar,
-    async (_event, request: AccountAvatarUpdateRequest): Promise<AccountSnapshot> =>
-      accounts.updateAvatar({
-        accountAvatarPresetId:
-          request?.accountAvatarPresetId && isAccountAvatarPresetId(request.accountAvatarPresetId)
-            ? request.accountAvatarPresetId
-            : undefined,
-        dataUrl:
-          request?.dataUrl === undefined
-            ? undefined
-            : requireString(request.dataUrl, 720_000, "account_avatar"),
-      }),
+    async (_event, request: AccountAvatarUpdateRequest): Promise<AccountSnapshot> => {
+      if (!isAccountAvatarPresetId(request?.accountAvatarPresetId)) {
+        throw Error("account_avatar_invalid");
+      }
+      return accounts.updateAvatar({ accountAvatarPresetId: request.accountAvatarPresetId });
+    },
   );
   ipcMain.handle(IPC_CHANNELS.account.logout, async (): Promise<AccountSnapshot> =>
     accounts.logout(),
+  );
+  ipcMain.handle(IPC_CHANNELS.account.personalAlmanac, (_event, request) =>
+    accounts.personalAlmanac(request),
   );
   ipcMain.handle(IPC_CHANNELS.account.continueAsGuest, async (): Promise<AccountSnapshot> =>
     accounts.continueAsGuest(),
@@ -768,16 +765,6 @@ export const registerIpcHandlers = ({
       }),
     ),
   );
-
-  ipcMain.handle(IPC_CHANNELS.profile.pickAvatar, async () =>
-    pickAvatarImage(settingsStore.getSnapshot().avatarPath),
-  );
-  ipcMain.handle(IPC_CHANNELS.profile.readAvatar, async (_event, avatarPath?: string) =>
-    readAvatarImage(avatarPath),
-  );
-  ipcMain.handle(IPC_CHANNELS.profile.clearAvatar, async (_event, avatarPath?: string) => {
-    await clearAvatarImage(avatarPath ?? settingsStore.getSnapshot().avatarPath);
-  });
 
   ipcMain.handle(IPC_CHANNELS.diagnostics.snapshot, async (): Promise<DiagnosticsSnapshot> =>
     diagnostics.getSnapshot(),
@@ -996,6 +983,10 @@ export const registerIpcHandlers = ({
       }
       if (!["download", "repair", "pause", "resume", "delete"].includes(action)) {
         throw new Error("invalid_ai_model_action");
+      }
+      if (action === "delete") {
+        await aiModelConfigurationUsage.change(() => aiModels.controlModel(modelId, action));
+        return aiModels.getSnapshot();
       }
       return aiModels.controlModel(modelId, action);
     },
@@ -1277,5 +1268,5 @@ export const registerIpcHandlers = ({
       }
     },
   );
-  return rooms;
+  return Object.assign(rooms, { storageRecordingMaintenance: recycle.storageMaintenance });
 };

@@ -32,22 +32,32 @@ try {
   }
   $taskShell = New-Object -ComObject WScript.Shell
   $taskActivated = $false
+  $taskWindowProcessId = $null
   for ($taskAttempt = 0; $taskAttempt -lt 60; $taskAttempt++) {
     $taskProcesses = Get-CimInstance Win32_Process -Filter "Name='electron.exe'"
     foreach ($taskProcess in $taskProcesses) {
       $taskLine = [string]$taskProcess.CommandLine
-      if ($taskLine.IndexOf($taskExecutable, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $taskLine.TrimEnd().EndsWith(' .')) {
-        $taskActivated = $taskShell.AppActivate([int]$taskProcess.ProcessId)
-        if ($taskActivated) { break }
+      if ($taskLine.IndexOf($taskExecutable, [StringComparison]::OrdinalIgnoreCase) -lt 0 -or -not $taskLine.TrimEnd().EndsWith(' .')) {
+        continue
+      }
+      # AppActivate can report success for the process before its desktop window is ready.
+      $taskWindowProcess = Get-Process -Id $taskProcess.ProcessId -ErrorAction SilentlyContinue
+      if (-not $taskWindowProcess -or $taskWindowProcess.MainWindowHandle -eq 0 -or -not $taskWindowProcess.Responding) {
+        continue
+      }
+      $taskActivated = $taskShell.AppActivate($taskWindowProcess.Id)
+      if ($taskActivated) {
+        $taskWindowProcessId = $taskWindowProcess.Id
+        break
       }
     }
     if ($taskActivated) { break }
     Start-Sleep -Milliseconds 250
   }
-  Add-Content -LiteralPath $taskLog -Value ("{0:o} powershell activated={1}" -f [DateTime]::Now, $taskActivated)
+  Add-Content -LiteralPath $taskLog -Value ("{0:o} powershell activated={1} window_process={2}" -f [DateTime]::Now, $taskActivated, $taskWindowProcessId)
   if (-not $taskActivated) { throw 'The development process started, but no window could be activated.' }
 } catch {
-  Add-Content -LiteralPath $taskLog -Value ("{0:o} powershell launch_failed" -f [DateTime]::Now)
+  Add-Content -LiteralPath $taskLog -Value ("{0:o} powershell launch_failed: {1}" -f [DateTime]::Now, $_.Exception.Message)
   Add-Type -AssemblyName PresentationFramework
   [System.Windows.MessageBox]::Show('开发版未能启动，请查看启动目录中的 start-dev.log。', '上号开发版') | Out-Null
   exit 1

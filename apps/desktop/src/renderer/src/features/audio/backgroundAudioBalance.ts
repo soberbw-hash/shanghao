@@ -53,7 +53,6 @@ export function useBackgroundAudioBalance(): void {
       attempted = false,
       lastAttempt = 0,
       observed = "";
-    let queuedSpeech: { roomId?: string; until: number } | undefined;
     const pulse = async (force = false): Promise<void> => {
       if (!mounted || !useSettingsStore.getState().settings) return;
       const room = useRoomStore.getState().room,
@@ -61,8 +60,6 @@ export function useBackgroundAudioBalance(): void {
       const activity = backgroundAudioActivity(room, audio);
       if (pending) {
         requested = true;
-        if (activity.speaking)
-          queuedSpeech = { roomId: room.roomId, until: performance.now() + 850 };
         return;
       }
       const settings = useSettingsStore.getState().settings!;
@@ -79,15 +76,6 @@ export function useBackgroundAudioBalance(): void {
       attempted = true;
       lastAttempt = performance.now();
       pending = true;
-      activity.speaking ||=
-        !!queuedSpeech &&
-        queuedSpeech.roomId === room.roomId &&
-        queuedSpeech.until > performance.now() &&
-        activity.inRoom &&
-        !audio.phoneModeActive &&
-        !audio.isDeafened &&
-        settings.isBackgroundAudioBalanceEnabled === true;
-      queuedSpeech = undefined;
       try {
         const state = await api.pulse(activity);
         if (mounted) acceptBackgroundAudioState(state);

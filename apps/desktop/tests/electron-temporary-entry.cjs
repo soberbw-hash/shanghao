@@ -51,7 +51,7 @@ app.whenReady().then(async () => {
     );
     await evaluate(`(async () => {
       for(let i=0;i<100;i++) {
-        if(document.querySelector('.temporary-entry input')?.value==='临时朋友' && document.querySelector('dialog:modal')) return;
+        if(document.querySelector('.temporary-entry input[autocomplete="nickname"]')?.value==='临时朋友' && document.querySelector('dialog:modal')) return;
         await new Promise(resolve=>setTimeout(resolve,30));
       } throw Error('profile not restored');
     })()`);
@@ -63,15 +63,11 @@ app.whenReady().then(async () => {
       );
       const result = await evaluate(`(() => {
         const row=document.querySelector('.temporary-avatar-picker');
-        const upload=row.querySelector('.temporary-avatar-upload').getBoundingClientRect();
         const icons=[...row.querySelectorAll('button')];
-        const rect=row.getBoundingClientRect();
         const overflow=document.documentElement.scrollWidth>innerWidth;
-        const rows=new Set(icons.map(icon=>Math.round(icon.getBoundingClientRect().top)));
-        const svgOnly=icons.every(icon=>{const src=icon.querySelector('img').src;return src.includes('.svg')||src.startsWith('data:image/svg+xml');});
-        return {width:innerWidth,overflow,singleRow:rows.size===1,svgOnly,uploadAtEnd:upload.right<=rect.right+1&&upload.left>rect.left};
+        return {width:innerWidth,overflow,count:icons.length,scrollable:row.scrollHeight>row.clientHeight,extra:!!row.querySelector(':scope > img, input, .temporary-avatar-upload')};
       })()`);
-      if (result.overflow || !result.singleRow || !result.svgOnly || !result.uploadAtEnd)
+      if (result.overflow || result.count !== 35 || !result.scrollable || result.extra)
         throw Error(JSON.stringify(result));
       layout.push(result);
     }
@@ -82,10 +78,10 @@ app.whenReady().then(async () => {
         (await view.webContents.capturePage()).toPNG(),
       );
     }
-    await evaluate(`document.querySelector('[aria-label="选择蜜桃狐"]').click()`);
+    await evaluate(`document.querySelector('[aria-label="选择小狐狸"]').click()`);
     const result = await evaluate(`(async () => {
       const wait=async fn=>{for(let i=0;i<150;i++){if(fn())return;await new Promise(resolve=>setTimeout(resolve,20));}throw Error('fixture timeout');};
-      await wait(()=>window.temporaryEntryEvidence.prepared===1);
+      await wait(()=>document.querySelector('[aria-label="选择小狐狸"][aria-pressed="true"]'));
       const create=[...document.querySelectorAll('button')].find(button=>button.textContent==='创建临时房间');
       await wait(()=>!create.disabled);create.click();
       await wait(()=>window.temporaryEntryEvidence.created===1);
@@ -97,9 +93,9 @@ app.whenReady().then(async () => {
       await wait(()=>input.value==='00123456');document.querySelector('form').requestSubmit();
       await wait(()=>window.temporaryEntryEvidence.joined);
       const data=window.temporaryEntryEvidence;
-      if(data.createdArgs.length||data.joined!=='00123456')throw Error('create/join code confusion');
-      if(data.saved.avatarId!=='fox'||!data.saved.avatarDataUrl.startsWith('data:image/png;base64,'))throw Error('portrait not saved compatibly');
-      return {createdArgs:data.createdArgs,joined:data.joined,avatarId:data.saved.avatarId,avatarPNG:true};
+      if(data.createdArgs.join()!=='server'||data.joined!=='00123456')throw Error('create/join code confusion');
+      if(data.saved.avatarId!=='corgi'||data.saved.accountAvatarPresetId!=='ip-01'||'avatarDataUrl' in data.saved)throw Error('temporary profile must store a built-in preset selection');
+      return {createdArgs:data.createdArgs,joined:data.joined,preset:data.saved.accountAvatarPresetId};
     })()`);
     const screenshot = path.join(output, "temporary-entry-360.png");
     view.setContentSize(360, 650);
@@ -110,7 +106,7 @@ app.whenReady().then(async () => {
       search: "?signed=1",
     });
     await evaluate(
-      `(async()=>{for(let i=0;i<100;i++){const trigger=document.querySelector('.temporary-entry-trigger');if(trigger){trigger.click();break;}await new Promise(r=>setTimeout(r,30));}for(let i=0;i<100;i++){if(document.querySelector('.temporary-entry input')?.value==='账号朋友'&&document.querySelector('[alt="自定义临时头像"]')){document.querySelector('[aria-label="关闭临时联机"]').click();await new Promise(r=>setTimeout(r,30));document.querySelector('.temporary-entry-trigger').click();await new Promise(r=>setTimeout(r,30));if(!document.querySelector('dialog:modal'))throw Error('repeat open failed');return;}await new Promise(resolve=>setTimeout(resolve,30));}throw Error('signed identity not inherited');})()`,
+      `(async()=>{for(let i=0;i<100;i++){const trigger=document.querySelector('.temporary-entry-trigger');if(trigger){trigger.click();break;}await new Promise(r=>setTimeout(r,30));}for(let i=0;i<100;i++){if(document.querySelector('.temporary-entry input[autocomplete="nickname"]')?.value==='账号朋友'&&document.querySelector('[aria-label="选择考拉"][aria-pressed="true"]')){document.querySelector('[aria-label="关闭临时联机"]').click();await new Promise(r=>setTimeout(r,30));document.querySelector('.temporary-entry-trigger').click();await new Promise(r=>setTimeout(r,30));if(!document.querySelector('dialog:modal'))throw Error('repeat open failed');return;}await new Promise(resolve=>setTimeout(resolve,30));}throw Error('signed identity not inherited');})()`,
     );
     console.log(JSON.stringify({ layout, ...result, signedIdentityInherited: true, screenshot }));
     clearTimeout(deadline);

@@ -210,25 +210,6 @@ html:not(.is-app-window-focused) .window-frame {
   pointer-events: none;
 }
 
-.weather-scene-light_rain .weather-window-view::after,
-.weather-scene-heavy_rain .weather-window-view::after,
-.weather-scene-thunderstorm .weather-window-view::after {
-  position: absolute;
-  z-index: 4;
-  inset: -20% -10%;
-  background: repeating-linear-gradient(
-    102deg,
-    transparent 0 18px,
-    rgba(235, 247, 255, 0.14) 19px 20px,
-    transparent 21px 38px
-  );
-  opacity: 0.64;
-  transform: translate3d(0, -8%, 0);
-  animation: weather-glass-streaks 5.8s linear infinite;
-  content: "";
-  pointer-events: none;
-}
-
 .weather-sky-orb {
   animation: weather-orb-glow 7s ease-in-out infinite alternate;
 }
@@ -388,12 +369,6 @@ html:not(.is-app-window-focused) .window-frame {
   }
 }
 
-@keyframes weather-glass-streaks {
-  to {
-    transform: translate3d(-5%, 18%, 0);
-  }
-}
-
 @keyframes weather-orb-glow {
   from {
     transform: scale(0.96);
@@ -491,8 +466,8 @@ html:not(.is-app-window-focused) .window-frame {
     0 0 calc(var(--voice-glow-radius) * 2.2) rgba(77, 163, 255, 0.14);
 }
 
-.room-character-muted .room-character-visual-layer.is-active {
-  filter: saturate(0.62);
+.room-character-muted:not([data-presence-action]) .room-character-visual-layer.is-active {
+  filter: saturate(0.88);
 }
 
 .scene-character-motion:is(.phase-entering, .phase-walking, .phase-leaving)
@@ -938,9 +913,7 @@ html:not(.is-app-window-focused) .window-frame {
 /* Every floating window uses one readable glass surface and one shared blurred backdrop. */
 :where(
   .modal-surface,
-  .screen-source-picker-panel,
   .donation-modal-panel,
-  .collection-modal-panel,
   .weather-city-dialog-shell,
   .room-ask-popover:not(.room-ask-inline),
   .update-modal-surface,
@@ -971,7 +944,6 @@ html:not(.is-app-window-focused) .window-frame {
   .modal-scrim,
   .update-modal-backdrop,
   .donation-modal-backdrop,
-  .collection-modal-backdrop,
   .chat-image-preview-backdrop,
   .phone-mic-backdrop
 ) {
@@ -980,9 +952,8 @@ html:not(.is-app-window-focused) .window-frame {
   -webkit-backdrop-filter: blur(var(--sg-overlay-blur)) saturate(112%) !important;
 }
 
-/* Room pickers animate their own lighter backdrop. Other native dialogs
-   share the static scrim, including release notes and nested confirmations. */
-dialog:not(.room-picker-dialog)::backdrop {
+/* Shared animated dialogs provide their own backdrop and motion. */
+dialog:not(.app-dialog)::backdrop {
   background: var(--sg-overlay-tint) !important;
   backdrop-filter: blur(var(--sg-overlay-blur)) saturate(112%) !important;
   -webkit-backdrop-filter: blur(var(--sg-overlay-blur)) saturate(112%) !important;

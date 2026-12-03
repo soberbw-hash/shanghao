@@ -251,38 +251,34 @@ export const AudioControlPopover = ({
         </section>
       ) : null}
       {microphoneTest ? (
-        <section className="audio-control-section" aria-labelledby="microphone-health-check">
+        <section
+          className="audio-control-section audio-control-mic-test"
+          aria-labelledby="microphone-health-check"
+        >
           <div className="audio-control-section-heading">
             <strong id="microphone-health-check">麦克风体检</strong>
-            <span
-              className="audio-control-mic-test-countdown tabular-nums"
-              data-active={isRecordingMicTest}
-              role={isRecordingMicTest ? "timer" : undefined}
-              aria-hidden={!isRecordingMicTest}
+            {isRecordingMicTest ? (
+              <span className="audio-control-mic-test-countdown tabular-nums" role="timer">
+                还剩 {microphoneTest.remainingSeconds ?? MIC_TEST_DURATION_SECONDS} 秒
+              </span>
+            ) : null}
+          </div>
+          <small className="audio-control-mic-test-description">{micTestStatus}</small>
+          {isRecordingMicTest ? (
+            <div
+              className="audio-control-mic-test-meter"
+              role="meter"
+              aria-label="麦克风输入音量"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(microphoneTest.level * 100)}
             >
-              {isRecordingMicTest ? (
-                <>还剩 {microphoneTest.remainingSeconds} 秒</>
-              ) : (
-                <>还剩 {MIC_TEST_DURATION_SECONDS} 秒</>
-              )}
-            </span>
-            <small title={micTestStatus}>{micTestStatus}</small>
-          </div>
-          <div
-            className="audio-control-mic-test-meter"
-            data-active={isRecordingMicTest}
-            role={isRecordingMicTest ? "meter" : undefined}
-            aria-hidden={!isRecordingMicTest}
-            aria-label={isRecordingMicTest ? "麦克风输入音量" : undefined}
-            aria-valuemin={isRecordingMicTest ? 0 : undefined}
-            aria-valuemax={isRecordingMicTest ? 100 : undefined}
-            aria-valuenow={isRecordingMicTest ? Math.round(microphoneTest.level * 100) : undefined}
-          >
-            <span
-              className={cn(microphoneTest.isClipping && "is-clipping")}
-              style={{ transform: `scaleX(${Math.max(0.04, microphoneTest.level)})` }}
-            />
-          </div>
+              <span
+                className={cn(microphoneTest.isClipping && "is-clipping")}
+                style={{ transform: `scaleX(${microphoneTest.level})` }}
+              />
+            </div>
+          ) : null}
           <div className="audio-control-mic-test-actions">
             <Button
               variant={microphoneTest.phase === "recording" ? "danger" : "secondary"}

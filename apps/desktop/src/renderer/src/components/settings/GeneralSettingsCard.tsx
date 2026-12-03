@@ -26,7 +26,11 @@ export const GeneralSettingsCard = ({
         <InterfaceSoundVolumeRow settings={settings} onChange={onChange} />
         <SettingsItemRow
           label="隐藏快捷方式小箭头和盾牌"
-          description="影响整个 Windows，操作时会重启资源管理器；管理员授权仍会弹出，不同系统版本的显示效果可能不同。"
+          description={
+            windowsStatus?.iconOverlays.externallyManaged
+              ? windowsStatus.iconOverlays.message
+              : "影响 Windows 图标的显示。修改需要管理员授权，系统原有的授权提示照常显示。"
+          }
         >
           <div className="flex flex-wrap gap-2">
             <Button

@@ -1,7 +1,7 @@
 .room-switch-dialog {
+  --dialog-width: 460px;
   height: min(420px, 85dvh);
   overflow: hidden;
-  background: rgba(247, 251, 255, 0.98);
 }
 .room-switch-dialog[open] {
   display: flex;

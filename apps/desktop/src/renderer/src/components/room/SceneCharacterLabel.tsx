@@ -1,15 +1,10 @@
-import { useEffect, useReducer, useRef } from "react";
-import type { RoomMember } from "@private-voice/shared";
+import { gameSessionLabel, type RoomMember } from "@private-voice/shared";
+import { AudioLines, DoorOpen, Gamepad2, LogOut, Phone, Utensils } from "lucide-react";
 
+import { memberAvailabilityPresentation } from "../../features/room/memberAvailability";
 import { memberStatus } from "../../features/voice-scene/activityRules";
 
-const getLatencyTone = (latencyMs?: number) => {
-  if (typeof latencyMs !== "number") return "unknown";
-  if (latencyMs < 80) return "good";
-  if (latencyMs < 150) return "fair";
-  if (latencyMs < 250) return "slow";
-  return "poor";
-};
+const availabilityIcons = { away: LogOut, eating: Utensils, restroom: DoorOpen, phone: Phone };
 
 export const SceneCharacterLabel = ({
   member,
@@ -18,72 +13,51 @@ export const SceneCharacterLabel = ({
   member: RoomMember;
   isAway: boolean;
 }) => {
-  const [, tick] = useReducer((value: number) => value + 1, 0);
-  const timed =
-    member.gameSession?.phase === "in-game" && member.gameSession.startedAt !== undefined;
-  useEffect(() => {
-    if (!timed) return;
-    const refresh = () => {
-      if (!document.hidden) tick();
-    };
-    const timer = setInterval(refresh, 15_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [timed]);
   const status = memberStatus(member);
-  const statusLabel = status.label === "等待中" ? "摸鱼中" : status.label;
-  const isReconnecting = status.tone === "reconnecting";
-  const lastLatencyRef = useRef<number | undefined>(undefined);
-  if (typeof member.latencyMs === "number") {
-    lastLatencyRef.current = Math.round(member.latencyMs / 5) * 5;
-  }
-  const displayedLatency = lastLatencyRef.current;
-  const nicknameLength = Array.from(member.nickname.trim()).length;
+  const availability = memberAvailabilityPresentation(
+    isAway ? { ...member, sceneZone: "restroomZone" } : member,
+  );
+  const showConnectionState = status.tone === "offline" || status.tone === "reconnecting";
+  const showAvailability = isAway || Boolean(availability);
+  const isSpeaking = !showAvailability && status.tone === "speaking";
+  const gameName = showAvailability ? undefined : member.gameName;
+  const session = gameName === "英雄联盟" ? member.gameSession : undefined;
+  const gamePhase =
+    session &&
+    gameSessionLabel({ phase: session.phase, mode: session.mode, source: session.source });
+  const gameLabel = gamePhase ? `${gameName} · ${gamePhase}` : gameName;
+  const detail = showConnectionState ? status.label : (availability?.label ?? gameLabel);
+  const DetailIcon = showConnectionState
+    ? status.icon
+    : availability
+      ? availabilityIcons[availability.status]
+      : Gamepad2;
 
   return (
     <div
-      className={`room-character-label ${isAway ? "room-character-away-label is-away" : status.tone}`}
-      title={isAway ? member.nickname : undefined}
+      className={`room-character-label${showAvailability ? " is-availability-name" : ""}`}
+      title={[member.nickname, detail, isSpeaking ? "正在说话" : undefined]
+        .filter(Boolean)
+        .join(" · ")}
     >
-      {isAway ? (
-        <>
-          <span className="room-character-away-name">{member.nickname}</span>
-          <span className="room-character-away-status">
-            {member.callModeActive ? statusLabel : "暂离"}
+      <span className="room-character-identity">
+        <strong className="room-character-nickname">{member.nickname}</strong>
+        {isSpeaking && (
+          <span className="room-character-speaking-indicator">
+            <AudioLines aria-hidden="true" />
+            <span className="sr-only">正在说话</span>
           </span>
-        </>
-      ) : (
-        <>
-          <span className="room-character-identity">
-            <strong
-              className="room-character-nickname"
-              data-length={nicknameLength > 12 ? "long" : nicknameLength > 8 ? "medium" : "short"}
-              title={member.nickname}
-            >
-              {member.nickname}
-            </strong>
-            <span aria-hidden="true">·</span>
-            <span className={`room-character-latency ${getLatencyTone(member.latencyMs)}`}>
-              {typeof displayedLatency === "number" ? `${displayedLatency} ms` : "—"}
-            </span>
-          </span>
-          <span className="room-character-state">
-            <span
-              className={`room-character-state-icon ${status.icon ? "has-icon" : ""}`}
-              aria-hidden="true"
-            >
-              {status.icon ? (
-                <status.icon className={`h-3 w-3 ${isReconnecting ? "animate-spin" : ""}`} />
-              ) : null}
-            </span>
-            <span className="room-character-state-text" title={statusLabel}>
-              {statusLabel}
-            </span>
-          </span>
-        </>
+        )}
+      </span>
+      {detail && (
+        <span
+          className="room-character-state"
+          data-availability={showConnectionState ? undefined : availability?.status}
+          role={!showConnectionState && availability ? "status" : undefined}
+        >
+          {DetailIcon && <DetailIcon aria-hidden="true" className="room-character-state-icon" />}
+          <span className="room-character-state-text">{detail}</span>
+        </span>
       )}
     </div>
   );

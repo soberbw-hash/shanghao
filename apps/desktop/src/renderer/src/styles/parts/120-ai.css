@@ -291,9 +291,9 @@
 }
 
 .daily-report-moments li {
-  padding: 10px 0;
+  padding: 12px 0;
   font-size: 15px;
-  line-height: 1.65;
+  line-height: 1.8;
   text-wrap: pretty;
 }
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -62,23 +62,13 @@ export const ToastRegion = () => {
   const toasts = useAppStore((state) => state.toasts);
   const dismissToast = useAppStore((state) => state.dismissToast);
   return (
-    <AnimatePresence>
-      {toasts.some(isRecordingNotice) && (
-        <ToastStack
-          key="recordings"
-          corner
-          toasts={toasts.filter(isRecordingNotice)}
-          dismissToast={dismissToast}
-        />
-      )}
-      {toasts.some((item) => !isRecordingNotice(item)) && (
-        <ToastStack
-          key="notifications"
-          toasts={toasts.filter((item) => !isRecordingNotice(item))}
-          dismissToast={dismissToast}
-        />
-      )}
-    </AnimatePresence>
+    <>
+      <ToastStack corner toasts={toasts.filter(isRecordingNotice)} dismissToast={dismissToast} />
+      <ToastStack
+        toasts={toasts.filter((item) => !isRecordingNotice(item))}
+        dismissToast={dismissToast}
+      />
+    </>
   );
 };
 
@@ -93,6 +83,9 @@ const ToastStack = ({
 }) => {
   const shouldReduceMotion = useReducedMotion();
   const [isExpanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!toasts.length) setExpanded(false);
+  }, [toasts.length]);
   const expanded = isExpanded && toasts.length > 1;
   const ordered = [...toasts].reverse();
   const visible = expanded ? ordered : ordered.slice(0, 1);
@@ -100,11 +93,7 @@ const ToastStack = ({
   const cardsId = corner ? "recording-notification-cards" : "notification-cards";
 
   return (
-    <motion.div
-      variants={shouldReduceMotion ? reducedFadeVariants : toastItemVariants}
-      initial="initial"
-      animate="open"
-      exit="closed"
+    <div
       className={cn(
         "toast-region pointer-events-none fixed z-[100] w-[min(360px,calc(100vw-32px))]",
         corner ? "right-4 bottom-4" : "left-1/2 top-[74px] -translate-x-1/2",
@@ -197,7 +186,7 @@ const ToastStack = ({
                     </span>
                     {toast.description ? (
                       <span
-                        className={`mt-0.5 block break-words text-pretty text-[12px] leading-[18px] ${classes.description}`}
+                        className={`toast-description mt-0.5 block break-words text-pretty text-[12px] leading-[18px] ${classes.description}`}
                       >
                         {toast.description}
                       </span>
@@ -270,6 +259,6 @@ const ToastStack = ({
           <ChevronDown className={cn("size-3.5", expanded && "rotate-180")} aria-hidden="true" />
         </button>
       )}
-    </motion.div>
+    </div>
   );
 };

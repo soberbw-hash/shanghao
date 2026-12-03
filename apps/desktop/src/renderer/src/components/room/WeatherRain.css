@@ -1,0 +1,117 @@
+.weather-rain-layer span {
+  position: absolute;
+  top: -14%;
+  left: var(--rain-x);
+  width: 1px;
+  height: var(--rain-length);
+  border-radius: 999px;
+  background: linear-gradient(transparent, #d7f1ff);
+  animation: weather-rain-fall var(--rain-pace) linear infinite var(--rain-delay);
+}
+
+.weather-scene-heavy_rain .weather-rain-layer {
+  --rain-travel: -23cqh;
+  --rain-slant: 13deg;
+}
+
+.weather-scene-thunderstorm .weather-rain-layer {
+  --rain-travel: -39cqh;
+  --rain-slant: 22deg;
+}
+
+.weather-rain-layer {
+  --rain-travel: -8cqh;
+  --rain-slant: 4deg;
+  container-type: size;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--room-light-transition, 360ms ease);
+}
+
+.weather-rain-layer[data-active="true"] {
+  opacity: 1;
+}
+
+.dynamic-weather-window.is-motion-paused .weather-rain-layer {
+  visibility: hidden;
+}
+
+@keyframes weather-rain-fall {
+  from {
+    transform: translate3d(0, 0, 0) rotate(var(--rain-slant));
+    opacity: 0;
+  }
+  21%,
+  68% {
+    opacity: var(--rain-opacity);
+  }
+  to {
+    transform: translate3d(var(--rain-travel), 121cqh, 0) rotate(var(--rain-slant));
+    opacity: 0;
+  }
+}
+
+.weather-rain-glass {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  pointer-events: none;
+}
+
+.weather-rain-glass span {
+  position: absolute;
+  top: var(--glass-y);
+  left: var(--glass-x);
+  width: var(--glass-size);
+  height: calc(var(--glass-size) * 1.22);
+  border-radius: 48% 52% 60% 59%;
+  background: radial-gradient(circle at 30% 27%, #ffffffbd, #bbdcf14c 40%, #485a8470 87%);
+  box-shadow:
+    0 1px 1px #273b6368,
+    inset 0 -1px #e2f4ff60;
+  animation: weather-glass-run 10s ease-in-out infinite var(--glass-delay);
+}
+
+.weather-rain-glass span:nth-child(3n + 1) {
+  animation: none;
+}
+
+.weather-scene-heavy_rain .weather-rain-glass span:nth-child(even)::before {
+  position: absolute;
+  inset: -180% 31% 22%;
+  border-radius: 100%;
+  background: linear-gradient(transparent, #cae9fb77);
+  content: "";
+}
+
+.weather-scene-heavy_rain .weather-rain-glass span {
+  animation-duration: 5.5s;
+}
+
+.is-motion-paused .weather-rain-glass span,
+.is-visual-motion-paused .weather-rain-glass span,
+.review-motion-paused .weather-rain-glass span {
+  animation: none;
+}
+
+@keyframes weather-glass-run {
+  0%,
+  11%,
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  23%,
+  55% {
+    opacity: 0.88;
+    transform: translateY(0);
+  }
+  75% {
+    opacity: 0.56;
+    transform: translateY(8px);
+  }
+  88% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}

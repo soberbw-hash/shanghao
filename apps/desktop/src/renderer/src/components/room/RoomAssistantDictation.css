@@ -1,0 +1,107 @@
+.room-ai-dictation {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  border: 1px solid var(--room-ui-border, #bfd4e9);
+  border-radius: 13px;
+  background: var(--room-ui-raised, #f5f9ff);
+  padding: 4px 5px 4px 8px;
+  color: var(--room-ui-blue, #26609b);
+}
+
+.room-ai-dictation-transcript {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 3px 5px 6px;
+  color: var(--room-ui-ink, #405a74);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.room-ai-dictation-status {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--room-ui-ink, #405a74);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.room-ai-dictation-wave {
+  --dictation-level: 0;
+  display: flex;
+  height: 23px;
+  flex: 0 1 51px;
+  align-items: center;
+  gap: 1.5px;
+  color: var(--room-ui-blue, #3379bc);
+}
+
+.room-ai-dictation-wave i {
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+  transform: scaleY(calc(0.14 + var(--dictation-level) * var(--wave-height) * 0.86));
+  transition: transform 110ms ease-out;
+}
+
+.room-ai-dictation:not([data-stage="listening"]) .room-ai-dictation-wave {
+  opacity: 0.48;
+}
+
+.room-ai-dictation-controls {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.room-ai-dictation-controls button,
+.room-ai-dictate {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--room-ui-blue, #26609b);
+}
+
+.room-ai-dictation-controls button:hover,
+.room-ai-dictate:hover:not(:disabled) {
+  background: var(--room-ui-accent, #e5f0fc);
+}
+
+.room-ai-dictation-controls .room-ai-type-instead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  padding-inline: 5px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.room-ai-dictation-controls svg,
+.room-ai-dictate svg {
+  width: 15px;
+  height: 15px;
+}
+
+.room-ai-dictation-notice {
+  margin-top: 5px;
+  color: var(--room-ui-ink, #405a74);
+  font-size: 11px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-ai-dictation-wave i {
+    transition: none;
+  }
+}

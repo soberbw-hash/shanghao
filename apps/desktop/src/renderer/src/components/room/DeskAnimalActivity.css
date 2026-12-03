@@ -1,0 +1,181 @@
+/* Each 4 × 2 sheet uses the first row for food and the second for the phone. */
+.desk-animal:has(.desk-animal-activity-pose[data-ready]) {
+  contain: layout style;
+}
+
+.desk-animal[data-desk-action] .desk-animal-body-rig {
+  animation: none;
+}
+
+.desk-animal-body-rig:has(.desk-animal-activity-pose[data-ready]) .desk-animal-portrait {
+  visibility: hidden;
+}
+
+.desk-animal-activity-pose {
+  position: absolute;
+  inset: auto auto var(--desk-pose-bottom, 0px) 50%;
+  z-index: 4;
+  display: block;
+  width: calc(100% * var(--desk-pose-width, 1.1));
+  height: calc(100% * var(--desk-pose-height, 1));
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+  transform: translateX(calc(-50% + var(--desk-pose-offset, 0px)));
+}
+
+/* Match the seated head and floor line. Food and phone props can extend the silhouette. */
+.desk-animal[data-avatar-id="fox"] {
+  --desk-pose-width: 1.26;
+  --desk-pose-offset: 0.5px;
+}
+
+.desk-animal[data-avatar-id="cat"] {
+  --desk-pose-width: 1.17;
+  --desk-phone-width: 1.17;
+}
+
+.desk-animal[data-avatar-id="duck"] {
+  --desk-pose-width: 1.13;
+  --desk-phone-width: 1.12;
+}
+
+.desk-animal[data-avatar-id="panda"] {
+  --desk-pose-width: 1.16;
+  --desk-phone-width: 1.15;
+  --desk-phone-offset: -0.5px;
+}
+
+.desk-animal[data-avatar-id="corgi"] {
+  --desk-pose-width: 1.17;
+  --desk-phone-width: 1.16;
+  --desk-phone-offset: -0.5px;
+}
+
+.desk-animal[data-avatar-id="capybara"] {
+  --desk-pose-width: 1.12;
+  --desk-phone-width: 1.14;
+  --desk-pose-offset: -1.5px;
+  --desk-phone-offset: -1px;
+}
+
+.desk-animal[data-avatar-id="penguin"] {
+  --desk-pose-width: 1.1;
+  --desk-phone-width: 1.07;
+  --desk-pose-height: 0.98;
+  --desk-pose-bottom: 0.5px;
+  --desk-pose-offset: 0.5px;
+  --desk-phone-offset: 0px;
+}
+
+.desk-animal[data-avatar-id="otter"] {
+  --desk-pose-offset: -0.5px;
+  --desk-phone-offset: 0px;
+}
+
+.desk-animal[data-avatar-id="owl"] {
+  --desk-pose-width: 1.15;
+  --desk-pose-offset: 1.5px;
+  --desk-phone-width: 1.14;
+  --desk-phone-offset: 0px;
+}
+
+.desk-animal-activity-pose[data-action="phone"] {
+  width: calc(100% * var(--desk-phone-width, var(--desk-pose-width, 1.1)));
+  transform: translateX(calc(-50% + var(--desk-phone-offset, var(--desk-pose-offset, 0px))));
+}
+
+.desk-animal-activity-pose[data-ready] {
+  visibility: visible;
+}
+
+/* Match separately rendered desk frames to the resting fur and clothing. */
+.desk-animal:is([data-avatar-id="panda"], [data-avatar-id="otter"])
+  .desk-animal-activity-pose[data-ready] {
+  filter: brightness(1.06);
+}
+
+.desk-animal[data-avatar-id="corgi"] .desk-animal-activity-pose[data-ready] {
+  filter: brightness(1.05) saturate(0.92);
+}
+
+.desk-animal[data-avatar-id="cat"] .desk-animal-activity-pose[data-action="phone"][data-ready] {
+  filter: brightness(1.025);
+}
+
+.desk-animal-activity-pose .character-four-frame-strip {
+  height: 200%;
+}
+
+.desk-animal-activity-pose[data-action="eating"][data-ready] .character-four-frame-strip {
+  animation: desk-animal-meal var(--desk-meal-cycle) steps(1, end) infinite;
+}
+
+.desk-animal-activity-pose[data-action="phone"] .character-four-frame-strip {
+  top: -100%;
+}
+
+.desk-animal-activity-pose[data-action="phone"][data-ready] .character-four-frame-strip {
+  animation:
+    desk-animal-phone-pickup 600ms steps(1, end),
+    desk-animal-phone-listen 6s steps(1, end) 600ms infinite;
+}
+
+.desk-animal-activity-pose[data-action][data-ready][data-reduced] .character-four-frame-strip {
+  animation: none;
+  transform: translateX(-50%);
+}
+
+.is-visual-motion-paused
+  .desk-animal-activity-pose[data-action][data-ready]
+  .character-four-frame-strip,
+.review-motion-paused
+  .desk-animal-activity-pose[data-action][data-ready]
+  .character-four-frame-strip {
+  animation-play-state: paused;
+}
+
+@keyframes desk-animal-meal {
+  0%,
+  48%,
+  100% {
+    transform: translateX(0);
+  }
+  7% {
+    transform: translateX(-25%);
+  }
+  14%,
+  29% {
+    transform: translateX(-50%);
+  }
+  22% {
+    transform: translateX(-25%);
+  }
+  40% {
+    transform: translateX(-75%);
+  }
+}
+
+@keyframes desk-animal-phone-pickup {
+  0% {
+    transform: translateX(0);
+  }
+  46% {
+    transform: translateX(-25%);
+  }
+  84%,
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes desk-animal-phone-listen {
+  0%,
+  76%,
+  100% {
+    transform: translateX(-50%);
+  }
+  64% {
+    transform: translateX(-75%);
+  }
+}

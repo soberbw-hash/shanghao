@@ -139,6 +139,12 @@ export class RoomChronicleSessions {
     this.rooms.delete(roomId);
   }
 
+  stopIfAlone(roomId: string, sessionId: string): boolean {
+    const session = this.rooms.get(roomId);
+    if (session?.id !== sessionId || session.members.size !== 1) return false;
+    return this.rooms.delete(roomId);
+  }
+
   private require(roomId: string, sessionId: string, memberId: string): Session {
     const session = this.rooms.get(roomId);
     if (!session || session.id !== sessionId || !session.members.has(memberId))

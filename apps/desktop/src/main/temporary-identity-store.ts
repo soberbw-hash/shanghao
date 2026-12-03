@@ -7,8 +7,14 @@ import {
 } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
-import { nativeImage, safeStorage } from "electron";
+import { safeStorage } from "electron";
 import { isBuiltInAvatarId } from "../../../../packages/shared/src/constants/profile";
+import { isAccountAvatarPresetId } from "../../../../packages/shared/src/constants/account-avatars";
+import {
+  temporaryAvatarPortrait,
+  temporaryAvatarPresetId,
+} from "../../../../packages/shared/src/constants/temporary-avatar-portraits";
+import type { TemporaryProfileSelection } from "../../../../packages/shared/src/types/temporary-room-client.types";
 import {
   isTemporaryRoomSessionId,
   temporaryAuthSigningPayload,
@@ -71,8 +77,6 @@ interface StoredIdentity {
 export interface TemporaryIdentityStoreOptions {
   secureStorage?: TemporaryIdentitySecureStorage;
   now?: () => number;
-  /** Main-only image decoder adapter; callers never receive private-key material. */
-  normalizeAvatar?: (dataUrl: string) => string | Promise<string>;
 }
 
 const storage: TemporaryIdentitySecureStorage = {
@@ -145,31 +149,11 @@ const avatarBytes = (dataUrl: string): { bytes: Buffer; width: number; height: n
   return { bytes, width, height };
 };
 
-export const normalizeTemporaryAvatar = (dataUrl: string): string => {
-  avatarBytes(dataUrl);
-  const image = nativeImage.createFromDataURL(dataUrl);
-  if (image.isEmpty()) throw new Error();
-  const { width, height } = image.getSize();
-  const edge = Math.min(width, height);
-  const encoded = image
-    .crop({
-      x: Math.floor((width - edge) / 2),
-      y: Math.floor((height - edge) / 2),
-      width: edge,
-      height: edge,
-    })
-    .resize({ width: 128, height: 128, quality: "good" })
-    .toJPEG(82);
-  if (encoded.length > 24 * 1024) throw Error("temporary_avatar_too_large");
-  return `data:image/jpeg;base64,${encoded.toString("base64")}`;
-};
-
 /** Separate encrypted identity file; never reads or rewrites account sessions or settings. */
 export class TemporaryIdentityStore {
   private readonly file: string;
   private readonly secure: TemporaryIdentitySecureStorage;
   private readonly now: () => number;
-  private readonly normalizeAvatar: (dataUrl: string) => string | Promise<string>;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly signedChallenges = new Map<string, number>();
 
@@ -177,19 +161,36 @@ export class TemporaryIdentityStore {
     this.file = path.join(userDataDirectory, "temporary-identity.bin");
     this.secure = options.secureStorage ?? storage;
     this.now = options.now ?? Date.now;
-    this.normalizeAvatar = options.normalizeAvatar ?? normalizeTemporaryAvatar;
   }
 
   getProfile(): Promise<TemporaryLocalProfile | undefined> {
     return this.serialize(async () => {
       const state = await this.readState();
-      return state ? { ...state.publicProfile } : undefined;
+      if (!state) return undefined;
+      const profile = state.publicProfile;
+      return {
+        ...profile,
+        avatarDataUrl: temporaryAvatarPresetId(profile.avatarDataUrl)
+          ? profile.avatarDataUrl
+          : undefined,
+      };
     });
   }
 
-  saveProfile(input: TemporaryRoomProfile): Promise<TemporaryLocalProfile> {
+  saveProfile(input: TemporaryProfileSelection): Promise<TemporaryLocalProfile> {
     return this.serialize(async () => {
-      const profile = await this.validateProfile(input, true);
+      if (!input || typeof input !== "object" || "avatarDataUrl" in input)
+        throw new Error("temporary_profile_invalid");
+      const preset = input.accountAvatarPresetId;
+      const portrait = isAccountAvatarPresetId(preset)
+        ? temporaryAvatarPortrait(preset)
+        : undefined;
+      if (preset !== undefined && !portrait) throw new Error("temporary_profile_invalid");
+      const profile = this.validateProfile({
+        nickname: input.nickname,
+        avatarId: input.avatarId,
+        avatarDataUrl: portrait,
+      });
       const existing = await this.readState();
       let state: StoredIdentity;
       if (existing)
@@ -466,30 +467,26 @@ export class TemporaryIdentityStore {
     return task;
   }
 
-  private async validateProfile(
-    input: TemporaryRoomProfile,
-    normalize: boolean,
-  ): Promise<TemporaryRoomProfile> {
+  private validateProfile(input: TemporaryRoomProfile): TemporaryRoomProfile {
     if (
       !input ||
       !isValidNickname(input.nickname) ||
       (input.avatarId !== undefined && !isBuiltInAvatarId(input.avatarId))
     )
       throw new Error("temporary_profile_invalid");
-    let avatarDataUrl: string | undefined;
     try {
       if (input.avatarDataUrl !== undefined) {
-        avatarBytes(input.avatarDataUrl);
-        avatarDataUrl = normalize
-          ? await this.normalizeAvatar(input.avatarDataUrl)
-          : input.avatarDataUrl;
-        const normalized = avatarBytes(avatarDataUrl);
-        if (normalized.width > 128 || normalized.height > 128) throw new Error();
+        const avatar = avatarBytes(input.avatarDataUrl);
+        if (avatar.width > 128 || avatar.height > 128) throw new Error();
       }
     } catch {
       throw new Error("temporary_profile_invalid");
     }
-    return { nickname: input.nickname, avatarId: input.avatarId, avatarDataUrl };
+    return {
+      nickname: input.nickname,
+      avatarId: input.avatarId,
+      avatarDataUrl: input.avatarDataUrl,
+    };
   }
 
   private async readState(): Promise<StoredIdentity | undefined> {
@@ -529,7 +526,7 @@ export class TemporaryIdentityStore {
         identityForPublicKey(publicKey) !== state.publicProfile.deviceId
       )
         throw new Error();
-      const profile = await this.validateProfile(state.publicProfile, false);
+      const profile = this.validateProfile(state.publicProfile);
       state.publicProfile = {
         ...profile,
         version: 1,

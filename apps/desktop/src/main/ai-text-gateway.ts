@@ -103,6 +103,10 @@ export class AiTextGateway {
       });
       return { value: extractJsonObject<T>(content) };
     }
+    const prompt =
+      (await this.builtIn?.applyLocalPrompt(request.prompt, request.purpose === "question")) ??
+      request.prompt;
+    request.signal?.throwIfAborted();
     if (provider === "custom") {
       const roomId =
         request.roomId ?? (request.purpose === "question" ? this.questionRoomId() : undefined);
@@ -117,7 +121,7 @@ export class AiTextGateway {
         throw new Error("ai_question_room_changed");
       return {
         value: await this.customProvider.generateJson<T>({
-          prompt: memory ? `${memory}\n\n${request.prompt}` : request.prompt,
+          prompt: memory ? `${memory}\n\n${prompt}` : prompt,
           maxNewTokens: request.maxNewTokens,
           signal: request.signal,
           timeoutMs: request.purpose === "organize" ? 180000 : undefined,
@@ -138,7 +142,7 @@ export class AiTextGateway {
         maxNewTokens: request.maxNewTokens,
         timeoutMs: request.timeoutMs ?? 30 * 60_000,
         signal: compute.signal,
-        prompt: request.prompt,
+        prompt,
       });
     } finally {
       this.models.markAiTaskFinished(taskId);

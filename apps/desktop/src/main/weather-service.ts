@@ -254,11 +254,11 @@ export class LocalWeatherService {
     } catch {
       if (stale) return { ...stale, source: "cache" };
       const now = this.now();
+      const localTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
       return {
         scene: "clear",
-        phase: resolveWeatherDayPhase({
-          localTime: `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`,
-        }),
+        phase: resolveWeatherDayPhase({ localTime }),
+        localTime,
         city: resolvedCity,
         fetchedAt: now.toISOString(),
         expiresAt: new Date(now.getTime() + WEATHER_REFRESH_MS).toISOString(),

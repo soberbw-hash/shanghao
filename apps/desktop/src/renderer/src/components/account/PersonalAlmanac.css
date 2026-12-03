@@ -1,0 +1,218 @@
+.personal-almanac-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 22px;
+  border: 1px solid #d1ad87;
+  border-radius: 19px;
+  background: linear-gradient(145deg, #fff7e9, #f3e2cb);
+  box-shadow: 0 18px 48px #27223455;
+  color: #5c4032;
+}
+
+.personal-almanac-dialog::backdrop {
+  background: #1c243456;
+  backdrop-filter: blur(4px);
+}
+
+.personal-almanac-dialog h2 {
+  margin: 0 28px 8px 0;
+  color: #754230;
+  font:
+    700 23px/1.3 "Noto Serif SC",
+    SimSun,
+    serif;
+}
+
+.personal-almanac-dialog > p,
+.personal-almanac-settings-body > p,
+.personal-almanac-form > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.personal-almanac-dialog > [role="alert"] {
+  margin-top: 9px;
+}
+
+.personal-almanac-close,
+.personal-almanac-copy {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.personal-almanac-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.personal-almanac-copy {
+  margin-left: auto;
+  height: 24px;
+  color: #785745;
+}
+
+.personal-almanac-close:hover,
+.personal-almanac-copy:hover {
+  background: #9b61431a;
+}
+
+.personal-almanac-form,
+.personal-almanac-settings-body {
+  display: grid;
+  gap: 12px;
+  margin-top: 13px;
+}
+
+.personal-almanac-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.personal-almanac-fields label,
+.personal-almanac-birthday {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.personal-almanac-birthday > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.personal-almanac-birth-sign {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-size: 13px;
+}
+
+.personal-almanac-birth-sign span:last-child {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.personal-almanac-fields :is(select, input),
+.personal-almanac-button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid #9f8b776e;
+  border-radius: 8px;
+  color: inherit;
+  background: #fffcf6aa;
+  font-size: 13px;
+}
+
+.personal-almanac-button {
+  width: fit-content;
+  min-height: 30px;
+  cursor: pointer;
+}
+
+.personal-almanac-button.is-primary {
+  color: #fff9ee;
+  background: #814c37;
+}
+
+.personal-almanac-button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.personal-almanac-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.personal-almanac-ticket {
+  min-width: 0;
+  padding: 7px 10px 9px;
+  border: 1px solid #a86e485e;
+  border-radius: 7px;
+  background: linear-gradient(112deg, #fff4e0b3, #edcfad78);
+  color: #604333;
+}
+
+.personal-almanac-ticket-meta {
+  display: grid;
+  gap: 2px;
+  margin-top: 5px;
+  color: #75543f;
+  font-size: 12px;
+}
+
+.personal-almanac-ticket-heading {
+  display: flex;
+  align-items: center;
+  gap: 2px 7px;
+}
+
+.personal-almanac-text-button {
+  width: fit-content;
+  margin-left: auto;
+  padding: 3px 2px;
+  color: #78523d;
+  font-size: 12px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.personal-almanac-text-button:hover {
+  text-decoration: underline;
+}
+
+.personal-almanac-text-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.personal-almanac-ticket-heading .personal-almanac-text-button + .personal-almanac-copy {
+  margin-left: 0;
+}
+
+.personal-almanac-ticket-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+}
+
+.personal-almanac-ticket-numbers:empty {
+  display: none;
+}
+
+.personal-almanac-ticket-heading h3 {
+  margin: 0;
+  color: #754230;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.45;
+}
+
+.personal-almanac-ticket-meta b {
+  margin-left: 2px;
+  color: #834835;
+  font-size: inherit;
+}
+
+.personal-almanac-ticket p {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.room-almanac-body > .personal-almanac-ticket {
+  margin-top: 9px;
+}

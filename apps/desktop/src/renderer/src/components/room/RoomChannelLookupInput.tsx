@@ -13,7 +13,7 @@ export const RoomChannelLookupInput = ({
   onChange: (value: string) => void;
 }) => (
   <>
-    <span className="block text-xs font-medium text-slate-500">频道号</span>
+    <span className="app-dialog-muted block text-xs font-medium text-slate-500">频道号</span>
     <div className="flex gap-2">
       <DigitCodeInput
         autoFocus

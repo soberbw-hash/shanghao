@@ -55,11 +55,11 @@ export class CloudAiRuntime {
     let cachedTextService: CloudAiService | undefined;
     const service: Pick<CloudAiService, "isConfigured" | "execute"> = {
       isConfigured: () => Boolean(this.store?.provider("text")),
-      execute: async (request, signal) => {
+      execute: async (request, signal, includeRoomMemory, roomProfile) => {
         const store = await this.configuration;
         const provider = store.provider("text");
         if (!provider) throw Error("cloud_ai_not_configured");
-        const revision = store.snapshot().revision;
+        const revision = store.revision;
         if (!cachedTextService || cachedRevision !== revision) {
           const fallback = store.fallbackTextProvider();
           cachedTextService = new CloudAiService({
@@ -68,10 +68,11 @@ export class CloudAiRuntime {
             model: provider.model,
             ...(fallback ? { fallback } : {}),
             memoryContext,
+            promptOverrides: store.promptOverrides(),
           });
           cachedRevision = revision;
         }
-        return cachedTextService.execute(request, signal);
+        return cachedTextService.execute(request, signal, includeRoomMemory, roomProfile);
       },
     };
     this.textService = service;
@@ -129,8 +130,9 @@ export class CloudAiRuntime {
     socket: WebSocket,
     message: SignalEnvelope,
     send: (message: CloudAiResponseMessage) => void,
+    identity: string,
   ): boolean {
-    return this.requests.handleSignal(socket, message, send);
+    return this.requests.handleSignal(socket, message, send, identity);
   }
 
   getDailyReports(

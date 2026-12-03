@@ -92,6 +92,19 @@ client.capability(true);
 Object.assign(window, {
   chronicleFixture: {
     result,
+    beginAutomatically() {
+      useRoomStore.getState().setRoom({
+        roomId,
+        members: [member, { ...member, id: "fixture-b", isLocal: false, nickname: "队友乙" }],
+        connectionState: RoomConnectionState.Connected,
+      });
+      state = { sessionId: "automatic-session", participants: [], entries: [] };
+      client.receive({ type: "chronicle_state", roomId, state });
+    },
+    endAutomatically() {
+      useRoomStore.getState().setRoom({ roomId, members: [member] });
+      client.receive({ type: "chronicle_state", roomId });
+    },
     preview() {
       window.desktopApi.chronicleArchive = {
         export: async (_roomId, day) => {

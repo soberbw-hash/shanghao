@@ -19,7 +19,6 @@ const state = {
   joined: "",
   savedName: "",
   savedAvatar: "",
-  preparedAvatars: 0,
   started: 0,
   stopped: 0,
   acknowledged: 0,
@@ -40,7 +39,7 @@ if (location.search.includes("signed=1"))
         username: "synthetic",
         displayName: "账号朋友",
         avatarUrl: location.search.includes("preset=1") ? undefined : avatar,
-        accountAvatarPresetId: "sky-cat",
+        accountAvatarPresetId: location.search.includes("preset=1") ? "ip-04" : undefined,
       },
     } as never,
   });
@@ -74,15 +73,10 @@ const descriptor = {
 } as TemporaryRoomDescriptor;
 window.desktopApi = {
   temporaryRooms: {
-    getProfile: async () => ({ nickname: "临时朋友", avatarDataUrl: avatar }),
-    prepareAvatar: async () => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      state.preparedAvatars++;
-      return avatar;
-    },
+    getProfile: async () => ({ nickname: "临时朋友", accountAvatarPresetId: "ip-02" }),
     saveProfile: async (profile) => {
       state.savedName = profile.nickname;
-      state.savedAvatar = profile.avatarDataUrl ?? "";
+      state.savedAvatar = profile.accountAvatarPresetId ?? "";
       return profile;
     },
     create: async () => descriptor,

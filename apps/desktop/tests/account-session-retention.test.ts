@@ -9,6 +9,33 @@ import { AccountDesktopError } from "../src/main/account-errors";
 import { AccountSessionStore } from "../src/main/account-session-store";
 import type { CloudBaseAccountClient } from "../src/main/cloudbase-account";
 
+test("a remembered CloudBase session without client configuration exits startup loading", async () => {
+  let clears = 0;
+  const store = {
+    read: async () => ({
+      accessToken: "test-access",
+      refreshToken: "test-refresh",
+      expiresAt: Math.floor(Date.now() / 1_000) + 3_600,
+      tokenType: "bearer",
+      provider: "cloudbase" as const,
+    }),
+    clear: async () => {
+      clears += 1;
+    },
+  } as unknown as AccountSessionStore;
+  const fetcher: typeof fetch = async () =>
+    Response.json({ configured: true, auth: { provider: "cloudbase", cloudbaseEnvId: "test" } });
+  const account = new AccountDesktopService(store, () => "wss://voice.example/ws", fetcher);
+  try {
+    const snapshot = await account.initialize();
+    assert.equal(snapshot.status, "unavailable");
+    assert.equal(snapshot.message, "account_not_configured");
+    assert.equal(clears, 0);
+  } finally {
+    account.dispose();
+  }
+});
+
 test("an unreachable profile server does not erase a remembered session", async () => {
   let cleared = 0;
   const store = {

@@ -2,6 +2,8 @@ import {
   MAX_ROOM_COLLECTION_IMAGE_LENGTH,
   MAX_ROOM_COLLECTION_TEXT_LENGTH,
   type RoomCollectionItem,
+  type RoomGameLibraryEntry,
+  type RoomGameLibraryPage,
   type SceneReaction,
 } from "@private-voice/shared";
 import type { SignalEnvelope } from "@private-voice/signaling";
@@ -18,9 +20,12 @@ interface RoomSocialTransportOptions {
 
 /** Sends collection, knock and scene-reaction commands that accompany room chat. */
 export class RoomSocialTransport {
+  private libraryRequest?: Promise<RoomGameLibraryEntry[] | undefined>;
+  private receiveLibraryPage?: (page: RoomGameLibraryPage) => void;
+
   constructor(private readonly options: RoomSocialTransportOptions) {}
 
-  async requestDailyRoomReports(targetRoomId: string): Promise<boolean> {
+  async requestDailyRoomReports(targetRoomId: string, gameLibraryAfter?: string): Promise<boolean> {
     this.assertConnected();
     if (!serverBuildSupportsDailyRoomReports(this.options.getServerBuildNumber?.())) return false;
     await this.options.send({
@@ -28,8 +33,49 @@ export class RoomSocialTransport {
       roomId: this.options.roomId,
       peerId: this.options.peerId,
       targetRoomId,
+      gameLibraryAfter,
     });
     return true;
+  }
+
+  requestGameLibrary(): Promise<RoomGameLibraryEntry[] | undefined> {
+    this.libraryRequest ??= this.readGameLibrary().finally(() => {
+      this.libraryRequest = undefined;
+    });
+    return this.libraryRequest;
+  }
+
+  acceptGameLibraryPage(targetRoomId: string, page: RoomGameLibraryPage): void {
+    if (targetRoomId === this.options.roomId) this.receiveLibraryPage?.(page);
+  }
+
+  private async readGameLibrary(): Promise<RoomGameLibraryEntry[] | undefined> {
+    const games: RoomGameLibraryEntry[] = [];
+    let after = "";
+    while (true) {
+      let timer: number | undefined;
+      let page: RoomGameLibraryPage | undefined;
+      try {
+        page = await new Promise<RoomGameLibraryPage | undefined>((resolve) => {
+          this.receiveLibraryPage = resolve;
+          timer = window.setTimeout(() => resolve(undefined), 4_000);
+          void this.requestDailyRoomReports(this.options.roomId, after).then(
+            (sent) => {
+              if (!sent) resolve(undefined);
+            },
+            () => resolve(undefined),
+          );
+        });
+      } finally {
+        window.clearTimeout(timer);
+        this.receiveLibraryPage = undefined;
+      }
+      if (!page) return undefined;
+      games.push(...page.games);
+      if (page.nextAfter === undefined) return games;
+      if (page.nextAfter <= after || page.nextAfter !== page.games.at(-1)?.name) return undefined;
+      after = page.nextAfter;
+    }
   }
 
   async recall(messageId: string): Promise<void> {

@@ -14,11 +14,72 @@ import {
   resolveWeatherScene,
 } from "../src/main/weather-service";
 import { resolveWeatherVisualTheme } from "../src/renderer/src/features/weather/weatherTheme";
+import { resolveRoomMood } from "../src/renderer/src/features/weather/roomMood";
+import {
+  calculateMoonPhase,
+  moonlightTransmission,
+} from "../src/renderer/src/features/weather/moonPhase";
 import {
   CHINA_CITY_NAMES,
   CHINA_CITY_REGION_GROUPS,
   CHINA_POPULAR_CITY_NAMES,
 } from "../src/renderer/src/features/weather/chinaCities";
+
+test("room mood resolves presets and permits either weather or time to follow local conditions", () => {
+  assert.deepEqual(resolveRoomMood("rain").weather, { scene: "light_rain", phase: "night" });
+  assert.deepEqual(resolveRoomMood("heavy_rain/dawn").weather, {
+    scene: "heavy_rain",
+    phase: "dawn",
+  });
+  assert.equal(resolveRoomMood("fog/auto").weather?.scene, "fog");
+  assert.equal(resolveRoomMood("fog/auto").weather?.phase, undefined);
+  assert.equal(resolveRoomMood("auto/night").weather?.scene, undefined);
+  assert.equal(resolveRoomMood("auto/night").weather?.phase, "night");
+  assert.equal(resolveRoomMood("auto/auto").weather, undefined);
+  for (const invalid of [
+    null,
+    "snow",
+    "snow/noon",
+    "sunny/day",
+    "fog/day/extra",
+    "__proto__/day",
+  ]) {
+    assert.equal(resolveRoomMood(invalid).id, "auto");
+  }
+});
+
+test("window moon tracks the USNO phase dates and changes its lit side", () => {
+  // https://aa.usno.navy.mil/calculated/moon/phases?date=2026-11-01&format=p&nump=8&submit=Get+Data
+  for (const [date, fraction] of [
+    ["2026-11-09T07:02Z", 0],
+    ["2026-11-17T11:48Z", 0.5],
+    ["2026-11-24T14:53Z", 1],
+    ["2026-12-01T06:08Z", 0.5],
+  ] as const) {
+    const phase = calculateMoonPhase(Date.parse(date));
+    assert.ok(Math.abs(phase.illuminated - fraction) < 0.015, date);
+  }
+  const crescent = calculateMoonPhase(Date.parse("2026-11-12T12:00Z"));
+  const waning = calculateMoonPhase(Date.parse("2026-12-05T12:00Z"));
+  assert.equal(crescent.waxing, true);
+  assert.equal(waning.waxing, false);
+  assert.ok(crescent.illuminated > 0.02 && crescent.illuminated < 0.25);
+  assert.ok(waning.illuminated > 0.02 && waning.illuminated < 0.25);
+});
+
+test("moonlight reaches the floor only through clear or partly cloudy night skies", () => {
+  const night = (scene: "clear" | "partly_cloudy" | "overcast" | "heavy_rain" | "snow" | "fog") =>
+    moonlightTransmission(resolveWeatherVisualTheme({ scene, phase: "night" }));
+  assert.equal(night("clear"), 1);
+  assert.ok(night("partly_cloudy") > 0 && night("partly_cloudy") < 1);
+  for (const scene of ["overcast", "heavy_rain", "snow", "fog"] as const) {
+    assert.equal(night(scene), 0, scene);
+  }
+  assert.equal(
+    moonlightTransmission(resolveWeatherVisualTheme({ scene: "clear", phase: "day" })),
+    0,
+  );
+});
 
 test("weather city search covers nationwide city-level and county-level cities", () => {
   assert.equal(CHINA_CITY_NAMES.length >= 700, true);
@@ -288,7 +349,7 @@ test("a valid system weather cache without a city gains one after the upgrade", 
   assert.equal(requests, 2);
 });
 
-test("weather begins during login and swaps the prepared scenery with an opacity transition", async () => {
+test("weather preloads during login and delegates scenery swaps to WeatherLandscape", async () => {
   const app = await readFile(path.resolve(process.cwd(), "src/renderer/src/app/App.tsx"), "utf8");
   const store = await readFile(
     path.resolve(process.cwd(), "src/renderer/src/features/weather/weatherStore.ts"),
@@ -298,10 +359,15 @@ test("weather begins during login and swaps the prepared scenery with an opacity
     path.resolve(process.cwd(), "src/renderer/src/components/room/DynamicWeatherWindow.tsx"),
     "utf8",
   );
+  const preload = await readFile(
+    path.resolve(process.cwd(), "src/renderer/src/features/weather/weatherPreload.ts"),
+    "utf8",
+  );
   assert.equal(app.includes("useWeatherPreload();"), true);
   assert.equal(store.includes("await preloadWeatherSceneAssets(snapshot)"), true);
-  assert.equal(window.includes("<AnimatePresence initial={false}>"), true);
-  assert.equal(window.includes("initial={{ opacity: 0 }}"), true);
+  assert.match(window, /<WeatherLandscape \{\.\.\.landscape\}/);
+  assert.match(window, /resolveWeatherLandscape\(requestedTheme\)/);
+  assert.match(preload, /resolveWeatherLandscape\(theme\)/);
   assert.equal(window.includes('"当地"'), false);
 });
 
@@ -377,4 +443,21 @@ test("weather visual theme changes the whole room without changing layout", () =
     }).roomTone,
     "night",
   );
+});
+
+test("direct sunlight follows local time and soft weather keeps diffuse lighting", () => {
+  assert.equal(
+    resolveWeatherVisualTheme({ scene: "clear", phase: "day", localTime: "2026-11-28T08:15" })
+      .sunlight,
+    "morning",
+  );
+  assert.equal(
+    resolveWeatherVisualTheme({ scene: "clear", phase: "day", localTime: "12:20" }).sunlight,
+    "noon",
+  );
+  assert.equal(resolveWeatherVisualTheme({ scene: "clear", phase: "dawn" }).sunlight, "morning");
+  assert.equal(resolveWeatherVisualTheme({ scene: "clear", phase: "dusk" }).sunlight, "sunset");
+  for (const scene of ["overcast", "light_rain", "snow", "fog"] as const) {
+    assert.equal(resolveWeatherVisualTheme({ scene, phase: "dusk" }).sunlight, undefined);
+  }
 });

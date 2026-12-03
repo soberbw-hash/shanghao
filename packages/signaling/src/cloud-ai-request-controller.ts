@@ -7,6 +7,7 @@ import type {
   SignalEnvelope,
 } from "./protocol";
 import { CloudAiService } from "./cloud-ai-service";
+import { ASSISTANT_CLOUD_REQUESTS_PER_MINUTE } from "../../shared/src/constants/assistant-question";
 
 type CloudAiLogger = (message: string, context?: Record<string, unknown>) => void;
 type CloudAiSender = (message: CloudAiResponseMessage) => void;
@@ -21,6 +22,7 @@ export class CloudAiRequestController {
     WebSocket,
     { requestId: string; controller: AbortController }
   >();
+  private readonly budget = new Map<string, { since: number; count: number }>();
 
   constructor(
     private readonly logger?: CloudAiLogger,
@@ -31,9 +33,14 @@ export class CloudAiRequestController {
     return this.service.isConfigured();
   }
 
-  handleSignal(socket: WebSocket, message: SignalEnvelope, send: CloudAiSender): boolean {
+  handleSignal(
+    socket: WebSocket,
+    message: SignalEnvelope,
+    send: CloudAiSender,
+    identity: string,
+  ): boolean {
     if (message.type === "cloud_ai_request") {
-      void this.handle(socket, message, send);
+      void this.handle(socket, message, send, identity);
       return true;
     }
     if (message.type !== "cloud_ai_cancel") return false;
@@ -45,6 +52,7 @@ export class CloudAiRequestController {
     socket: WebSocket,
     message: CloudAiRequestMessage,
     send: CloudAiSender,
+    identity?: string,
   ): Promise<void> {
     if (this.inFlight.has(socket)) {
       send({
@@ -54,6 +62,17 @@ export class CloudAiRequestController {
         requestId: message.requestId,
         ok: false,
         errorCode: "cloud_ai_request_in_progress",
+      });
+      return;
+    }
+    if (identity !== undefined && !this.consumeBudget(identity)) {
+      send({
+        type: "cloud_ai_response",
+        roomId: message.roomId,
+        peerId: message.peerId,
+        requestId: message.requestId,
+        ok: false,
+        errorCode: "cloud_ai_rate_limited",
       });
       return;
     }
@@ -94,6 +113,22 @@ export class CloudAiRequestController {
     } finally {
       if (this.inFlight.get(socket) === active) this.inFlight.delete(socket);
     }
+  }
+
+  private consumeBudget(identity: string): boolean {
+    const now = Date.now();
+    for (const [key, window] of this.budget) {
+      if (now - window.since >= 60_000) this.budget.delete(key);
+    }
+    const current = this.budget.get(identity);
+    if (current) {
+      if (current.count >= ASSISTANT_CLOUD_REQUESTS_PER_MINUTE) return false;
+      current.count++;
+      return true;
+    }
+    if (this.budget.size >= 4096) return false;
+    this.budget.set(identity, { since: now, count: 1 });
+    return true;
   }
 
   cancel(socket: WebSocket, message: CloudAiCancelMessage): boolean {

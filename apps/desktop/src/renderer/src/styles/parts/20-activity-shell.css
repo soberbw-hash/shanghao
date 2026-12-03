@@ -1,20 +1,51 @@
 /* ── 音乐活动 ── */
 
-.music-activity-badge {
-  position: absolute;
-  z-index: 9;
-  top: 17px;
-  right: -5px;
+.scene-character-cue {
+  position: relative;
   display: grid;
-  width: 34px;
-  height: 34px;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
   place-items: center;
   border-radius: 50%;
-  outline: none;
+}
+
+.scene-character-cue:not(.music-activity-badge) {
+  border: 1px solid var(--room-ui-border, #c9daec);
+  background: var(--room-ui-raised, #eff7ff);
+  color: var(--room-ui-blue, #2765a3);
+}
+
+.scene-character-cue > svg {
+  width: 15px;
+  height: 15px;
+}
+
+.scene-character-cue.room-character-deafened-badge {
+  color: #535bb7;
+}
+
+.scene-character-cue.room-character-local-muted-badge {
+  color: #b74359;
+}
+
+.weather-room-phase-night .scene-character-cue:not(.music-activity-badge) {
+  border-color: #7a95b695;
+  background: #253b56f0;
+  color: #d5e4ff;
+}
+
+.music-activity-badge,
+.quick-message-music-badge {
   pointer-events: auto;
 }
 
-.quick-message-music-badge,
+.music-activity-badge:focus-visible,
+.quick-message-music-badge:focus-visible {
+  outline: 2px solid #58a4f1;
+  outline-offset: 2px;
+}
+
 .overlay-quick-music-button {
   display: grid;
   place-items: center;
@@ -28,33 +59,20 @@
 }
 
 .quick-message-music-badge {
-  position: absolute;
-  z-index: 10;
-  top: 17px;
-  right: -5px;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  outline: none;
-  pointer-events: auto;
-}
-
-.quick-message-music-badge svg {
-  width: 18px;
-  height: 18px;
+  cursor: pointer;
 }
 
 .quick-message-music-badge i {
   position: absolute;
-  inset: -4px;
+  inset: -2px;
   border: 1px solid currentColor;
   border-radius: inherit;
   opacity: 0;
   animation: music-badge-pulse 2.1s ease-out infinite;
 }
 
-.quick-message-music-badge:hover,
-.quick-message-music-badge:focus-visible,
+.scene-character-cue.quick-message-music-badge:hover,
+.scene-character-cue.quick-message-music-badge:focus-visible,
 .overlay-quick-music-button:hover,
 .overlay-quick-music-button:focus-visible {
   background: #e0f1ff;
@@ -75,25 +93,11 @@
   height: 11px;
 }
 
-.music-activity-position {
-  position: absolute;
-  width: 0;
-  height: 0;
-}
-
-.music-activity-anchor,
-.activity-badge-stack {
-  position: absolute;
-  width: 184px;
-  height: 138px;
-  transform: translate(-50%, -50%);
-}
-
 .music-activity-icon {
   position: relative;
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
   place-items: center;
 }
 
@@ -105,13 +109,13 @@
 }
 
 .music-activity-icon.is-spotify svg {
-  width: 21px;
-  height: 21px;
+  width: 19px;
+  height: 19px;
 }
 
 .music-activity-icon.is-apple-music {
-  width: 27px;
-  height: 27px;
+  width: 22px;
+  height: 22px;
   border-radius: 7px;
   color: #fa243c !important;
   overflow: hidden;
@@ -129,9 +133,9 @@
 .music-activity-tooltip {
   position: absolute;
   top: 50%;
-  left: 39px;
+  left: calc(100% + 7px);
   display: grid;
-  width: 240px;
+  width: clamp(128px, 24cqw, 220px);
   gap: 3px;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.9);
@@ -189,13 +193,22 @@
   animation: music-title-marquee 9s linear 0.55s infinite;
 }
 
-.music-activity-anchor[data-seat-zone="gameDesk3"] .music-activity-tooltip,
-.music-activity-anchor[data-seat-zone="gameDesk5"] .music-activity-tooltip,
-.activity-badge-stack[data-seat-zone="gameDesk3"] .music-activity-tooltip,
-.activity-badge-stack[data-seat-zone="gameDesk5"] .music-activity-tooltip {
-  right: 39px;
+.scene-character-cues:is([data-seat="gameDesk3"], [data-seat="gameDesk5"]) .music-activity-tooltip {
+  right: calc(100% + 7px);
   left: auto;
   transform-origin: right center;
+}
+
+.team-island.is-visual-motion-paused
+  :is(.quick-message-music-badge i, .music-activity-marquee-track) {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-message-music-badge i,
+  .music-activity-badge.is-tooltip-open .music-activity-marquee-track.is-scrolling {
+    animation: none;
+  }
 }
 
 @keyframes music-badge-pulse {
@@ -819,25 +832,17 @@ img {
   overflow: hidden;
 }
 
-.app-page-layer {
-  transition:
-    opacity var(--duration-fast) var(--ease-out-soft),
-    transform var(--duration-fast) var(--ease-spatial);
-}
-
 .app-route-motion {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  transform-origin: 50% 46%;
 }
 
 .app-page-base.is-obscured {
-  visibility: visible;
+  visibility: hidden;
   pointer-events: none;
-  opacity: 0;
-  transform: translateY(4px) scale(0.996);
+  transition: visibility 0s var(--duration-normal, 280ms);
 }
 
 .app-page-base.is-obscured *,
@@ -853,25 +858,18 @@ img {
   background:
     radial-gradient(circle at 12% 4%, rgba(107, 171, 255, 0.14), transparent 30%),
     radial-gradient(circle at 90% 92%, rgba(98, 212, 178, 0.1), transparent 28%),
-    linear-gradient(
-      145deg,
-      rgba(249, 252, 255, 0.98),
-      rgba(237, 244, 253, 0.98) 58%,
-      rgba(246, 251, 248, 0.98)
-    );
+    linear-gradient(145deg, #f9fcff, #edf4fd 58%, #f6fbf8);
   contain: layout paint;
   transition:
-    opacity 280ms var(--ease-out-soft),
-    transform 280ms var(--ease-spatial),
-    visibility 0s linear var(--duration-fast),
-    content-visibility 0s linear var(--duration-fast);
+    opacity var(--duration-normal, 280ms) var(--ease-out-soft),
+    visibility 0s linear var(--duration-normal, 280ms),
+    content-visibility 0s linear var(--duration-normal, 280ms);
   transition-behavior: allow-discrete;
 }
 
 .app-page-settings.is-active {
   visibility: visible;
   opacity: 1;
-  transform: translateY(0);
   content-visibility: visible;
   transition-delay: 0s;
 }
@@ -879,7 +877,6 @@ img {
 .app-page-settings.is-inactive {
   visibility: hidden;
   opacity: 0;
-  transform: translateY(10px);
   content-visibility: hidden;
   pointer-events: none;
 }

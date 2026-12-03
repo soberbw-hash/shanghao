@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { RoomChronicleProcessor } from "../../../packages/signaling/src/room-chronicle-processor";
 import { RoomChronicleSessions } from "../../../packages/signaling/src/room-chronicle-sessions";
 import { selectChronicleGameHint } from "../../../packages/signaling/src/room-chronicle-game-hint";
@@ -132,6 +133,54 @@ test("a chunk keeps the game phase taken before recognition, without extra recog
     assert.match(prompt, /"terms":\["亚索","禁用","选人","换位"/);
     assert.doesNotMatch(prompt, /"phase":"in-game"/);
     assert.deepEqual([recognitionCalls, textCalls], [1, 1]);
+  } finally {
+    processor.dispose();
+  }
+});
+
+test("the default window keeps a question and its later replies in one summary request", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-11-28T07:20:00Z") });
+  const { sessions, id } = setup();
+  const prompts: string[] = [];
+  const story =
+    "甲想试新版本，担心下载要花太久，问能不能先用原来的版本。乙估计要下载九十多 GB，建议先开原版。甲同意先玩原版，晚点有空再下新版本。";
+  const processor = new RoomChronicleProcessor(
+    sessions,
+    {
+      isConfigured: () => true,
+      transcribe: async (audio) => ({ text: audio.toString("utf8"), modelName: "fixture" }),
+    },
+    {
+      isConfigured: () => true,
+      execute: async ({ prompt }) => {
+        prompts.push(prompt);
+        return JSON.stringify({ stories: [{ sourceIds: [1, 2, 3], text: story }] });
+      },
+    },
+    () => undefined,
+  );
+  const submit = (peerId: string, chunkId: string, content: string) =>
+    processor.submit(
+      { ...part(id, peerId, chunkId), data: Buffer.from(content).toString("base64") },
+      peerId === "a" ? "甲" : "乙",
+    );
+  try {
+    const start = Date.now() - 30_000;
+    await submit("a", "one", "想试新版本，不过下载会不会太久？能先玩原来的版本吗？");
+    t.mock.timers.tick(60_000);
+    await submit("b", "two", "要下载九十多GB，先开原版吧。");
+    t.mock.timers.tick(65_000);
+    await submit("a", "three", "同意，先玩原版，晚点有空再下。");
+    assert.equal(prompts.length, 0);
+    t.mock.timers.tick(55_000);
+    await nextTurn();
+    assert.equal(prompts.length, 1);
+    assert.match(prompts[0]!, /"offsetSeconds":60/);
+    assert.match(prompts[0]!, /"offsetSeconds":125/);
+    assert.deepEqual(
+      sessions.read("main", id, "a").map(({ at, text }) => ({ at, text })),
+      [{ at: start, text: story }],
+    );
   } finally {
     processor.dispose();
   }

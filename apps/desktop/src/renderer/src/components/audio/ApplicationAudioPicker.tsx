@@ -1,20 +1,11 @@
-import { useEffect, useId, useRef } from "react";
+import { useId } from "react";
 import { createPortal } from "react-dom";
-import {
-  AppWindow,
-  Check,
-  Headphones,
-  LoaderCircle,
-  RefreshCw,
-  SearchX,
-  Square,
-  Volume2,
-} from "lucide-react";
+import { AppWindow, Check, Headphones, RefreshCw, SearchX, Square, Volume2 } from "lucide-react";
 import type { ApplicationAudioSource } from "@private-voice/shared";
 import { musicApplicationName } from "@private-voice/shared";
 import { Button } from "../base/Button";
+import { AppDialog, DialogPending } from "../base/AppDialog";
 import { DialogCloseButton } from "../base/DialogCloseButton";
-import { ApplicationAudioGlassRim } from "./ApplicationAudioGlassRim";
 
 interface Props {
   open: boolean;
@@ -40,32 +31,20 @@ export const applicationAudioSourceName = (source?: ApplicationAudioSource) =>
     : "应用";
 
 export function ApplicationAudioPicker(props: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const selected = props.sources.find((source) => source.id === props.selectedId);
   const close = () => {
     if (props.busy) props.onStop();
-    dialog.current?.close();
     props.onClose();
-    props.returnFocus?.();
   };
-  useEffect(() => {
-    if (!props.open) return;
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, [props.open]);
-  if (!props.open) return null;
   return createPortal(
-    <dialog
-      ref={dialog}
-      className="application-audio-dialog room-picker-dialog"
+    <AppDialog
+      open={props.open}
+      onDismiss={close}
+      returnFocus={props.returnFocus}
+      className="application-audio-dialog"
       data-sharing={Boolean(props.sharingName)}
       aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
     >
       <header className="application-audio-heading">
         <span className="application-audio-heading-icon">
@@ -78,7 +57,7 @@ export function ApplicationAudioPicker(props: Props) {
         <DialogCloseButton label="关闭放歌窗口" onClick={close} />
       </header>
       {props.sharingName ? (
-        <section className="application-audio-sharing" aria-label="正在放歌">
+        <section className="application-audio-sharing app-dialog-reveal" aria-label="正在放歌">
           <span className="application-audio-sharing-icon">
             <Volume2 size={26} aria-hidden="true" />
           </span>
@@ -99,8 +78,10 @@ export function ApplicationAudioPicker(props: Props) {
             />
           </label>
         </section>
+      ) : props.loading ? (
+        <DialogPending label="正在查找音乐应用…" />
       ) : (
-        <div className="application-audio-picker-body">
+        <div className="application-audio-picker-body app-dialog-reveal">
           <div className="application-audio-source-heading">
             <h3>音乐应用</h3>
             <Button
@@ -118,12 +99,7 @@ export function ApplicationAudioPicker(props: Props) {
             aria-label="可放歌的音乐应用"
             aria-busy={props.loading}
           >
-            {props.loading ? (
-              <div className="application-audio-empty" role="status">
-                <LoaderCircle className="application-audio-spinner" size={27} aria-hidden="true" />
-                <strong>正在查找音乐应用…</strong>
-              </div>
-            ) : props.sources.length ? (
+            {props.sources.length ? (
               props.sources.map((source) => (
                 <button
                   key={source.id}
@@ -173,7 +149,7 @@ export function ApplicationAudioPicker(props: Props) {
         <span>
           {props.sharingName
             ? "关闭窗口后，音乐会继续播放。"
-            : selected
+            : !props.loading && selected
               ? `已选择：${applicationAudioSourceName(selected)}`
               : "麦克风可以同时使用"}
         </span>
@@ -194,8 +170,7 @@ export function ApplicationAudioPicker(props: Props) {
           </>
         )}
       </footer>
-      <ApplicationAudioGlassRim dialog={dialog} />
-    </dialog>,
+    </AppDialog>,
     document.body,
   );
 }

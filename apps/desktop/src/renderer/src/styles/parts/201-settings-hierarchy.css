@@ -1,4 +1,5 @@
 @import "./201-settings-scroll.css";
+@import "../settings-section-loading.css";
 
 .settings-nav-group + .settings-nav-group {
   margin-top: 10px;

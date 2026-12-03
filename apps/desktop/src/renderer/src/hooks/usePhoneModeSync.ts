@@ -48,7 +48,13 @@ export function usePhoneModeSync(): void {
         useAppStore
           .getState()
           .pushToast({ tone: "warning", title: "系统音频状态未确认", description: state.error });
-      if (state.active && !state.busy && !state.error && !verifiedActive) {
+      if (
+        state.active &&
+        !state.busy &&
+        !state.error &&
+        !verifiedActive &&
+        !readAvailabilitySoundTransition().active
+      ) {
         useAppStore.getState().pushToast({
           tone: "success",
           title: "电话模式已开启",

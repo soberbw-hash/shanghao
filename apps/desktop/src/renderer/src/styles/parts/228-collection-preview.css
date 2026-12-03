@@ -5,7 +5,7 @@
   align-items: flex-end;
   gap: 14px;
   padding: 16px;
-  background: linear-gradient(115deg, rgba(255, 255, 255, 0.92), rgba(239, 247, 255, 0.8));
+  background: var(--dialog-raised);
 }
 .collection-item.is-link .collection-item-copy {
   flex: 1;
@@ -58,7 +58,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #6386ad;
+  color: var(--dialog-accent);
   font-size: 10px;
 }
 .collection-link-site svg {
@@ -78,10 +78,10 @@
   margin: 0;
   font-size: 15px;
   line-height: 1.5;
-  color: #334e6c;
+  color: var(--dialog-text);
 }
 .collection-link-description {
-  color: #73869c;
+  color: var(--dialog-muted);
   font-size: 12px;
   line-height: 1.6;
 }

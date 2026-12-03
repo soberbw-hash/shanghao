@@ -68,18 +68,50 @@ test(
           backup,
         )
         .replace(
-          /Stop-Process -Name explorer[^\n]*|Start-Sleep -Milliseconds 350|Start-Process explorer\.exe/g,
-          "",
+          "Registry::HKEY_CURRENT_USER\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Icons",
+          `${root}\\userShell`,
         );
     const setup = `New-Item -Path '${shell}' -Force | Out-Null\nNew-ItemProperty -LiteralPath '${shell}' -Name '29' -PropertyType ExpandString -Value '%SystemRoot%\\original.dll,2' -Force | Out-Null\nNew-ItemProperty -LiteralPath '${shell}' -Name '77' -PropertyType String -Value 'original-shield' -Force | Out-Null`;
     try {
-      const script = `$ErrorActionPreference='Stop'\n$env:ProgramData=$env:SHANGHAO_ICON_TEST_DIR\ntry {\n${setup}\n${isolate(windowsSystemScript("icon-hide"))}\n${isolate(windowsSystemScript("icon-hide"))}\n${isolate(windowsSystemScript("icon-restore"))}\n$k=Get-Item -LiteralPath '${shell}'\n$arrow=$k.GetValue('29',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames);$kind=[string]$k.GetValueKind('29');$shield=$k.GetValue('77')\n${isolate(windowsSystemScript("icon-hide"))}\nNew-ItemProperty -LiteralPath '${shell}' -Name '77' -PropertyType String -Value 'other-tool' -Force | Out-Null\n${isolate(windowsSystemScript("icon-restore"))}\n$k=Get-Item -LiteralPath '${shell}'\n@{arrow=$arrow;kind=$kind;shield=$shield;other=$k.GetValue('77');backupPreserved=(Test-Path -LiteralPath '${backup}')} | ConvertTo-Json -Compress\n} finally { Remove-Item -LiteralPath '${root}' -Recurse -Force -ErrorAction SilentlyContinue }`;
+      const apply = isolate(windowsSystemScript("icon-hide"));
+      const restore = isolate(windowsSystemScript("icon-restore"));
+      const script = `
+$ErrorActionPreference='Stop'
+$env:ProgramData=$env:SHANGHAO_ICON_TEST_DIR
+function Apply-Test { ${apply} }
+function Restore-Test { ${restore} }
+try {
+  ${setup}
+  Apply-Test
+  Apply-Test
+  Restore-Test
+  $k=Get-Item -LiteralPath '${shell}'
+  $arrow=$k.GetValue('29',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+  $kind=[string]$k.GetValueKind('29')
+  $shield=$k.GetValue('77')
+  Apply-Test
+  New-ItemProperty -LiteralPath '${shell}' -Name '77' -PropertyType String -Value 'other-tool' -Force | Out-Null
+  Restore-Test
+  $other=$k.GetValue('77')
+  $backupPreserved=(Get-Item -LiteralPath '${backup}').GetValue('Exists77') -eq 1
+  $peerArrow=(Join-Path $env:SystemRoot 'WinGlow-TransparentOverlay-v2.ico') + ',0'
+  $peerShield=(Join-Path $env:SystemRoot 'WinGlow-TransparentOverlay-v4.ico') + ',0'
+  New-ItemProperty -LiteralPath '${shell}' -Name '29' -PropertyType String -Value $peerArrow -Force | Out-Null
+  New-ItemProperty -LiteralPath '${shell}' -Name '77' -PropertyType String -Value $peerShield -Force | Out-Null
+  Apply-Test
+  $preservedOnApply=$k.GetValue('29') -eq $peerArrow -and $k.GetValue('77') -eq $peerShield
+  Restore-Test
+  $preservedOnRestore=$k.GetValue('29') -eq $peerArrow -and $k.GetValue('77') -eq $peerShield
+  @{arrow=$arrow;kind=$kind;shield=$shield;other=$other;backupPreserved=$backupPreserved;preservedOnApply=$preservedOnApply;preservedOnRestore=$preservedOnRestore} | ConvertTo-Json -Compress
+} finally { Remove-Item -LiteralPath '${root}' -Recurse -Force -ErrorAction SilentlyContinue }`;
       const result = parsePowerShellJson<{
         arrow: string;
         kind: string;
         shield: string;
         other: string;
         backupPreserved: boolean;
+        preservedOnApply: boolean;
+        preservedOnRestore: boolean;
       }>((await runWindowsPowerShell(script, { SHANGHAO_ICON_TEST_DIR: dir })).stdout);
       assert.deepEqual(result, {
         arrow: "%SystemRoot%\\original.dll,2",
@@ -87,48 +119,85 @@ test(
         shield: "original-shield",
         other: "other-tool",
         backupPreserved: true,
+        preservedOnApply: true,
+        preservedOnRestore: true,
       });
-      const rendering = parsePowerShellJson<{ drawnPixels: number }>(
+      const rendering = parsePowerShellJson<{ visiblePixels: number; loadedSizes: number[] }>(
         (
           await runWindowsPowerShell(
             String.raw`
 Add-Type -AssemblyName System.Drawing
-$icon=[System.Drawing.Icon]::new((Join-Path $env:SHANGHAO_ICON_TEST_DIR 'ShangHao\transparent-overlay.ico'))
-$bitmap=[System.Drawing.Bitmap]::new(16,16,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-$graphics=[System.Drawing.Graphics]::FromImage($bitmap)
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TestIconNative {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  public static extern IntPtr LoadImage(IntPtr instance, string path, uint type, int width, int height, uint flags);
+  [DllImport("user32.dll")]
+  public static extern bool DestroyIcon(IntPtr icon);
+}
+'@
+$path=Join-Path $env:SHANGHAO_ICON_TEST_DIR 'ShangHao\transparent-overlay-v3.ico'
 $background=[System.Drawing.Color]::Fuchsia
-$graphics.Clear($background)
-$graphics.DrawIcon($icon,0,0)
-$drawnPixels=0
-for($y=0;$y -lt 16;$y++){for($x=0;$x -lt 16;$x++){if($bitmap.GetPixel($x,$y).ToArgb() -ne $background.ToArgb()){$drawnPixels++}}}
-$graphics.Dispose();$bitmap.Dispose();$icon.Dispose()
-@{drawnPixels=$drawnPixels} | ConvertTo-Json -Compress
+$visiblePixels=0
+$loadedSizes=@()
+foreach ($size in @(16,32,64,128,256)) {
+  $handle=[TestIconNative]::LoadImage([IntPtr]::Zero,$path,1,$size,$size,0x10)
+  if ($handle -eq [IntPtr]::Zero) { throw "native_icon_load_failed_$size" }
+  $icon=[System.Drawing.Icon]::FromHandle($handle)
+  $bitmap=[System.Drawing.Bitmap]::new($size,$size,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+  $graphics=[System.Drawing.Graphics]::FromImage($bitmap)
+  $graphics.Clear($background)
+  $graphics.DrawIcon($icon,0,0)
+  for ($y=0;$y -lt $size;$y++) { for ($x=0;$x -lt $size;$x++) {
+    $pixel=$bitmap.GetPixel($x,$y)
+    if ($pixel.A -ne 255 -or $pixel.R -lt 254 -or $pixel.G -gt 1 -or $pixel.B -lt 254) { $visiblePixels++ }
+  }}
+  $loadedSizes+=$size
+  $graphics.Dispose(); $bitmap.Dispose(); $icon.Dispose()
+  [void][TestIconNative]::DestroyIcon($handle)
+}
+@{visiblePixels=$visiblePixels;loadedSizes=$loadedSizes} | ConvertTo-Json -Compress
 `,
             { SHANGHAO_ICON_TEST_DIR: dir },
           )
         ).stdout,
       );
       assert.equal(
-        rendering.drawnPixels,
-        0,
-        "Windows must render the replacement icon fully transparent",
+        rendering.visiblePixels,
+        131,
+        "Windows must draw the small pale mark and keep all other pixels transparent",
       );
-      const icon = await readFile(path.join(dir, "ShangHao", "transparent-overlay.ico"));
+      assert.deepEqual(rendering.loadedSizes, [16, 32, 64, 128, 256]);
+      const icon = await readFile(path.join(dir, "ShangHao", "transparent-overlay-v3.ico"));
       assert.equal(icon.readUInt16LE(0), 0, "ICO reserved field");
       assert.equal(icon.readUInt16LE(2), 1, "ICO resource type");
-      assert.equal(icon.readUInt16LE(4), 1, "ICO must declare its image entry");
-      assert.equal(icon[6], 16, "icon width");
-      assert.equal(icon[7], 16, "icon height");
-      assert.equal(icon.readUInt16LE(12), 24, "mask-based icon has no ambiguous alpha channel");
-      assert.equal(icon.readUInt32LE(14), 872, "DIB resource length");
-      assert.equal(icon.readUInt32LE(18), 22, "DIB resource offset");
-      assert.equal(icon.readUInt32LE(22), 40, "BITMAPINFOHEADER length");
-      assert.equal(icon.readInt32LE(26), 16, "DIB width");
-      assert.equal(icon.readInt32LE(30), 32, "DIB height includes XOR and AND planes");
-      assert.ok(
-        icon.subarray(830).every((value) => value === 0xff),
-        "AND mask is fully transparent",
-      );
+      const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
+      assert.equal(icon.readUInt16LE(4), sizes.length);
+      for (const [index, size] of sizes.entries()) {
+        const entry = 6 + index * 16;
+        const offset = icon.readUInt32LE(entry + 12);
+        const xor = offset + 40;
+        const mask = xor + size * size * 4;
+        assert.equal(icon[entry], size % 256);
+        assert.equal(icon.readUInt16LE(entry + 6), 32);
+        assert.equal(icon.readInt32LE(offset + 8), size * 2);
+        const side = Math.max(1, Math.floor(size / 24));
+        const stride = Math.ceil(size / 32) * 4;
+        let markedPixels = 0;
+        for (let y = 0; y < size; y += 1) {
+          for (let x = 0; x < size; x += 1) {
+            const marked = x >= 1 && x <= side && y >= 1 && y <= side;
+            const pixel = icon.readUInt32LE(xor + (y * size + x) * 4);
+            const maskOpaque =
+              (icon[mask + y * stride + Math.floor(x / 8)] & (128 >> (x % 8))) === 0;
+            assert.equal(pixel, marked ? 0xffe1ebf6 : 0);
+            assert.equal(maskOpaque, marked);
+            markedPixels += Number(maskOpaque);
+          }
+        }
+        assert.equal(markedPixels, side * side);
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

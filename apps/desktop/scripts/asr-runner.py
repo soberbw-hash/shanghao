@@ -197,7 +197,9 @@ class QwenAsr:
             )
         return output
 
-    def transcribe(self, wav_path: str, resource_mode: str, context: str = "") -> dict[str, Any]:
+    def transcribe(
+        self, wav_path: str, resource_mode: str, context: str = "", text_only: bool = False
+    ) -> dict[str, Any]:
         configure_threads(resource_mode)
         alignment_ms = 0.0
         aligner = getattr(self.model, "forced_aligner", None)
@@ -212,28 +214,29 @@ class QwenAsr:
                 alignment_ms += (time.perf_counter() - started) * 1000
 
         started = time.perf_counter()
-        if callable(original_align):
+        align_inline = not text_only and not self.staged
+        if align_inline and callable(original_align):
             aligner.align = timed_align
         try:
             results = self.model.transcribe(
                 audio=wav_path,
                 context=context,
                 language="Chinese",
-                return_time_stamps=not self.staged,
+                return_time_stamps=align_inline,
             )
         finally:
-            if callable(original_align):
+            if align_inline and callable(original_align):
                 aligner.align = original_align
         inference_ms = max(0.0, (time.perf_counter() - started) * 1000 - alignment_ms)
         result = results[0] if isinstance(results, list) and results else results
         text = str(getattr(result, "text", "") or "").strip()
-        if self.staged:
+        if self.staged and not text_only:
             alignment_started = time.perf_counter()
             aligned_items = self._align_staged(wav_path, text) if text else []
             alignment_ms = (time.perf_counter() - alignment_started) * 1000
             result = aligned_items
         postprocess_started = time.perf_counter()
-        segments = self._segments(result)
+        segments = [] if text_only else self._segments(result)
         return {
             "text": text,
             "segments": segments,
@@ -242,7 +245,7 @@ class QwenAsr:
                 "inferenceTimeMs": inference_ms,
                 "alignmentTimeMs": alignment_ms,
                 "postprocessTimeMs": (time.perf_counter() - postprocess_started) * 1000,
-                "alignmentIncludesModelSwap": self.staged,
+                "alignmentIncludesModelSwap": self.staged and not text_only,
             },
         }
 
@@ -714,7 +717,8 @@ def run_worker(args: argparse.Namespace) -> int:
                 raise RuntimeError("invalid_asr_context")
             if isinstance(runtime, QwenAsr):
                 output = runtime.transcribe(str(request.get("wavPath", "")),
-                    str(request.get("resourceMode", "normal")), context)
+                    str(request.get("resourceMode", "normal")), context,
+                    text_only=request.get("textOnly") is True)
             else:
                 output = runtime.transcribe(str(request.get("wavPath", "")),
                     str(request.get("resourceMode", "normal")))

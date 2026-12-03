@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
-import { isPrivateRoomId } from "@private-voice/shared";
+import { isPrivateRoomId, MAX_DAILY_CHRONICLE_ENTRIES } from "@private-voice/shared";
 import { isSignalEnvelope, type PublishRecordingRecapMessage } from "./protocol";
 import { VersionedJsonStore } from "./versioned-json-store";
 
+export type RoomMemoryJobInput =
+  | PublishRecordingRecapMessage
+  | { type: "chronicle_memory"; roomId: string; date: string; offset: number };
+
 interface Job {
   key: string;
-  message: PublishRecordingRecapMessage;
+  message: RoomMemoryJobInput;
   attempts: number;
   retryAt: number;
 }
@@ -13,6 +17,17 @@ interface Jobs {
   version: 1;
   pending: Job[];
 }
+const isJobInput = (input: RoomMemoryJobInput | undefined): boolean =>
+  !!input &&
+  isPrivateRoomId(input.roomId) &&
+  (input.type === "chronicle_memory"
+    ? typeof input.date === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(input.date) &&
+      Number.isSafeInteger(input.offset) &&
+      input.offset >= 0 &&
+      input.offset < MAX_DAILY_CHRONICLE_ENTRIES
+    : input.type === "publish_recording_recap" && isSignalEnvelope(input));
+
 const validate = (value: unknown): Jobs => {
   const data = value as Jobs;
   if (
@@ -29,16 +44,14 @@ const validate = (value: unknown): Jobs => {
         !Number.isSafeInteger(job.attempts) ||
         job.attempts < 0 ||
         !Number.isFinite(job.retryAt) ||
-        !isSignalEnvelope(job.message) ||
-        job.message.type !== "publish_recording_recap" ||
-        !isPrivateRoomId(job.message.roomId),
+        !isJobInput(job.message),
     )
   )
     throw new Error("room_memory_jobs_unreadable");
   return data;
 };
 
-/** Only explicitly uploaded recaps enter this durable, room-scoped queue. */
+/** Serialize recap and saved-chronicle extraction within each room. */
 export class RoomMemoryJobs {
   private readonly store: Promise<VersionedJsonStore<Jobs>>;
   private readonly active = new Map<
@@ -50,26 +63,34 @@ export class RoomMemoryJobs {
   private timer?: ReturnType<typeof setTimeout>;
   constructor(
     file: string | undefined,
-    private readonly execute: (
-      message: PublishRecordingRecapMessage,
-      signal: AbortSignal,
-    ) => Promise<void>,
+    private readonly execute: (message: RoomMemoryJobInput, signal: AbortSignal) => Promise<void>,
   ) {
     this.store = VersionedJsonStore.open(file, { version: 1 as const, pending: [] }, validate);
     void this.store.then(() => this.pump()).catch(() => undefined);
   }
-  async enqueue(message: PublishRecordingRecapMessage): Promise<void> {
+  async enqueue(message: RoomMemoryJobInput): Promise<boolean> {
     if (this.closed) throw new Error("room_memory_jobs_closed");
-    const digest = createHash("sha256").update(JSON.stringify(message.recap)).digest("hex");
-    const key = `${message.roomId}|${message.recap.recordingId}|${digest}`;
+    const chronicle = message.type === "chronicle_memory";
+    const key = chronicle
+      ? `${message.roomId}|chronicle`
+      : `${message.roomId}|${message.recap.recordingId}|${createHash("sha256").update(JSON.stringify(message.recap)).digest("hex")}`;
     const store = await this.store;
     if (this.closed) throw new Error("room_memory_jobs_closed");
-    await store.transact((data) => {
-      if (data.pending.some((job) => job.key === key)) return;
+    const admitted = await store.transact((data) => {
+      if (data.pending.some((job) => job.key === key)) return true;
+      // Keep queue capacity for explicitly uploaded recordings during a history backfill.
+      if (
+        chronicle &&
+        (data.pending.length >= 24 ||
+          data.pending.filter((job) => job.message.type === "chronicle_memory").length >= 8)
+      )
+        return false;
       if (data.pending.length >= 32) throw new Error("room_memory_jobs_full");
       data.pending.push({ key, message: structuredClone(message), attempts: 0, retryAt: 0 });
+      return true;
     });
-    void this.pump();
+    if (admitted) void this.pump();
+    return admitted;
   }
   private async pump(): Promise<void> {
     if (this.closed || this.pumping) return;

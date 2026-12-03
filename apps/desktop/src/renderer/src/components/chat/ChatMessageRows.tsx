@@ -222,7 +222,7 @@ export const ChatMessageRows = memo(function ChatMessageRows({
                       const split = message.content.indexOf("\n【回答】");
                       return (
                         <>
-                          <span className="mb-2 block rounded-lg bg-[#e8f2ff] px-2 py-1 text-[12px] font-semibold text-[#34699e]">
+                          <span className="chat-assistant-question mb-2 block rounded-lg bg-[#e8f2ff] px-2 py-1 text-[12px] font-semibold text-[#34699e]">
                             {message.content.slice(4, split)}
                           </span>
                           <span className="block">

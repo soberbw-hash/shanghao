@@ -3,6 +3,9 @@ import path from "node:path";
 import { readAiProviderResponse } from "./ai-provider-response";
 import { fetchAiAccountResponse } from "./ai-account-response";
 import type { CloudAiAdminSnapshot, CloudAiAdminMutation } from "@private-voice/shared";
+import { hasValidAdminPromptEntries, LocalAiPromptCache } from "./local-ai-prompt-cache";
+
+const MAX_ADMIN_SNAPSHOT_BYTES = 128 * 1024;
 
 export interface BuiltInAiStatus {
   transcriptionConfigured: boolean;
@@ -14,12 +17,16 @@ export interface BuiltInAiStatus {
 export class BuiltInAiClient {
   private cache?: { origin: string; until: number; value: BuiltInAiStatus };
   private adminCredential?: { origin: string; key: string };
+  private readonly localPrompts?: LocalAiPromptCache;
   constructor(
     private readonly relayUrl: () => string | undefined,
     private readonly accessToken: (forceRefresh?: boolean) => Promise<string | undefined>,
     private readonly fetcher: typeof fetch = fetch,
     private readonly accountIdentity?: () => string | undefined,
-  ) {}
+    localPromptFile?: string,
+  ) {
+    if (localPromptFile) this.localPrompts = new LocalAiPromptCache(localPromptFile);
+  }
   private endpoint(pathname: string): URL {
     const url = new URL(this.relayUrl() ?? "");
     if (
@@ -108,6 +115,21 @@ export class BuiltInAiClient {
     const mimeType = mime[path.extname(filePath).toLowerCase()];
     if (!mimeType) throw Error("cloud_asr_invalid_request");
     const audio = await readFile(filePath);
+    return this.requestTranscription(audio, mimeType, durationMs, signal);
+  }
+  async transcribeAssistantInput(
+    audio: Uint8Array,
+    durationMs: number,
+    signal: AbortSignal,
+  ): Promise<string> {
+    return (await this.requestTranscription(audio, "audio/webm", durationMs, signal)).text;
+  }
+  private async requestTranscription(
+    audio: Uint8Array,
+    mimeType: string,
+    durationMs: number,
+    signal: AbortSignal,
+  ): Promise<{ text: string; modelName: string }> {
     signal.throwIfAborted();
     const body = await this.request("/api/ai/transcriptions", audio, signal, {
       "content-type": mimeType,
@@ -121,6 +143,16 @@ export class BuiltInAiClient {
     const result = await this.request("/api/ai/text", { prompt }, signal);
     if (typeof result.content !== "string") throw Error("cloud_ai_invalid_response");
     return result.content;
+  }
+  async applyLocalPrompt(prompt: string, question: boolean): Promise<string> {
+    if (!this.localPrompts) return prompt;
+    let origin: string;
+    try {
+      origin = this.endpoint("/api/ai/admin/providers").origin;
+    } catch {
+      return prompt;
+    }
+    return this.localPrompts.apply(origin, prompt, question);
   }
   async adminSnapshot(): Promise<CloudAiAdminSnapshot | undefined> {
     return this.adminRequest();
@@ -147,6 +179,14 @@ export class BuiltInAiClient {
     return snapshot;
   }
   private async adminRequest(
+    mutation?: CloudAiAdminMutation,
+  ): Promise<CloudAiAdminSnapshot | undefined> {
+    const origin = this.endpoint("/api/ai/admin/providers").origin;
+    const snapshot = await this.fetchAdminSnapshot(mutation);
+    if (snapshot) await this.localPrompts?.remember(origin, snapshot);
+    return snapshot;
+  }
+  private async fetchAdminSnapshot(
     mutation?: CloudAiAdminMutation,
   ): Promise<CloudAiAdminSnapshot | undefined> {
     const credential = this.adminCredential;
@@ -187,7 +227,11 @@ export class BuiltInAiClient {
       return undefined;
     }
     const payload = JSON.parse(
-      await readAiProviderResponse(response, 32_768, "cloud_ai_admin_invalid_response"),
+      await readAiProviderResponse(
+        response,
+        MAX_ADMIN_SNAPSHOT_BYTES,
+        "cloud_ai_admin_invalid_response",
+      ),
     );
     if (
       owner !== this.accountIdentity?.() ||
@@ -205,7 +249,8 @@ export class BuiltInAiClient {
     if (
       !Number.isSafeInteger(payload?.revision) ||
       !Array.isArray(payload.providers) ||
-      payload.providers.length > 16
+      payload.providers.length > 16 ||
+      !hasValidAdminPromptEntries(payload.prompts)
     )
       throw Error("cloud_ai_admin_invalid_response");
     return payload as CloudAiAdminSnapshot;
@@ -242,7 +287,11 @@ export class BuiltInAiClient {
       throw Error("cloud_ai_admin_key_rejected");
     }
     const payload = JSON.parse(
-      await readAiProviderResponse(response, 32_768, "cloud_ai_admin_invalid_response"),
+      await readAiProviderResponse(
+        response,
+        MAX_ADMIN_SNAPSHOT_BYTES,
+        "cloud_ai_admin_invalid_response",
+      ),
     );
     if (
       this.adminCredential !== credential ||
@@ -260,7 +309,8 @@ export class BuiltInAiClient {
     if (
       !Number.isSafeInteger(payload?.revision) ||
       !Array.isArray(payload.providers) ||
-      payload.providers.length > 16
+      payload.providers.length > 16 ||
+      !hasValidAdminPromptEntries(payload.prompts)
     )
       throw Error("cloud_ai_admin_invalid_response");
     return payload as CloudAiAdminSnapshot;

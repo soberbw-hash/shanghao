@@ -53,7 +53,6 @@ export interface AccountRegisterRequest {
   email?: string;
   password: string;
   displayName?: string;
-  avatarDataUrl?: string;
   accountAvatarPresetId?: AccountAvatarPresetId;
 }
 
@@ -68,6 +67,5 @@ export interface AccountProfileUpdateRequest {
 }
 
 export interface AccountAvatarUpdateRequest {
-  dataUrl?: string;
-  accountAvatarPresetId?: AccountAvatarPresetId;
+  accountAvatarPresetId: AccountAvatarPresetId;
 }

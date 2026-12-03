@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { type AiModelStatus } from "@private-voice/shared";
 import { useSettingsStore } from "../../store/settingsStore";
 import { CloudLocalAssistControl } from "./CloudLocalAssistControl";
@@ -9,9 +9,11 @@ import { ChevronDown, SlidersHorizontal } from "lucide-react";
 export function RecordingTranscriptionModelSelect({
   disabled,
   onError,
+  children,
 }: {
   disabled?: boolean;
   onError: (message: string) => void;
+  children?: ReactNode;
 }) {
   const settings = useSettingsStore((state) => state.settings);
   const saveSettings = useSettingsStore((state) => state.saveSettings);
@@ -19,7 +21,7 @@ export function RecordingTranscriptionModelSelect({
   const [saving, setSaving] = useState(false);
   const [modelInUse, setModelInUse] = useState(true);
   const panelRef = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dismissOutside = (event: PointerEvent) => {
       const panel = panelRef.current;
       if (panel?.open && event.target instanceof Node && !panel.contains(event.target)) {
@@ -68,14 +70,6 @@ export function RecordingTranscriptionModelSelect({
   const provider = settings?.aiTranscriptionProvider ?? "cloud";
   const selected =
     provider === "cloud" && (settings?.isAiCloudLocalAssistEnabled ?? true) ? "hybrid" : provider;
-  const modeLabel =
-    selected === "hybrid"
-      ? "云端 + 本地辅助"
-      : selected === "local"
-        ? "离线模型"
-        : selected === "custom"
-          ? "自定义语音 API"
-          : "云端";
   const choose = async (value: string) => {
     if (disabled || saving || modelInUse) return;
     setSaving(true);
@@ -95,7 +89,6 @@ export function RecordingTranscriptionModelSelect({
       <summary>
         <SlidersHorizontal aria-hidden="true" />
         <span>转录设置</span>
-        <small>{modeLabel}</small>
         <ChevronDown aria-hidden="true" />
       </summary>
       <div className="recording-model-controls">
@@ -120,6 +113,7 @@ export function RecordingTranscriptionModelSelect({
           disabled={disabled || saving || modelInUse}
           onChange={(patch) => void saveSettings(patch).catch((error) => onError(String(error)))}
         />
+        {children ? <div className="recording-model-actions">{children}</div> : null}
       </div>
     </details>
   );

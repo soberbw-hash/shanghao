@@ -248,20 +248,12 @@
   white-space: nowrap;
 }
 
-.audio-control-mic-test-countdown[data-active="false"] {
-  visibility: hidden;
-}
-
-.audio-control-section-heading small {
+.audio-control-mic-test-description {
   min-width: 0;
-  overflow: hidden;
-  color: #708198;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
-  text-align: right;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--room-ui-ink, #53667f);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .audio-control-speaking-mode > div {
@@ -285,7 +277,7 @@
   height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: #e9eef5;
+  background: color-mix(in srgb, var(--room-ui-border, #c4d2e4), transparent 28%);
 }
 
 .audio-control-mic-test-meter > span {
@@ -296,10 +288,6 @@
   border-radius: inherit;
   background: #4da3ff;
   transition: transform 120ms linear;
-}
-
-.audio-control-mic-test-meter[data-active="false"] > span {
-  visibility: hidden;
 }
 
 .audio-control-mic-test-meter > span.is-clipping {
@@ -1089,18 +1077,9 @@
   font-size: 12px;
 }
 
-.collection-modal-backdrop {
-  position: fixed;
-  z-index: 122;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-}
-
 .collection-modal-panel {
+  --dialog-width: 720px;
   display: flex;
-  width: min(720px, calc(100vw - 48px));
   max-height: min(720px, calc(100vh - 56px));
   flex-direction: column;
   overflow: hidden;
@@ -1150,9 +1129,9 @@
   border: 1px solid rgba(177, 200, 228, 0.62);
   border-radius: 18px;
   outline: none;
-  background: rgba(255, 255, 255, 0.74);
+  background: var(--dialog-raised);
   padding: 13px 15px;
-  color: var(--sg-ink-1);
+  color: var(--dialog-text);
   font-size: 13px;
   line-height: 1.55;
   box-shadow: inset 0 1px 2px rgba(74, 103, 140, 0.04);
@@ -1183,13 +1162,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  border: 1px solid rgba(186, 205, 229, 0.52);
+  border: 1px solid var(--dialog-border);
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.66);
+  background: var(--dialog-raised);
   padding: 12px 13px 12px 15px;
-  box-shadow:
-    0 7px 18px rgba(70, 99, 134, 0.055),
-    inset 0 1px 0 rgba(255, 255, 255, 0.92);
   transition:
     transform var(--duration-fast) var(--ease-out-soft),
     border-color var(--duration-fast) var(--ease-out-soft),
@@ -1201,9 +1177,6 @@
 .collection-item:hover {
   transform: translateY(-1px);
   border-color: rgba(123, 173, 231, 0.52);
-  box-shadow:
-    0 10px 24px rgba(70, 99, 134, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.94);
 }
 
 .collection-item-copy {
@@ -1211,7 +1184,7 @@
 }
 
 .collection-item-copy > span {
-  color: #6c9ed8;
+  color: var(--dialog-accent);
   font-size: 10px;
   font-weight: 760;
 }
@@ -1246,7 +1219,7 @@
   max-width: 520px;
   margin-top: 3px;
   overflow: hidden;
-  color: #65768d;
+  color: var(--dialog-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1254,7 +1227,7 @@
 
 .collection-item-copy small {
   margin-top: 4px;
-  color: #9aa9bc;
+  color: var(--dialog-muted);
   font-size: 10px;
 }
 
@@ -1269,10 +1242,10 @@
   width: 32px;
   height: 32px;
   place-items: center;
-  border: 1px solid rgba(185, 204, 228, 0.54);
+  border: 1px solid var(--dialog-border);
   border-radius: 11px;
-  background: rgba(255, 255, 255, 0.72);
-  color: #6f8199;
+  background: var(--dialog-section);
+  color: var(--dialog-muted);
   transition:
     transform var(--duration-fast) var(--ease-out-soft),
     color var(--duration-fast) var(--ease-out-soft),
@@ -1281,8 +1254,8 @@
 
 .collection-item-actions button:hover {
   transform: translateY(-1px) scale(1.03);
-  background: white;
-  color: var(--sg-blue-deep);
+  background: var(--dialog-selected);
+  color: var(--dialog-accent);
 }
 
 .collection-item-actions svg {
@@ -1296,7 +1269,7 @@
   place-content: center;
   justify-items: center;
   gap: 6px;
-  color: #8b9bb0;
+  color: var(--dialog-muted);
   text-align: center;
 }
 
@@ -1304,11 +1277,11 @@
   width: 30px;
   height: 30px;
   margin-bottom: 4px;
-  color: #75a9e4;
+  color: var(--dialog-accent);
 }
 
 .collection-empty strong {
-  color: #55677f;
+  color: var(--dialog-text);
   font-size: 13px;
 }
 

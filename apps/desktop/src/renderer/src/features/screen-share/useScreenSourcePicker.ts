@@ -3,9 +3,7 @@ import type { ScreenCaptureSourceDescriptor } from "@private-voice/shared";
 
 /** One picker request owns the visible list; closed and superseded requests cannot reopen it. */
 export const useScreenSourcePicker = (
-  prepare: (
-    onPreviews: (sources: ScreenCaptureSourceDescriptor[]) => void,
-  ) => Promise<ScreenCaptureSourceDescriptor[]>,
+  prepare: () => Promise<ScreenCaptureSourceDescriptor[]>,
   cancel: () => Promise<void>,
 ) => {
   const [isScreenSourcePickerOpen, setOpen] = useState(false);
@@ -44,9 +42,18 @@ export const useScreenSourcePicker = (
     }
     if (id !== request.current) return;
     try {
-      const sources = await prepare((withPreviews) => {
-        if (id === request.current) setSources(withPreviews);
-      });
+      const sources = await prepare();
+      if (id !== request.current) return;
+      // Decode the initial screen thumbnails before swapping out the loading indicator.
+      const firstScreens = sources.filter((source) => source.kind === "screen").slice(0, 6);
+      await Promise.allSettled(
+        firstScreens.flatMap(({ thumbnailDataUrl }) => {
+          if (!thumbnailDataUrl) return [];
+          const image = new Image();
+          image.src = thumbnailDataUrl;
+          return [image.decode()];
+        }),
+      );
       if (id !== request.current) return;
       setSources(sources);
       setStatus(sources.length ? "ready" : "empty");

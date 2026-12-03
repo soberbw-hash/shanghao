@@ -3,6 +3,7 @@ import { LogOut, Utensils, DoorOpen } from "lucide-react";
 import type { SceneReaction } from "@private-voice/shared";
 import { PhoneModeButton } from "./PhoneModeButton";
 import { availabilityLabels } from "../../features/room/memberAvailability";
+import type { AvailabilityChoice } from "../../features/room/memberAvailabilityController";
 import { useMemberAvailabilityControls } from "../../features/room/useMemberAvailabilityControls";
 
 const choices = [
@@ -14,25 +15,31 @@ const choices = [
 export const MemberAvailabilityControls = ({
   canSend,
   send,
+  clearAwayScene,
+  displayedChoice,
 }: {
   canSend: boolean;
   send: (target: string, emoji: SceneReaction["emoji"]) => Promise<void>;
+  clearAwayScene?: () => boolean;
+  displayedChoice: AvailabilityChoice | undefined;
 }) => {
-  const { status, onPhone, choose } = useMemberAvailabilityControls(canSend, send);
+  const { choose, pendingChoice } = useMemberAvailabilityControls(canSend, send, clearAwayScene);
   return (
     <div
       className="member-availability-controls"
       aria-label="我的状态"
-      data-status={onPhone ? "phone" : (status ?? "available")}
+      aria-busy={Boolean(pendingChoice)}
+      data-status={displayedChoice ?? "available"}
     >
       {choices.map(({ id, label, Icon }) => (
         <Fragment key={id}>
           <button
             type="button"
             data-ui-sound="handled"
-            aria-pressed={!onPhone && status === id}
+            aria-pressed={displayedChoice === id}
+            data-pending={pendingChoice === id || undefined}
             title={
-              !onPhone && status === id
+              displayedChoice === id
                 ? "再次点击退出状态"
                 : `${availabilityLabels[id]} · ${id === "away" ? "关闭麦克风和扬声器" : "关闭麦克风"}`
             }
@@ -41,7 +48,13 @@ export const MemberAvailabilityControls = ({
             <Icon aria-hidden="true" />
             {label}
           </button>
-          {id === "away" ? <PhoneModeButton canUse onToggle={() => choose("phone")} /> : null}
+          {id === "away" ? (
+            <PhoneModeButton
+              active={displayedChoice === "phone"}
+              pending={pendingChoice === "phone"}
+              onToggle={() => choose("phone")}
+            />
+          ) : null}
         </Fragment>
       ))}
     </div>

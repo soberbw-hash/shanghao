@@ -12,6 +12,7 @@ generateUpdatesFilesForAllChannels: true
 asar: true
 npmRebuild: false
 asarUnpack:
+  - "**/node_modules/sherpa-onnx-win-*/**"
 afterPack: scripts/after-pack.cjs
 directories:
   output: release
@@ -73,6 +74,12 @@ extraResources:
     to: licenses/THIRD_PARTY_NOTICES.md
   - from: resources/licenses/HarmonyOS-Sans.txt
     to: licenses/HarmonyOS-Sans.txt
+  - from: resources/licenses/sherpa-onnx-Apache-2.0.txt
+    to: licenses/sherpa-onnx-Apache-2.0.txt
+  - from: resources/licenses/ONNXRuntime-MIT.txt
+    to: licenses/ONNXRuntime-MIT.txt
+  - from: resources/licenses/ONNXRuntime-ThirdPartyNotices.txt
+    to: licenses/ONNXRuntime-ThirdPartyNotices.txt
   - from: node_modules/deepfilternet3-noise-filter/LICENSE-APACHE
     to: licenses/deepfilternet3-noise-filter-APACHE-2.0.txt
   - from: node_modules/@fontsource-variable/noto-sans-sc/LICENSE

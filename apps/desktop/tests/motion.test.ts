@@ -94,6 +94,10 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
   const settingsSource = readFileSync(settingsPath, "utf8");
   const chatSource = readFileSync(chatPath, "utf8");
   const islandSource = readFileSync(islandPath, "utf8");
+  const knockMotionSource = readFileSync(
+    path.resolve(process.cwd(), "src/renderer/src/features/voice-scene/useRoomKnockMotion.ts"),
+    "utf8",
+  );
   const sceneCharacterSource = readFileSync(sceneCharacterPath, "utf8");
   const sceneCharacterLabelSource = readFileSync(sceneCharacterLabelPath, "utf8");
   const characterRuntimeSource = readFileSync(characterRuntimePath, "utf8");
@@ -129,13 +133,14 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
   assert.match(packageJson.dependencies?.gsap ?? "", /^\^3\./);
   assert.equal(homeSource.includes('from "gsap"'), true);
   assert.equal(roomSource.includes('from "gsap"'), false);
-  assert.equal(settingsSource.includes('from "gsap"'), true);
+  assert.equal(settingsSource.includes('from "gsap"'), false);
   assert.equal(chatSource.includes('from "gsap"'), true);
-  assert.equal(islandSource.includes('from "gsap"'), true);
+  assert.equal(islandSource.includes("useRoomKnockMotion"), true);
+  assert.equal(knockMotionSource.includes('from "gsap"'), true);
   assert.equal(homeSource.includes("data-gsap-entry"), true);
   assert.equal(homeSource.includes("hasPlayedHomeEntrance"), true);
   assert.equal(roomSource.includes("data-gsap-room"), false);
-  assert.equal(settingsSource.includes("data-gsap-settings"), true);
+  assert.equal(settingsSource.includes("useSettingsContentTransition"), true);
   const rows = readFileSync(
     path.resolve(process.cwd(), "src/renderer/src/components/chat/ChatMessageRows.tsx"),
     "utf8",
@@ -147,8 +152,8 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
   assert.equal(stylesSource.includes("[data-gsap-entry],"), false);
   assert.equal(stylesSource.includes("@media (prefers-reduced-motion: reduce)"), true);
   assert.equal(appStoreSource.includes("startTransition"), true);
-  assert.match(appSource, /initial=\{reduceMotion \? false : \{ opacity: 0\.78, y: 3 \}\}/);
-  assert.equal(appSource.includes("animate={{ opacity: 1, y: 0 }}"), true);
+  assert.match(appSource, /initial=\{reduceMotion \? false : \{ opacity: 0\.9 \}\}/);
+  assert.equal(appSource.includes("animate={{ opacity: 1 }}"), true);
   assert.equal(animalSource.includes("layered-animal"), true);
   assert.equal(animalSource.includes("avatarLayerAssets"), true);
   assert.equal(animalSource.includes("LayerPart"), true);
@@ -161,9 +166,8 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
     sceneCharacterSource.includes('setMotionPhase(isFirstRoute ? "entering" : "walking")'),
     true,
   );
-  assert.equal(sceneCharacterSource.includes('setMotionPhase("approaching")'), false);
-  assert.equal(sceneCharacterSource.includes('setMotionPhase("turning")'), false);
-  assert.equal(sceneCharacterSource.includes('setMotionPhase("standing-up")'), false);
+  assert.equal(sceneCharacterSource.includes("seatFrame={seatFrame}"), true);
+  assert.equal(deskAnimalSource.includes("data-seat-frame"), true);
   assert.equal(sceneCharacterSource.includes('setMotionPhase("sitting")'), true);
   assert.equal(sceneCharacterSource.includes('setMotionPhase("leaving")'), true);
   assert.equal(sceneCharacterSource.includes("WalkingAnimalSprite"), true);
@@ -242,10 +246,10 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
   assert.equal(sceneCharacterLabelSource.includes("AnimatePresence"), false);
   assert.equal(sceneCharacterLabelSource.includes("motion.span"), false);
   assert.equal(sceneCharacterLabelSource.includes("room-character-state-icon"), true);
-  assert.equal(sceneCharacterLabelSource.includes('status.icon ? "has-icon" : ""'), true);
+  assert.equal(sceneCharacterLabelSource.includes("room-character-speaking-indicator"), true);
   assert.match(
     stylesSource,
-    /\.room-character-label\s*\{[^}]*width:\s*148px;[^}]*min-width:\s*148px;[^}]*max-width:\s*148px;/s,
+    /\.room-character-label\s*\{[^}]*width:\s*max-content;[^}]*max-width:\s*clamp\(100px, 19cqw, 152px\);/s,
   );
   assert.match(
     stylesSource,
@@ -255,7 +259,7 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
   assert.equal(stylesSource.includes(".room-character-visual-layer:not(.is-active)"), true);
   assert.equal(stylesSource.includes('data-zone-transitioning="true"'), false);
   assert.equal(sceneCharacterLabelSource.includes("if (isAway)"), false);
-  assert.equal(sceneCharacterLabelSource.includes("room-character-away-name"), true);
+  assert.equal(sceneCharacterLabelSource.includes("room-character-nickname"), true);
   assert.equal(readFileSync(motionSystemPath, "utf8").includes("force3D: true"), true);
   assert.equal(readFileSync(motionSystemPath, "utf8").includes("CustomEase"), true);
   assert.equal(readFileSync(motionSystemPath, "utf8").includes("0.16,1,0.3,1"), false);
@@ -276,7 +280,10 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
   assert.equal(chatSource.includes('data-icon-motion="send"'), true);
   assert.equal(islandSource.includes("data-knock-wave"), true);
   assert.equal(islandSource.includes("scene-workstation-art-frame"), true);
-  assert.equal(islandSource.includes('".scene-workstation .scene-workstation-art-frame"'), true);
+  assert.equal(
+    knockMotionSource.includes('".scene-workstation .scene-workstation-art-frame"'),
+    true,
+  );
   assert.equal(islandSource.includes("WorkstationArt"), true);
   assert.equal(islandSource.includes("settledMemberBySeat.get(slot.id)"), true);
   assert.equal(islandSource.includes('mode="sync"'), true);
@@ -304,7 +311,12 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
   assert.equal(stylesSource.includes(".desk-animal-action-look"), true);
   assert.equal(stylesSource.includes(".desk-animal-action-stretch"), true);
   assert.equal(stylesSource.includes(".desk-animal-action-sip"), true);
-  assert.equal(stylesSource.includes(".desk-animal-action-phone"), true);
+  const deskActivityStyles = readFileSync(
+    "src/renderer/src/components/room/DeskAnimalActivity.css",
+    "utf8",
+  );
+  assert.match(deskActivityStyles, /@keyframes desk-animal-phone-pickup/);
+  assert.match(deskActivityStyles, /@keyframes desk-animal-meal/);
   assert.equal(stylesSource.includes(".desk-animal-screen-sharing"), true);
   assert.equal(stylesSource.includes("@keyframes runner-leg-far-stride"), false);
   assert.equal(stylesSource.includes("@keyframes runner-leg-near-stride"), false);
@@ -320,7 +332,7 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
   assert.equal(motionPresetsSource.includes("dialogSurfaceVariants"), true);
   assert.equal(motionPresetsSource.includes("toastItemVariants"), true);
   assert.equal(motionPresetsSource.includes("motionCurve.spatial"), true);
-  assert.equal(motionPresetsSource.includes("motionSpring.compact"), true);
+  assert.equal(motionPresetsSource.includes("motionSpring.compact"), false);
   assert.equal(motionPresetsSource.includes("stiffness:"), false);
   assert.equal(toastRegionSource.includes('mode="popLayout"'), true);
   assert.equal(toastRegionSource.includes('layout="position"'), false);
@@ -358,7 +370,8 @@ test("route transitions keep one base page and retain only the settings shell", 
   assert.equal(appSource.includes("{shouldRenderSettings ? ("), true);
   assert.equal(appSource.includes('isSettingsOpen ? "is-active" : "is-inactive"'), true);
   assert.equal(appSource.includes("<SettingsPage isActive={isSettingsOpen} />"), true);
-  assert.equal(appSource.includes("animate={{ opacity: 1, y: 0 }}"), true);
+  assert.equal(appSource.includes("animate={{ opacity: 1 }}"), true);
+  assert.equal(appSource.includes("inert={isSettingsOpen}"), true);
   assert.equal(appSource.includes("scale: 0.992"), false);
 });
 
@@ -390,13 +403,18 @@ test("dialogs use interruptible compositor motion without full-screen blur anima
 
   const roomSource = readFileSync(roomOverlaysPath, "utf8");
   assert.equal(roomSource.includes("export { ScreenSourcePicker }"), true);
-  assert.equal(roomSource.includes("largeDialogSurfaceVariants"), true);
+  assert.match(roomSource, /<AppDialog/);
   const picker = readFileSync(
     path.resolve(process.cwd(), "src/renderer/src/components/room/ScreenSourcePicker.tsx"),
     "utf8",
   );
-  assert.match(picker, /showModal\(\)/);
-  assert.match(picker, /reduce-motion/);
+  const dialog = readFileSync("src/renderer/src/components/base/AppDialog.tsx", "utf8");
+  const dialogStyles = readFileSync("src/renderer/src/components/base/AppDialog.css", "utf8");
+  assert.match(picker, /<AppDialog/);
+  assert.match(picker, /reduceMotion=\{reduceMotion\}/);
+  assert.match(dialog, /showModal\(\)/);
+  assert.match(dialogStyles, /\.app-dialog::backdrop\s*\{[^}]*transition: opacity/);
+  assert.doesNotMatch(dialogStyles, /transition:[^;]*backdrop-filter/);
   assert.doesNotMatch(picker, /backdrop-blur/);
 });
 

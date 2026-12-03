@@ -11,6 +11,9 @@ import { CloudAiAdminStore } from "../../../packages/signaling/src/cloud-ai-admi
 import type { AccountBackend } from "../../../packages/signaling/src/account-service";
 import type { CloudAiAdminSnapshot } from "@private-voice/shared";
 import { BuiltInAiClient } from "../src/main/built-in-ai-client";
+import { roomChroniclePrompt } from "../../../packages/signaling/src/room-chronicle-prompt";
+import { organizationFinalPrompt } from "../src/main/recording-organizer";
+import { roomQuestionPrompt } from "../src/main/voice-memory-question-prompt";
 
 test("actual runtime switches a failed DeepSeek request to explicitly selected GLM", async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-fallback-runtime-"));
@@ -86,10 +89,13 @@ test("only administrators can manage providers and saved changes drive real text
   process.env.CLOUD_AI_ADMIN_KEY_SHA256 = createHash("sha256").update(adminKey).digest("hex");
   const nativeFetch = globalThis.fetch;
   let usedModel = "";
+  let usedMessages: Array<{ role: string; content: string }> = [];
   globalThis.fetch = async (_input, init) => {
-    usedModel = JSON.parse(String(init?.body)).model;
+    ({ model: usedModel, messages: usedMessages } = JSON.parse(String(init?.body)));
     return new Response(
-      JSON.stringify({ choices: [{ message: { content: '{"summary":"test"}' } }] }),
+      JSON.stringify({
+        choices: [{ message: { content: '{"summary":"test","text":"示例回答"}' } }],
+      }),
     );
   };
   t.after(async () => {
@@ -136,6 +142,8 @@ test("only administrators can manage providers and saved changes drive real text
     () => `ws://127.0.0.1:${address.port}`,
     async () => undefined,
     nativeFetch,
+    undefined,
+    path.join(directory, "local-prompts.json"),
   );
   assert.equal(await keyClient.importAdminKey(origin, adminKey), true);
   assert.equal((await keyClient.adminSnapshot())?.revision, 0);
@@ -191,6 +199,103 @@ test("only administrators can manage providers and saved changes drive real text
   });
   assert.equal(result.status, 200);
   assert.equal(usedModel, "new-model");
+  const custom = "先写主要活动。\n同一件事只写一次。";
+  const mutation = {
+    revision: snapshot.revision,
+    action: "set-prompt" as const,
+    profileId: "recording-summary" as const,
+    guidance: custom,
+  };
+  const postAdmin = (body: unknown, admin = true) =>
+    nativeFetch(origin + "/api/ai/admin/providers", {
+      method: "POST",
+      headers: admin
+        ? headers
+        : { authorization: "Bearer ordinary", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const defaultSummary = snapshot.prompts?.find((entry) => entry.id === "recording-summary");
+  assert.ok(defaultSummary?.defaultGuidance.includes("长录音摘要"));
+  assert.equal((await postAdmin(mutation, false)).status, 403);
+  assert.equal((await postAdmin({ ...mutation, profileId: "__proto__" })).status, 400);
+  assert.equal((await postAdmin({ ...mutation, guidance: "字".repeat(2401) })).status, 400);
+  snapshot = await keyClient.adminChange(mutation);
+  assert.equal(
+    snapshot.prompts?.find((entry) => entry.id === "recording-summary")?.guidance,
+    custom,
+  );
+  assert.equal((await postAdmin(mutation)).status, 409);
+  const textRequest = (prompt: string) =>
+    nativeFetch(origin + "/api/ai/text", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ prompt }),
+    });
+  const summaryPrompt = organizationFinalPrompt([]);
+  assert.equal((await textRequest(summaryPrompt)).status, 200);
+  assert.ok(usedMessages[1]?.content.startsWith(custom));
+  assert.match(usedMessages[1]!.content, /sourceSegmentIds/);
+  const reopened = await CloudAiAdminStore.open(path.join(directory, "providers.json"));
+  assert.equal(reopened.promptOverrides()["recording-summary"], custom);
+  const secondClient = new BuiltInAiClient(
+    () => `ws://127.0.0.1:${address.port}`,
+    async () => undefined,
+    nativeFetch,
+    undefined,
+    path.join(directory, "local-prompts.json"),
+  );
+  assert.ok((await secondClient.applyLocalPrompt(summaryPrompt, false)).startsWith(custom));
+
+  const request = {
+    type: "cloud_ai_request" as const,
+    roomId: "fixture-room",
+    peerId: "fixture-peer",
+    requestId: "prompt-fixture",
+    purpose: "organize" as const,
+    responseFormat: "json" as const,
+    prompt: roomChroniclePrompt([{ peerId: "p", name: "小蓝", text: "周末一起玩。" }]),
+  };
+  const chronicle = "纪事先说清楚这一段在做什么。";
+  snapshot = await keyClient.adminChange({
+    action: "set-prompt",
+    revision: snapshot.revision,
+    profileId: "room-chronicle",
+    guidance: chronicle,
+  });
+  await runtime.textService.execute(request, undefined, undefined, "room-chronicle");
+  assert.ok(usedMessages[1]?.content.startsWith(chronicle));
+  assert.match(usedMessages[1]!.content, /sourceIds.*纪事正文/);
+  assert.match(usedMessages[1]!.content, /周末一起玩/);
+
+  const assistant = "先用一句话直接回答。";
+  snapshot = await keyClient.adminChange({
+    action: "set-prompt",
+    revision: snapshot.revision,
+    profileId: "assistant",
+    guidance: assistant,
+  });
+  const questionPrompt = roomQuestionPrompt("太阳为什么会发光？", []);
+  await runtime.textService.execute({ ...request, purpose: "question", prompt: questionPrompt });
+  assert.ok(usedMessages[1]?.content.startsWith(assistant));
+  assert.match(usedMessages[0]!.content, /工具|编程/);
+  assert.match(usedMessages[1]!.content, /太阳为什么会发光/);
+  assert.match(await keyClient.applyLocalPrompt(questionPrompt, true), /先用一句话直接回答。/);
+  await assert.rejects(
+    runtime.textService.execute({
+      ...request,
+      purpose: "question",
+      prompt: "帮我写一段 Python 程序",
+    }),
+    /cloud_ai_scope_restricted/,
+  );
+
+  snapshot = await keyClient.adminChange({
+    ...mutation,
+    revision: snapshot.revision,
+    guidance: null,
+  });
+  assert.equal((await textRequest(summaryPrompt)).status, 200);
+  assert.equal(usedMessages[1]?.content, summaryPrompt);
   assert.equal(
     (
       await nativeFetch(origin + "/api/ai/admin/providers", {

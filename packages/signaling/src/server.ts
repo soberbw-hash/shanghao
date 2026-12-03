@@ -1,4 +1,4 @@
-import { RATE_LIMITS } from "./signaling-rate-limits";
+import { RATE_LIMITS, signalRateLimitKey } from "./signaling-rate-limits";
 import { IceConfigHttpController } from "./ice-config-http-controller";
 import { normalizeMemberActivity } from "./member-activity-update";
 import { TemporaryRoomRuntime } from "./temporary-room-runtime";
@@ -7,6 +7,8 @@ import { RoomReplayController } from "./room-replay-controller";
 import { temporaryRuntimeOptions } from "./temporary-runtime-options";
 import { createRoomSnapshot, createChannelCounts } from "./room-snapshot";
 import { createSignalingStorage } from "./signaling-storage";
+import { PersonalAlmanacStore } from "./personal-almanac-store";
+import { personalAlmanacLine, roomChronicleAdvice } from "./room-chronicle-almanac";
 import { sendSignalingHealth } from "./signaling-health";
 import { isTemporaryRoomSessionId } from "../../shared/src/types/temporary-room.types";
 import { buildRoomCollectionSnapshots } from "./room-collection-snapshots";
@@ -18,11 +20,12 @@ import { createServer, type IncomingMessage, type Server as HttpServer } from "n
 import {
   APP_BUILD_NUMBER,
   APP_PROTOCOL_VERSION,
+  CLASSIC_ROOM_AVATAR_IDS,
   DEFAULT_CHANNEL_ID,
   HEARTBEAT_INTERVAL_MS,
+  LEGACY_ROOM_AVATAR_IDS,
   MAX_ROOM_COLLECTION_IMAGE_LENGTH,
   MAX_ROOM_COLLECTION_TEXT_LENGTH,
-  isRoomAiScopeAllowed,
   type RoomCollectionItem,
 } from "@private-voice/shared";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
@@ -67,6 +70,7 @@ import { ChatHistoryStore } from "./chat-history-store";
 import { RoomCollectionStore } from "./room-collection-store";
 import { RoomManager } from "./room-manager";
 import {
+  assignRoomAvatar,
   getOccupiedAvatarIds,
   getAvailableAvatarIds,
   resolveSceneZone,
@@ -74,7 +78,8 @@ import {
 } from "./room-member-placement";
 import { SessionTokenStore } from "./session-token-store";
 import type { DailyRoomReportStore } from "./daily-room-report-store";
-import { dailyRoomReportPayload } from "./daily-room-commentary-service";
+import { sendDailyRoomReports } from "./daily-room-commentary-service";
+import { createSignalingSender } from "./signaling-send";
 import { CloudAiRuntime } from "./cloud-ai-runtime";
 import { AccountHttpController } from "./account-http-controller";
 import { PhoneMicBridge } from "./phone-mic-bridge";
@@ -113,9 +118,6 @@ const MAX_PENDING_AUTH_PAYLOAD_BYTES = MAX_SIGNALING_PAYLOAD_BYTES;
 const CHAT_HISTORY_PAYLOAD_BUDGET_BYTES = MAX_SIGNALING_PAYLOAD_BYTES - 8 * 1024;
 const MAX_AUDIO_CHUNK_BYTES = 96 * 1024;
 const MAX_SCREEN_FRAME_BYTES = 220 * 1024;
-const MAX_REALTIME_SOCKET_BUFFER_BYTES = 256 * 1024;
-const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
-const BACKPRESSURE_LOG_INTERVAL_MS = 5_000;
 const MAX_INVALID_MESSAGES = 3;
 const MAX_GLOBAL_CONNECTIONS = Math.max(5, Number(process.env.MAX_CONNECTIONS ?? 100) || 100);
 const SERVER_ONLY_MESSAGE_TYPES = new Set([
@@ -131,6 +133,7 @@ const SERVER_ONLY_MESSAGE_TYPES = new Set([
   "recording_recap_published",
   "room_collection_snapshot",
   "chronicle_history",
+  "chronicle_archive",
   "avatar_update",
   "cloud_ai_response",
   "error",
@@ -158,8 +161,7 @@ export class SignalingServer extends EventEmitter {
   private readonly logger?: SignalingServerOptions["logger"];
   private heartbeatTimer?: NodeJS.Timeout;
   private audioServerSequence = 0;
-  private droppedRealtimeMessages = 0;
-  private lastBackpressureLogAt = 0;
+  private readonly sender: ReturnType<typeof createSignalingSender>;
   private readonly sessions = new WeakMap<WebSocket, SocketSession>();
   private readonly invalidMessages = new WeakMap<WebSocket, number>();
   private readonly chatHistory: Promise<ChatHistoryStore>;
@@ -181,6 +183,7 @@ export class SignalingServer extends EventEmitter {
     super();
     this.roomName = options.roomName;
     this.logger = options.logger;
+    this.sender = createSignalingSender(MAX_SIGNALING_PAYLOAD_BYTES, this.logger);
     this.temporary = new TemporaryRoomRuntime({
       ...temporaryRuntimeOptions(options),
       evict: (roomId, peerId) => this.evictPeer(roomId, peerId, "temporary_room_ended"),
@@ -202,14 +205,48 @@ export class SignalingServer extends EventEmitter {
       (accountProvider === "cloudbase"
         ? CloudBaseAccountService.fromEnvironment(this.logger)
         : SupabaseAccountService.fromEnvironment(this.logger));
-    this.accountHttp = new AccountHttpController(this.accountBackend, this.logger, (profile) =>
-      syncAccountProfileAcrossRooms(this.roomManager, profile, (roomId) =>
-        this.broadcastSnapshot(roomId),
-      ),
+    const privateRoomFile = stores.privateRoomFile;
+    const almanacDirectory = options.temporaryOnly
+      ? undefined
+      : process.env.PERSONAL_ALMANAC_DIRECTORY?.trim() ||
+        (privateRoomFile ? `${privateRoomFile}.almanac` : undefined);
+    this.accountHttp = new AccountHttpController(
+      this.accountBackend,
+      this.logger,
+      (profile) =>
+        syncAccountProfileAcrossRooms(this.roomManager, profile, (roomId) =>
+          this.broadcastSnapshot(roomId),
+        ),
+      almanacDirectory
+        ? {
+            store: new PersonalAlmanacStore(almanacDirectory),
+            line: async (userId, date, profile, roll, roomId) => {
+              const reports = await this.dailyRoomReports;
+              const now = Date.parse(`${date}T20:00:00+08:00`);
+              const games = reports.getFamiliarAccountGames(userId, now);
+              const peers = roomId
+                ? this.roomManager.getRoom(roomId)?.peers.listConnectedPeers()
+                : undefined;
+              const isInRoom = peers?.some((peer) => peer.userId === userId);
+              const recent =
+                roomId && isInRoom
+                  ? reports
+                      .getChronicleDates(roomId, now)
+                      .slice(0, 7)
+                      .map(({ date }) => reports.getChronicleDay(roomId, now, date))
+                  : [];
+              return personalAlmanacLine(
+                profile,
+                roll,
+                games,
+                roomChronicleAdvice(date, recent, {}),
+              );
+            },
+          }
+        : undefined,
     );
     const isSecureRequest = (request: IncomingMessage) =>
       this.accountHttp.isSecure(request) || this.accountHttp.insecureDevelopmentConnection;
-    const privateRoomFile = stores.privateRoomFile;
     this.roomDirectory = PrivateRoomDirectory.open(privateRoomFile).then((directory) => {
       this.directory = directory;
       return directory;
@@ -230,6 +267,7 @@ export class SignalingServer extends EventEmitter {
         isConfigured: () => this.cloudAi?.textService.isConfigured() ?? false,
         execute: (request, signal) => this.cloudAi.textService.execute(request, signal),
       },
+      options.temporaryOnly ? undefined : this.dailyRoomReports,
     );
     this.cloudAi = new CloudAiRuntime(
       this.dailyRoomReports,
@@ -243,7 +281,7 @@ export class SignalingServer extends EventEmitter {
     this.cloudAi.configureHttp(this.accountBackend, isSecureRequest);
     this.chronicle.configure(
       options.chronicleServices ?? this.cloudAi,
-      (roomId) => this.broadcastSnapshot(roomId),
+      (roomId, chronicleStopped) => this.broadcastSnapshot(roomId, chronicleStopped),
       this.dailyRoomReports,
       (roomId) => this.roomMemories.speakerNames(roomId),
     );
@@ -334,7 +372,7 @@ export class SignalingServer extends EventEmitter {
         phoneMicSessions: this.phoneMicBridge.activeSessions,
         maxRoomMembers: this.roomManager.getMaxRoomMembers(),
         occupiedAvatarIds: [...getOccupiedAvatarIds(this.roomManager.getRoom(DEFAULT_CHANNEL_ID))],
-        droppedRealtimeMessages: this.droppedRealtimeMessages,
+        droppedRealtimeMessages: this.sender.droppedRealtimeMessages,
         cloudAiConfigured: this.cloudAi.isConfigured(),
         accountConfigured: this.accountBackend.configured,
         guestAllowed: this.accountHttp.guestAllowed,
@@ -457,6 +495,7 @@ export class SignalingServer extends EventEmitter {
       }
     }
 
+    this.roomMemories.startChronicleMemory();
     this.heartbeatTimer = setInterval(() => {
       this.temporary.sweep();
       for (const stale of this.roomManager.collectStalePeers()) {
@@ -732,7 +771,10 @@ export class SignalingServer extends EventEmitter {
     const withdrawingReplay =
       message.type === "replay_control" &&
       (message.action === "revoke" || message.action === "stop");
-    if (!this.consumeRateLimit(socket, session, message.type) && !withdrawingReplay) {
+    if (
+      !this.consumeRateLimit(socket, session, signalRateLimitKey(message)) &&
+      !withdrawingReplay
+    ) {
       if (message.type === "chronicle_audio") {
         this.safeSend(socket, {
           type: "chronicle_state",
@@ -740,6 +782,15 @@ export class SignalingServer extends EventEmitter {
           chunkId: message.chunkId,
           error: "chronicle_busy",
           state: this.chronicle.sessions.snapshot(session.roomId, session.peerId),
+        });
+      }
+      if (message.type === "chronicle_archive_request") {
+        this.safeSend(socket, {
+          type: "chronicle_archive",
+          roomId: session.roomId,
+          requestId: message.requestId,
+          complete: true,
+          error: "chronicle_busy",
         });
       }
       if (message.type === "chat_message") {
@@ -770,7 +821,19 @@ export class SignalingServer extends EventEmitter {
     )
       return;
     this.roomManager.getRoom(session.roomId)?.peers.updateHeartbeat(session.peerId);
-    if (this.cloudAi.handleSignal(socket, authoritative, this.safeSend.bind(this, socket))) return;
+    if (authoritative.type === "cloud_ai_request" || authoritative.type === "cloud_ai_cancel") {
+      const identity = this.socketIdentities.get(socket);
+      const budget =
+        identity?.kind === "account"
+          ? `account:${identity.userId}`
+          : `guest:${this.socketAddresses.get(socket) ?? "unknown"}`;
+      return void this.cloudAi.handleSignal(
+        socket,
+        authoritative,
+        this.safeSend.bind(this, socket),
+        budget,
+      );
+    }
 
     if (authoritative.type === "replay_control") {
       const room = this.roomManager.getRoom(session.roomId);
@@ -786,26 +849,8 @@ export class SignalingServer extends EventEmitter {
       );
       return;
     }
-    if (authoritative.type === "chronicle_audio") {
-      const peer = this.roomManager.getRoom(session.roomId)?.peers.getPeer(session.peerId);
-      if (peer)
-        void this.chronicle.audio(authoritative, peer.nickname, this.safeSend.bind(this, socket));
+    if (this.chronicle.dispatch(socket, authoritative, this.roomManager, this.safeSend.bind(this)))
       return;
-    }
-    if (authoritative.type === "chronicle_control") {
-      const room = this.roomManager.getRoom(session.roomId);
-      this.chronicle.handle(
-        session.roomId,
-        session.peerId,
-        room?.peers.listConnectedPeers().map((peer) => peer.id),
-        authoritative,
-        (target, response) => {
-          const recipient = room?.peers.getPeer(target);
-          if (recipient) this.safeSend(recipient.socket, response);
-        },
-      );
-      return;
-    }
 
     switch (authoritative.type) {
       case "leave_channel":
@@ -1015,12 +1060,12 @@ export class SignalingServer extends EventEmitter {
       return;
     }
 
-    const requestedAvatarId = existingPeer?.avatarId ?? message.avatarId;
-    const occupiedAvatarIds = getOccupiedAvatarIds(existingRoom, message.peerId);
-    const availableAvatarIds = getAvailableAvatarIds(existingRoom, message.peerId);
-    const assignedAvatarId = occupiedAvatarIds.has(requestedAvatarId)
-      ? availableAvatarIds[0]
-      : requestedAvatarId;
+    const assignedAvatarId = assignRoomAvatar(
+      existingRoom,
+      message.peerId,
+      message.avatarId,
+      message.randomizeAvatar === true,
+    );
     if (!assignedAvatarId) {
       if (!existingPeer) this.sessionTokens.invalidate(message.roomId, message.peerId);
       this.safeSend(socket, {
@@ -1032,11 +1077,11 @@ export class SignalingServer extends EventEmitter {
       });
       return;
     }
-    if (assignedAvatarId !== requestedAvatarId) {
+    if (!message.randomizeAvatar && !existingPeer && assignedAvatarId !== message.avatarId) {
       this.logger?.("avatar assigned automatically", {
         roomId: message.roomId,
         peerId: message.peerId,
-        requestedAvatarId,
+        requestedAvatarId: message.avatarId,
         assignedAvatarId,
       });
     }
@@ -1074,8 +1119,7 @@ export class SignalingServer extends EventEmitter {
       isGuest: !accountIdentity,
       profileId: existingPeer?.profileId ?? authoritativeProfileId,
       nickname: authoritativeNickname,
-      avatarDataUrl: existingPeer?.avatarDataUrl,
-      avatarHash: existingPeer?.avatarHash,
+      ...normalizeAvatar(temporaryAdmission?.member.profile.avatarDataUrl),
       avatarId: assignedAvatarId,
       socket,
       isHost: temporaryAdmission?.room.adminMemberId === message.peerId,
@@ -1119,8 +1163,10 @@ export class SignalingServer extends EventEmitter {
     }
 
     const joinAck: JoinAckMessage = {
-      chronicleSupported: !this.options.temporaryOnly,
+      chronicleSupported: !temporaryRoom && !this.options.temporaryOnly,
       chronicleDay: temporaryRoom ? undefined : this.chronicle.day(),
+      chronicleArchiveSupported:
+        !temporaryRoom && !this.options.temporaryOnly && Boolean(this.chronicle.day()),
       replaySupported: !this.options.temporaryOnly,
       type: "join_ack",
       roomId: room.roomId,
@@ -1140,6 +1186,10 @@ export class SignalingServer extends EventEmitter {
     void this.sendChatHistory(socket, room.roomId);
     void this.sendRoomCollection(socket, room.roomId);
     this.broadcastSnapshot(message.roomId);
+    if (temporaryAdmission) {
+      this.sendAvatarsToPeer(socket, message.roomId);
+      this.broadcastAvatarUpdate(message.roomId, message.peerId);
+    }
     if (joinAck.chronicleDay) this.chronicle.sendHistory(socket, room.roomId);
   }
 
@@ -1190,7 +1240,11 @@ export class SignalingServer extends EventEmitter {
     }
     if (message.avatarId && getOccupiedAvatarIds(room, message.peerId).has(message.avatarId)) {
       const author = room.peers.getPeer(message.peerId);
-      const availableAvatarIds = getAvailableAvatarIds(room, message.peerId);
+      const availableAvatarIds = getAvailableAvatarIds(
+        room,
+        message.peerId,
+        LEGACY_ROOM_AVATAR_IDS,
+      ).slice(0, 5);
       this.logger?.("avatar update rejected", {
         roomId: message.roomId,
         peerId: message.peerId,
@@ -1230,7 +1284,6 @@ export class SignalingServer extends EventEmitter {
       musicActivity: normalizedMusicActivity,
     } = normalizeMemberActivity(message, room.peers.getPeer(message.peerId)?.gameName);
     const author = room.peers.getPeer(message.peerId);
-    const normalizedAvatar = normalizeAvatar(message.avatarDataUrl);
     const authoritativeNickname = author?.isGuest ? message.nickname : author?.displayName;
     room.peers.updateMemberState(message.peerId, {
       applicationAudioName: message.applicationAudioName?.trim().slice(0, 64),
@@ -1245,23 +1298,35 @@ export class SignalingServer extends EventEmitter {
       gameSession,
       musicActivity: normalizedMusicActivity,
       nickname: authoritativeNickname,
-      avatarDataUrl: normalizedAvatar.avatarDataUrl,
-      avatarHash: normalizedAvatar.avatarHash,
       avatarId: message.avatarId,
     });
     // member_state is a partial update. Speaking, mute and profile updates do
     // not carry gameName, so only an explicitly supplied gameName is allowed
     // to start, change or clear the persisted game session.
-    if (message.gameName !== undefined && !isTemporaryRoomSessionId(message.roomId)) {
-      void this.dailyRoomReports.then((store) =>
-        store.recordGame(
-          message.roomId,
-          room.peers.getPeer(message.peerId)?.profileId || message.peerId,
-          room.peers.getPeer(message.peerId)?.nickname || message.nickname || "朋友",
-          normalizedGameName,
-        ),
-      );
+    if (
+      !isTemporaryRoomSessionId(message.roomId) &&
+      (message.gameName !== undefined || gameSession?.phase === "in-game")
+    ) {
+      const member = room.peers.getPeer(message.peerId);
+      const identity = member?.profileId || message.peerId;
+      const nickname = member?.nickname || "朋友";
+      const now = Date.now();
+      void this.dailyRoomReports.then((store) => {
+        if (message.gameName !== undefined)
+          store.recordGame(message.roomId, identity, nickname, normalizedGameName, now);
+        if (gameSession?.phase === "in-game")
+          store.recordLeagueMatch(
+            message.roomId,
+            identity,
+            nickname,
+            gameSession,
+            message.gameMatchKey,
+            now,
+          );
+      });
     }
+    const needsAvatarSnapshot =
+      message.avatarId !== undefined && !CLASSIC_ROOM_AVATAR_IDS.includes(message.avatarId);
     const payload: MemberStateMessage = {
       applicationAudioName: message.applicationAudioName?.trim().slice(0, 64),
       type: "member_state",
@@ -1278,14 +1343,13 @@ export class SignalingServer extends EventEmitter {
       gameSession,
       musicActivity: normalizedMusicActivity,
       nickname: authoritativeNickname,
-      avatarId: message.avatarId,
+      // Old clients reject a member_state containing an unfamiliar avatar ID.
+      avatarId: needsAvatarSnapshot ? undefined : message.avatarId,
     };
     for (const peer of room.peers.listConnectedPeers()) {
       this.safeSend(peer.socket, payload);
     }
-    if (normalizedAvatar.avatarDataUrl) {
-      this.broadcastAvatarUpdate(message.roomId, message.peerId);
-    }
+    if (needsAvatarSnapshot) this.broadcastSnapshot(room.roomId);
   }
 
   private async acceptChatMessage(socket: WebSocket, message: ChatMessage): Promise<void> {
@@ -1601,26 +1665,16 @@ export class SignalingServer extends EventEmitter {
       }
     }
   }
-  private async sendDailyRoomReports(
-    socket: WebSocket,
-    message: RequestDailyRoomReportsMessage,
-  ): Promise<void> {
-    if (!isRoomAiScopeAllowed(message.roomId, message.targetRoomId)) {
-      this.safeSend(socket, {
-        type: "error",
-        code: "room_owner_required",
-        roomId: message.roomId,
-        message: "只能读取当前房间的记录。",
-      });
-      return;
-    }
-    const send = (reports: Awaited<ReturnType<typeof this.cloudAi.getDailyReports>>) => {
-      const room = this.roomManager.getRoom(message.roomId);
-      if (room?.peers.getPeer(message.peerId)?.socket !== socket) return;
-      const roomName = this.roomManager.getRoom(message.targetRoomId)?.roomName;
-      this.safeSend(socket, dailyRoomReportPayload(message, reports, roomName));
-    };
-    send(await this.cloudAi.getDailyReports(message.targetRoomId, send));
+  private sendDailyRoomReports(socket: WebSocket, message: RequestDailyRoomReportsMessage) {
+    return sendDailyRoomReports(message, {
+      send: (payload) => this.safeSend(socket, payload),
+      isCurrent: () =>
+        this.roomManager.getRoom(message.roomId)?.peers.getPeer(message.peerId)?.socket === socket,
+      roomName: () => this.roomManager.getRoom(message.targetRoomId)?.roomName,
+      getReports: (onUpdate) => this.cloudAi.getDailyReports(message.targetRoomId, onUpdate),
+      getGameLibrary: async (after) =>
+        (await this.dailyRoomReports).getGameLibrary(message.roomId, after),
+    });
   }
   private async publishRecordingRecap(
     socket: WebSocket,
@@ -1669,7 +1723,7 @@ export class SignalingServer extends EventEmitter {
     }
   }
 
-  private broadcastSnapshot(roomId: string): void {
+  private broadcastSnapshot(roomId: string, chronicleStopped = false): void {
     const room = this.roomManager.getRoom(roomId);
     this.chronicle.sync(roomId, room?.peers.listConnectedPeers().map((peer) => peer.id) ?? []);
     this.replay.consent.sync(roomId, room?.peers.listConnectedPeers().map((peer) => peer.id) ?? []);
@@ -1684,7 +1738,7 @@ export class SignalingServer extends EventEmitter {
       const payload = createRoomSnapshot(room, peer.id, serverTime);
       this.safeSend(peer.socket, payload);
       const chronicle = this.chronicle.sessions.snapshot(roomId, peer.id);
-      if (chronicle)
+      if (chronicle || chronicleStopped)
         this.safeSend(peer.socket, { type: "chronicle_state", roomId, state: chronicle });
       const replay = this.replay.consent.snapshot(roomId);
       if (replay) this.safeSend(peer.socket, { type: "replay_state", roomId, state: replay });
@@ -1738,18 +1792,12 @@ export class SignalingServer extends EventEmitter {
   }
 
   private sendAvatarsToPeer(socket: WebSocket, roomId: string): void {
-    if (roomId === "main") {
-      return;
-    }
+    if (roomId === "main") return;
     const room = this.roomManager.getRoom(roomId);
-    if (!room) {
-      return;
-    }
+    if (!room) return;
 
     for (const peer of room.peers.listPeers()) {
-      if (!peer.avatarDataUrl) {
-        continue;
-      }
+      if (!peer.avatarDataUrl) continue;
       this.safeSend(socket, {
         type: "avatar_update",
         roomId,
@@ -1763,9 +1811,7 @@ export class SignalingServer extends EventEmitter {
   private broadcastAvatarUpdate(roomId: string, peerId: string): void {
     const room = this.roomManager.getRoom(roomId);
     const member = room?.peers.getPeer(peerId);
-    if (!room || !member?.avatarDataUrl) {
-      return;
-    }
+    if (!room || !member?.avatarDataUrl) return;
 
     const payload: AvatarUpdateMessage = {
       type: "avatar_update",
@@ -1775,56 +1821,11 @@ export class SignalingServer extends EventEmitter {
       avatarDataUrl: member.avatarDataUrl,
     };
     for (const peer of room.peers.listConnectedPeers()) {
-      this.safeSend(peer.socket, payload);
+      if (peer.id !== peerId) this.safeSend(peer.socket, payload);
     }
   }
 
   private safeSend(socket: WebSocket, payload: SignalEnvelope): boolean {
-    if (socket.readyState !== WebSocket.OPEN) {
-      return false;
-    }
-
-    try {
-      if (socket.bufferedAmount > MAX_SOCKET_BUFFER_BYTES) {
-        this.logger?.("closing slow signaling client", {
-          bufferedAmount: socket.bufferedAmount,
-          type: payload.type,
-        });
-        socket.close(1013, "client_backpressure");
-        return false;
-      }
-
-      const isRealtimePayload = payload.type === "audio_chunk" || payload.type === "screen_frame";
-      if (isRealtimePayload && socket.bufferedAmount > MAX_REALTIME_SOCKET_BUFFER_BYTES) {
-        this.droppedRealtimeMessages += 1;
-        const now = Date.now();
-        if (now - this.lastBackpressureLogAt >= BACKPRESSURE_LOG_INTERVAL_MS) {
-          this.logger?.("dropping stale realtime payload for slow client", {
-            bufferedAmount: socket.bufferedAmount,
-            type: payload.type,
-            droppedRealtimeMessages: this.droppedRealtimeMessages,
-          });
-          this.lastBackpressureLogAt = now;
-        }
-        return false;
-      }
-
-      const serialized = JSON.stringify(payload);
-      if (Buffer.byteLength(serialized, "utf8") > MAX_SIGNALING_PAYLOAD_BYTES) {
-        this.logger?.("signaling send skipped because payload is too large", {
-          type: payload.type,
-          payloadBytes: Buffer.byteLength(serialized, "utf8"),
-        });
-        return false;
-      }
-      socket.send(serialized);
-      return true;
-    } catch (error) {
-      this.logger?.("signaling send failed", {
-        type: payload.type,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      return false;
-    }
+    return this.sender.send(socket, payload);
   }
 }

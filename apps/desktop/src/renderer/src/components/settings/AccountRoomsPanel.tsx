@@ -1,16 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import { RefreshCw, Settings2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import type { PrivateRoomInfo } from "@private-voice/shared";
 import { shanghaoCore } from "../../core/shanghaoCore";
 import { privateRoomErrorMessage } from "../../features/room/privateRoomMessages";
 import { useSettingsStore } from "../../store/settingsStore";
 import { useRoomStore } from "../../store/roomStore";
 import { Button } from "../base/Button";
-import { PrivateRoomIcon } from "../room/PrivateRoomIcon";
-import { roomIconStyle } from "../room/roomIconColors";
+import { AccountRoomRow } from "./AccountRoomRow";
 import { RoomManagementDialog } from "../room/RoomManagementDialog";
 /** Account-scoped directory; the current room store remains the live member source. */
-export const AccountRoomsPanel = ({ userId }: { userId: string }) => {
+export const AccountRoomsPanel = ({
+  userId,
+  onContentReady,
+}: {
+  userId: string;
+  onContentReady?: () => void;
+}) => {
   const serverUrl = useSettingsStore((state) => state.settings?.relayServerUrl);
   const activeRoom = useRoomStore((state) => state.room);
   const [rooms, setRooms] = useState<PrivateRoomInfo[]>([]);
@@ -20,6 +25,7 @@ export const AccountRoomsPanel = ({ userId }: { userId: string }) => {
   const [managedId, setManagedId] = useState<string>();
   const scope = `${serverUrl}|${userId}`;
   const [loadedScope, setLoadedScope] = useState("");
+  const [settledScope, setSettledScope] = useState("");
   const generation = useRef(0);
   useEffect(() => {
     const counter = generation;
@@ -38,12 +44,18 @@ export const AccountRoomsPanel = ({ userId }: { userId: string }) => {
         if (counter.current === owner) setError(privateRoomErrorMessage(error));
       })
       .finally(() => {
-        if (counter.current === owner) setLoading(false);
+        if (counter.current === owner) {
+          setLoading(false);
+          setSettledScope(scope);
+        }
       });
     return () => {
       counter.current++;
     };
   }, [scope, userId, revision]);
+  useLayoutEffect(() => {
+    if (settledScope === scope) onContentReady?.();
+  }, [onContentReady, scope, settledScope]);
   const visibleRooms = loadedScope === scope ? rooms : [];
   const managed = visibleRooms.find((room) => room.roomId === managedId);
   const isActive = Boolean(managed && managed.roomId === activeRoom.roomId);
@@ -81,27 +93,12 @@ export const AccountRoomsPanel = ({ userId }: { userId: string }) => {
       ) : visibleRooms.length ? (
         <div className="account-rooms-list">
           {visibleRooms.map((room) => (
-            <div className="account-room-row" key={room.roomId}>
-              <span className="account-room-icon" style={roomIconStyle(room.iconColor)}>
-                <PrivateRoomIcon icon={room.icon} className="size-full" />
-              </span>
-              <div className="account-room-copy">
-                <strong title={room.name}>{room.name}</strong>
-                <span>
-                  频道 {room.channelCode} · {room.onlineCount}/{room.capacity} 在线
-                </span>
-              </div>
-              <Button
-                variant="ghost"
-                className="account-room-action"
-                disabled={loading}
-                aria-label={`管理房间：${room.name}`}
-                onClick={() => setManagedId(room.roomId)}
-              >
-                <Settings2 className="size-3.5" aria-hidden="true" />
-                <span>管理</span>
-              </Button>
-            </div>
+            <AccountRoomRow
+              key={room.roomId}
+              room={room}
+              loading={loading}
+              onManage={() => setManagedId(room.roomId)}
+            />
           ))}
         </div>
       ) : (

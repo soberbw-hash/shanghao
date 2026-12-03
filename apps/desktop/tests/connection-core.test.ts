@@ -24,7 +24,7 @@ test("webrtc voice and screen transport adapt to weak networks", () => {
 
   assert.equal(peer.includes("useinbandfec=1"), true);
   assert.equal(peer.includes("usedtx=1"), true);
-  assert.equal(peer.includes("maxplaybackrate=32000"), true);
+  assert.equal(peer.includes("maxplaybackrate=48000"), true);
   assert.equal(peer.includes("maxaveragebitrate=24000"), true);
   assert.equal(peer.includes("NetworkAdaptationTier"), true);
   assert.equal(peer.includes("scaleResolutionDownBy"), true);
@@ -146,7 +146,7 @@ test("room client preserves peers and self-heals signaling and media indefinitel
 
 test("audio backpressure drops realtime frames instead of queueing stale audio", () => {
   const bridge = read("apps/desktop/src/main/signaling-client.ts");
-  const server = read("packages/signaling/src/server.ts");
+  const server = read("packages/signaling/src/signaling-send.ts");
   assert.equal(bridge.includes("bufferedAmount >= 512 * 1024"), true);
   assert.equal(bridge.includes("droppedByBackpressure"), true);
   assert.equal(bridge.includes("maxBufferedAmount"), true);
@@ -265,7 +265,7 @@ test("installer and updater quit paths clean background surfaces", () => {
   assert.equal(updates.includes("before-quit-for-update"), true);
   assert.equal(updates.includes("beforeInstall?.()"), true);
   assert.equal(updates.includes("autoUpdater.quitAndInstall(true, true)"), true);
-  assert.equal(updates.includes("autoUpdater.autoInstallOnAppQuit = false"), true);
+  assert.equal(updates.includes("autoUpdater.autoInstallOnAppQuit = true"), true);
   assert.equal(updates.includes('phase: "ready_to_restart"'), true);
   assert.equal(updates.includes("setBackgroundDownloadGuard"), true);
   assert.equal(updates.includes("download(manual = true)"), true);
@@ -370,6 +370,7 @@ test("native notifications and recording markers use main process IPC", () => {
   const room = read("apps/desktop/src/renderer/src/pages/RoomPage.tsx");
   const desktopNotices = read("apps/desktop/src/main/desktop-notifications.ts");
   assert.match(ipc, /showDesktopNotification\(/);
+  assert.match(ipc, /if \(room && room\.kind !== "chat" && foreground\) return/);
   assert.match(desktopNotices, /Notification\.isSupported\(\)/);
   assert.match(desktopNotices, /new Notification\(/);
   assert.equal(ipc.includes("silent: payload.silent === true"), true);

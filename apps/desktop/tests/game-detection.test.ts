@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -118,7 +118,7 @@ test("repository documentation lists every supported game", () => {
     path.resolve(process.cwd(), "../../docs/supported-activities.md"),
     "utf8",
   );
-  assert.equal(SUPPORTED_GAME_NAMES.length, 61);
+  assert.ok(documentation.includes(`## 游戏（${SUPPORTED_GAME_NAMES.length} 项）`));
   for (const gameName of SUPPORTED_GAME_NAMES) {
     assert.equal(
       documentation.includes(gameName),
@@ -364,7 +364,75 @@ test("game detection resolves the foreground PID and probes KK hosted process ev
   assert.equal(command.includes("ConvertTo-Json"), true);
 });
 
-test("bundled monitor artwork stays valid and newly detected games use a readable fallback", () => {
+test("new desktop games match their executables and keep sequels distinct", () => {
+  for (const [process, game] of [
+    ["ForzaHorizon4.exe", "极限竞速：地平线 4"],
+    ["ForzaHorizon5.exe", "极限竞速：地平线 5"],
+    ["ForzaHorizon6.exe", "极限竞速：地平线 6"],
+    ["BH3.exe", "崩坏3"],
+    ["7DaysToDie.exe", "七日杀"],
+    ["造梦西游：无双.exe", "造梦西游：无双"],
+    ["aimlab_tb.exe", "Aimlabs"],
+    ["Grounded.exe", "禁闭求生"],
+    ["Grounded2.exe", "禁闭求生 2"],
+    ["hollow_knight.exe", "空洞骑士"],
+    ["Hollow Knight Silksong.exe", "空洞骑士：丝之歌"],
+    ["left4dead.exe", "求生之路"],
+    ["left4dead2.exe", "求生之路 2"],
+    ["007FirstLight.exe", "007 初露锋芒"],
+    ["re9.exe", "生化危机：安魂曲"],
+    ["PBZ.exe", "影之刃零"],
+  ]) {
+    assert.equal(matchKnownGame([{ ProcessName: process }]), game);
+  }
+  assert.equal(matchKnownGame([{ ProcessName: "7dLauncher" }]), undefined);
+  for (const [process, path, game] of [
+    [
+      "forza_x64_release",
+      "C:\\Steam\\steamapps\\common\\ForzaHorizon4\\forza_x64_release.exe",
+      "极限竞速：地平线 4",
+    ],
+    [
+      "forza_x64_release",
+      "C:\\XboxGames\\Forza Horizon 5\\Content\\forza_x64_release.exe",
+      "极限竞速：地平线 5",
+    ],
+    [
+      "forza_x64_release",
+      "C:\\Steam\\steamapps\\common\\ForzaHorizon6\\forza_x64_release.exe",
+      "极限竞速：地平线 6",
+    ],
+    ["PEAK", "C:\\Steam\\steamapps\\common\\PEAK\\PEAK.exe", "PEAK"],
+    ["Sky", "C:\\Steam\\steamapps\\common\\Sky Children of the Light\\Sky.exe", "光·遇"],
+  ]) {
+    assert.equal(matchKnownGame([{ ProcessName: process, Path: path }]), game);
+    assert.equal(matchKnownGame([{ ProcessName: process }]), undefined);
+  }
+});
+
+test("all detected games have distinct high-resolution static artwork", () => {
+  const directory = fileURLToPath(
+    new URL("../src/renderer/src/assets/games/monitor-artwork/", import.meta.url),
+  );
+  const catalog = JSON.parse(readFileSync(path.join(directory, "catalog.json"), "utf8")) as Array<{
+    name: string;
+    id: string;
+  }>;
+  assert.deepEqual(catalog.map(({ name }) => name).sort(), [...SUPPORTED_GAME_NAMES].sort());
+  const ids = catalog.map(({ id }) => id);
+  assert.equal(new Set(ids).size, catalog.length);
+
+  for (const id of [...ids, "unknown"]) {
+    const artwork = readFileSync(path.join(directory, `${id}.webp`));
+    assert.equal(artwork.toString("ascii", 0, 4), "RIFF", id);
+    // A simple VP8 WebP contains one image. Animated WebP uses an extended header.
+    assert.equal(artwork.toString("ascii", 8, 16), "WEBPVP8 ", id);
+    assert.equal(artwork.readUInt16LE(26) & 0x3fff, 640, id);
+    assert.equal(artwork.readUInt16LE(28) & 0x3fff, 400, id);
+  }
+});
+
+test("game detection preserves its executable icon resolver", () => {
   const detectorSource = readFileSync(
     path.resolve(process.cwd(), "src/main/game-detection.ts"),
     "utf8",
@@ -372,77 +440,6 @@ test("bundled monitor artwork stays valid and newly detected games use a readabl
   const iconResolverSource = readFileSync(
     path.resolve(process.cwd(), "src/main/app-icon-resolver.ts"),
     "utf8",
-  );
-  const artworkComponentPath = fileURLToPath(
-    new URL("../src/renderer/src/components/room/GameMonitorContent.tsx", import.meta.url),
-  );
-  const artworkDirectory = fileURLToPath(
-    new URL("../src/renderer/src/assets/games/", import.meta.url),
-  );
-  const componentSource = readFileSync(artworkComponentPath, "utf8");
-  const artworkGuide = readFileSync(
-    path.join(artworkDirectory, "GAME_MONITOR_ART_GUIDE.md"),
-    "utf8",
-  );
-  const expectedArtwork = [
-    ["我的世界", "minecraft.png"],
-    ["王国保卫战", "kingdom-rush.jpg"],
-    ["杀戮尖塔", "slay-the-spire.jpg"],
-    ["星露谷物语", "stardew-valley-scene.webp"],
-    ["英雄联盟", "league-of-legends-scene.webp"],
-    ["无畏契约", "valorant.png"],
-    ["三角洲行动", "delta-force-scene.webp"],
-    ["CS2", "counter-strike-2.jpg"],
-    ["Dota 2", "dota-2.jpg"],
-    ["Apex 英雄", "apex-legends.jpg"],
-    ["绝地求生", "pubg.jpg"],
-    ["守望先锋", "overwatch-2.jpg"],
-    ["永劫无间", "naraka.jpg"],
-    ["原神", "genshin-impact.ico"],
-    ["崩坏：星穹铁道", "honkai-star-rail.ico"],
-    ["Fortnite", "fortnite.png"],
-    ["GTA V", "gta-v.jpg"],
-    ["彩虹六号：围攻", "rainbow-six-siege.jpg"],
-    ["怪物猎人", "monster-hunter.jpg"],
-    ["黑神话：悟空", "black-myth-wukong.jpg"],
-    ["失落城堡 2", "lost-castle-2.jpg"],
-    ["艾尔登法环", "elden-ring.jpg"],
-    ["双人成行", "it-takes-two.jpg"],
-    ["幻兽帕鲁", "palworld.jpg"],
-    ["胡闹厨房", "overcooked-2.jpg"],
-    ["荒野大镖客 2", "red-dead-redemption-2.jpg"],
-  ] as const;
-
-  for (const [gameName, filename] of expectedArtwork) {
-    assert.equal(componentSource.includes(gameName), true, `${gameName} is missing from catalog`);
-    assert.ok(statSync(path.join(artworkDirectory, filename)).size > 500);
-  }
-
-  const screenDirectory = path.join(artworkDirectory, "screens");
-  const screens = JSON.parse(
-    readFileSync(path.join(screenDirectory, "catalog.json"), "utf8"),
-  ) as Array<{ name: string; file: string; page: string }>;
-  assert.equal(screens.length, 60);
-  assert.equal(new Set(screens.map((screen) => screen.file)).size, screens.length);
-  for (const screen of screens) {
-    assert.ok(statSync(path.join(screenDirectory, screen.file)).size > 500);
-    assert.match(screen.page, /^https:\/\//);
-  }
-  assert.equal(componentSource.includes("Partial<Record<SupportedGameName"), true);
-  assert.equal(componentSource.includes("scene-game-monitor-label"), false);
-  assert.equal(componentSource.includes("gameScreenshotCatalog[gameName]"), true);
-  assert.equal(componentSource.includes("scene-game-screenshot"), true);
-  assert.equal(componentSource.includes("<GameMonitorScene"), false);
-  assert.equal(componentSource.includes("scene-game-identity"), true);
-  assert.equal(componentSource.includes("repeat: -1"), false);
-  assert.equal(componentSource.includes("shouldReduceMotion"), true);
-  assert.equal(artworkGuide.includes("110 × 70 CSS px"), true);
-  assert.equal(artworkGuide.includes("官方素材查找提示词"), true);
-  assert.equal(artworkGuide.includes("小屏二改提示词"), true);
-  assert.equal(artworkGuide.includes("两轮审核"), true);
-  assert.equal(
-    componentSource.includes("normalizePresenceGameIconDataUrl(gameName, iconDataUrl)"),
-    true,
   );
   assert.equal(
     detectorSource.includes(

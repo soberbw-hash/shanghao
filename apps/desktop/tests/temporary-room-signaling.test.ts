@@ -12,6 +12,7 @@ import {
   type TemporaryRoomAdmission,
 } from "../../../packages/shared/src/types/temporary-room.types";
 import { APP_BUILD_NUMBER, APP_PROTOCOL_VERSION, BUILT_IN_AVATAR_IDS } from "@private-voice/shared";
+import { temporaryAvatarPortrait } from "../../../packages/shared/src/constants/temporary-avatar-portraits";
 
 type Message = Record<string, unknown>;
 const next = (socket: WebSocket, match: (value: Message) => boolean): Promise<Message> =>
@@ -129,9 +130,11 @@ test("temporary device proof joins the existing media signaling and never persis
     }),
   );
   assert.equal((await forbidden).code, "temporary_membership_required");
+  const portrait = temporaryAvatarPortrait("ip-04");
+  assert.ok(portrait);
   const first = (await rpc(a.socket, {
     command: "create",
-    profile: { nickname: "甲" },
+    profile: { nickname: "甲", avatarDataUrl: portrait },
     proof: await a.proof(),
   })) as TemporaryRoomAdmission;
   assert.match(first.room.code, /^\d{8}$/);
@@ -146,10 +149,13 @@ test("temporary device proof joins the existing media signaling and never persis
   const second = (await rpc(b.socket, {
     command: "join",
     code: first.room.code,
-    profile: { nickname: "乙" },
+    profile: { nickname: "乙", avatarDataUrl: "data:image/png;base64,AAAA" },
     proof: await b.proof(resolved.sessionId),
   })) as TemporaryRoomAdmission;
+  assert.equal(second.member.profile.avatarDataUrl, undefined);
+  const avatar = next(b.socket, (value) => value.type === "avatar_update");
   await joinMedia(b.socket, second);
+  assert.equal((await avatar).avatarDataUrl, portrait);
   const chat = next(b.socket, (value) => value.type === "chat_message");
   const ack = next(a.socket, (value) => value.type === "chat_ack");
   a.socket.send(

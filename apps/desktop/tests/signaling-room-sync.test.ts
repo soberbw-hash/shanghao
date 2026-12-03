@@ -6,10 +6,16 @@ import {
   APP_BUILD_NUMBER,
   APP_PROTOCOL_VERSION,
   BUILT_IN_AVATAR_IDS,
+  encodeMemberAvailability,
   type BuiltInAvatarId,
 } from "@private-voice/shared";
-import { SignalingServer } from "@private-voice/signaling";
+import {
+  SignalingServer,
+  type ChannelSnapshotMessage,
+  type JoinAckMessage,
+} from "@private-voice/signaling";
 import { WebSocket } from "ws";
+import { encodeQuickMessageTarget } from "../src/renderer/src/features/chat/quickReplies";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -54,6 +60,7 @@ const joinChannel = (
   avatarId: BuiltInAvatarId = BUILT_IN_AVATAR_IDS[nextAvatarIndex++ % BUILT_IN_AVATAR_IDS.length]!,
   profileId?: string,
   roomId: "main" | "side" = "main",
+  randomizeAvatar?: true,
 ) => {
   socket.send(
     JSON.stringify({
@@ -68,6 +75,7 @@ const joinChannel = (
       protocolVersion: APP_PROTOCOL_VERSION,
       buildNumber: APP_BUILD_NUMBER,
       sessionToken,
+      randomizeAvatar,
     }),
   );
 };
@@ -161,6 +169,108 @@ test("main and side channels isolate content while sharing online counts", async
     mainOne.close();
     mainTwo.close();
     sideOne.close();
+    await server.close();
+  }
+});
+
+test("extended room characters remain compatible with older presence messages", async () => {
+  const server = new SignalingServer({ roomName: "角色选择" });
+  const port = await server.listen();
+  const socket = await openSocket(`ws://127.0.0.1:${port}`);
+  const peerId = "character-picker";
+  const snapshot = (avatarId: BuiltInAvatarId) =>
+    waitForMessage(
+      socket,
+      (value): value is { type: "channel_snapshot"; capybaraSupported?: true } => {
+        const payload = value as {
+          type?: string;
+          members?: { id: string; avatarId?: BuiltInAvatarId }[];
+        };
+        return (
+          payload.type === "channel_snapshot" &&
+          Boolean(
+            payload.members?.some((member) => member.id === peerId && member.avatarId === avatarId),
+          )
+        );
+      },
+    );
+  try {
+    const joined = snapshot("fox");
+    joinChannel(socket, peerId, "角色测试", undefined, "fox");
+    assert.equal((await joined).capybaraSupported, true);
+
+    for (const avatarId of ["capybara", "penguin", "otter", "owl"] as const) {
+      const presence = waitForMessage(
+        socket,
+        (value): value is { type: "member_state"; avatarId?: string } =>
+          (value as { type?: string; peerId?: string }).type === "member_state" &&
+          (value as { peerId?: string }).peerId === peerId,
+      );
+      const changed = snapshot(avatarId);
+      socket.send(JSON.stringify({ type: "member_state", roomId: "main", peerId, avatarId }));
+      assert.equal((await presence).avatarId, undefined);
+      assert.equal((await changed).capybaraSupported, true);
+    }
+  } finally {
+    socket.close();
+    await server.close();
+  }
+});
+
+test("random room joins avoid occupied characters and retain the draw on reconnect", async () => {
+  const server = new SignalingServer({ roomName: "随机角色" });
+  const url = `ws://127.0.0.1:${await server.listen()}`;
+  const sockets: WebSocket[] = [];
+  const join = async (
+    peerId: string,
+    requested: BuiltInAvatarId,
+    random: boolean,
+    sessionToken?: string,
+  ) => {
+    const socket = await openSocket(url);
+    sockets.push(socket);
+    const ack = waitForMessage(
+      socket,
+      (value): value is JoinAckMessage => (value as JoinAckMessage).type === "join_ack",
+    );
+    const snapshot = waitForMessage(
+      socket,
+      (value): value is ChannelSnapshotMessage =>
+        (value as ChannelSnapshotMessage).type === "channel_snapshot",
+    );
+    joinChannel(
+      socket,
+      peerId,
+      "新角色",
+      sessionToken,
+      requested,
+      undefined,
+      "main",
+      random ? true : undefined,
+    );
+    const [received, room] = await Promise.all([ack, snapshot]);
+    return {
+      received,
+      room,
+      avatar: room.members.find((member) => member.id === peerId)?.avatarId,
+    };
+  };
+  try {
+    assert.equal((await join("legacy-fox", "fox", false)).avatar, "fox");
+    const penguin = await join("legacy-compatible-test", "penguin", false);
+    assert.equal(penguin.avatar, "penguin");
+    const drawn = await join("randomized-guest", "fox", true);
+    assert.ok(drawn.avatar && BUILT_IN_AVATAR_IDS.includes(drawn.avatar));
+    assert.notEqual(drawn.avatar, "fox");
+    assert.notEqual(drawn.avatar, "penguin");
+    const reconnected = await join("randomized-guest", "panda", true, drawn.received.sessionToken);
+    assert.equal(reconnected.avatar, drawn.avatar);
+    assert.deepEqual(
+      new Set(reconnected.room.members.flatMap((member) => member.avatarId ?? [])),
+      new Set(["fox", "penguin", drawn.avatar]),
+    );
+  } finally {
+    sockets.forEach((socket) => socket.close());
     await server.close();
   }
 });
@@ -1643,6 +1753,43 @@ test("fixed channel broadcasts lightweight scene reactions", async () => {
       }),
     );
     assert.equal((await reactionPromise).emoji, "🔥");
+    for (let i = 0; i < 12; i += 1) {
+      first.send(
+        JSON.stringify({
+          type: "scene_reaction",
+          roomId: "main",
+          peerId: "fox",
+          targetPeerId: encodeMemberAvailability(i % 2 === 0 ? "eating" : "restroom"),
+          emoji: "👍",
+        }),
+      );
+    }
+    for (const [targetPeerId, emoji] of [
+      [encodeQuickMessageTarget("join"), "👍"],
+      ["shanghao-greet:v1:cat", "👍"],
+      ["shanghao-toss:v1:cat", "👍"],
+    ]) {
+      const gesture = waitForMessage(
+        second,
+        (payload): payload is { type: "scene_reaction"; peerId: string; emoji: string } =>
+          typeof payload === "object" &&
+          payload !== null &&
+          (payload as { type?: string }).type === "scene_reaction" &&
+          (payload as { targetPeerId?: string }).targetPeerId === targetPeerId,
+      );
+      first.send(
+        JSON.stringify({
+          type: "scene_reaction",
+          roomId: "main",
+          peerId: "fox",
+          targetPeerId,
+          emoji,
+        }),
+      );
+      const received = await gesture;
+      assert.equal(received.peerId, "fox");
+      assert.equal(received.emoji, emoji);
+    }
   } finally {
     first.close();
     second.close();

@@ -5,6 +5,7 @@ import { AiVoiceMemorySettingsCard } from "../../src/renderer/src/components/set
 import { MuteButton } from "../../src/renderer/src/components/audio/MuteButton";
 import { RecordingMarkerCue } from "../../src/renderer/src/components/settings/RecordingMarkerCue";
 import { UpdateModal } from "../../src/renderer/src/components/status/UpdateModal";
+import { useAccountStore } from "../../src/renderer/src/store/accountStore";
 import { useSettingsStore } from "../../src/renderer/src/store/settingsStore";
 import { SettingsPage } from "../../src/renderer/src/pages/SettingsPage";
 import "../../src/renderer/src/styles/index.css";
@@ -20,7 +21,7 @@ const waitForFixture = (name: string) =>
     : Promise.resolve();
 const snapshotReady = waitForFixture("fixture:ai-snapshot-ready");
 const providersReady = waitForFixture("fixture:ai-providers-ready");
-if (showUpdate)
+if (showUpdate) {
   useSettingsStore.setState({
     updateStatus: {
       phase: "downloading",
@@ -29,7 +30,21 @@ if (showUpdate)
       percent: 42,
       forceUpdate: true,
     },
+    installUpdate: async () => {
+      document.body.dataset.installRequested = "true";
+    },
   });
+  window.addEventListener("fixture:update-downloaded", () =>
+    useSettingsStore.setState({
+      updateStatus: {
+        phase: "ready_to_restart",
+        latestVersion: "9.0.0",
+        message: "新版已下载，退出上号后会自动安装。",
+        percent: 100,
+      },
+    }),
+  );
+}
 let providerReadFault = readError;
 window.addEventListener("fixture:provider-recovered", () => {
   providerReadFault = false;
@@ -42,6 +57,9 @@ let saved = {
 };
 window.desktopApi = {
   app: { writeLog: async () => {} },
+  cloudAiAdmin: { get: async () => undefined },
+  storage: { assetStudioStatus: async () => ({ installed: false, canInstall: false }) },
+  weather: { getSnapshot: async () => ({ source: "fallback" }) },
   recording: {
     list: async () => ({ directory: "", items: [], totalBytes: 0, quotaBytes: 0 }),
   },
@@ -110,10 +128,15 @@ const Fixture = () => {
   );
 };
 if (fullSettings) {
-  window.sessionStorage.setItem("shanghao.settings-section", "ai");
+  useAccountStore.setState({ snapshot: { status: "guest" } });
   const store = useSettingsStore.getState();
   useSettingsStore.setState({
-    settings: { ...store.settings!, aiTranscriptionProvider: "local" },
+    settings: {
+      ...store.settings!,
+      aiTranscriptionProvider: "local",
+      weatherLocationMode: "auto",
+      weatherManualCity: "",
+    },
     saveSettings: async (patch) => {
       const settings = { ...useSettingsStore.getState().settings!, ...patch };
       useSettingsStore.setState({ settings });

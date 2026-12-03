@@ -68,6 +68,7 @@ export const TemporaryChatPanel = ({
   alternateContentActive = !!alternateContent,
   contentTabId,
   focusedMessage,
+  composerVoice,
 }: {
   messages: ChatMessage[];
   chatInput: string;
@@ -95,6 +96,7 @@ export const TemporaryChatPanel = ({
   alternateContentActive?: boolean;
   contentTabId?: string;
   focusedMessage?: { messageId?: string };
+  composerVoice?: ReactNode;
 }) => {
   const pushToast = useAppStore((state) => state.pushToast);
   const audioSnapshot = useSyncExternalStore(
@@ -306,6 +308,14 @@ export const TemporaryChatPanel = ({
   };
 
   const handleQuickSend = (item: (typeof quickMessages)[number], source: HTMLButtonElement) => {
+    if (!canSend) {
+      pushToast({
+        tone: "warning",
+        title: "房间连接尚未恢复",
+        description: "恢复后就能发送快捷消息。",
+      });
+      return;
+    }
     const isPlayingMusic =
       item.preset.mediaType === "music" &&
       audioSnapshot.soundId === item.preset.soundId &&
@@ -563,6 +573,7 @@ export const TemporaryChatPanel = ({
                 }
               }}
             />
+            {composerVoice}
             <Button
               onClick={handleSend}
               disabled={!canSend || !hasDraft}

@@ -1,6 +1,12 @@
-import { createHash } from "node:crypto";
-import { BUILT_IN_AVATAR_IDS, type BuiltInAvatarId, type SceneZoneId } from "@private-voice/shared";
+import { createHash, randomInt } from "node:crypto";
+import {
+  BUILT_IN_AVATAR_IDS,
+  LEGACY_ROOM_AVATAR_IDS,
+  type BuiltInAvatarId,
+  type SceneZoneId,
+} from "@private-voice/shared";
 import type { SignalingRoom } from "./room-manager";
+import { temporaryAvatarPresetId } from "../../shared/src/constants/temporary-avatar-portraits";
 
 const SEAT_ZONES: SceneZoneId[] = ["gameDesk1", "gameDesk2", "gameDesk3", "gameDesk4", "gameDesk5"];
 
@@ -18,9 +24,28 @@ export const getOccupiedAvatarIds = (
 export const getAvailableAvatarIds = (
   room: SignalingRoom | undefined,
   excludingPeerId?: string,
+  pool: readonly BuiltInAvatarId[] = BUILT_IN_AVATAR_IDS,
 ): BuiltInAvatarId[] => {
   const occupied = getOccupiedAvatarIds(room, excludingPeerId);
-  return BUILT_IN_AVATAR_IDS.filter((avatarId) => !occupied.has(avatarId));
+  return pool.filter((avatarId) => !occupied.has(avatarId));
+};
+
+export const assignRoomAvatar = (
+  room: SignalingRoom | undefined,
+  peerId: string,
+  requested: BuiltInAvatarId,
+  randomize: boolean,
+): BuiltInAvatarId | undefined => {
+  const previous = room?.peers.getPeer(peerId)?.avatarId;
+  if (previous) return previous;
+  if (randomize) {
+    const available = getAvailableAvatarIds(room, peerId);
+    return available.length ? available[randomInt(available.length)] : undefined;
+  }
+  // Older clients depend on their requested character and the six-character fallback.
+  return getOccupiedAvatarIds(room, peerId).has(requested)
+    ? getAvailableAvatarIds(room, peerId, LEGACY_ROOM_AVATAR_IDS)[0]
+    : requested;
 };
 
 export const resolveSceneZone = (
@@ -42,6 +67,6 @@ export const resolveSceneZone = (
 export const normalizeAvatar = (
   avatarDataUrl?: string,
 ): { avatarDataUrl?: string; avatarHash?: string } => {
-  if (!avatarDataUrl || Buffer.byteLength(avatarDataUrl, "utf8") > 128 * 1024) return {};
+  if (!avatarDataUrl || !temporaryAvatarPresetId(avatarDataUrl)) return {};
   return { avatarDataUrl, avatarHash: createHash("sha256").update(avatarDataUrl).digest("hex") };
 };

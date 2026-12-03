@@ -53,7 +53,8 @@ app.whenReady().then(async () => {
         select.value=text;select.dispatchEvent(new Event('change',{bubbles:true}));
         const source=document.querySelector('[aria-label="语音转录模型来源"]');source.value=asr;source.dispatchEvent(new Event('change',{bubbles:true}));await pause(40);
         const panels=[...document.querySelectorAll('.ai-model-provider-panel')].map(p=>p.getBoundingClientRect());
-        check(Math.abs(panels[0].top-panels[1].top)<1&&Math.abs(panels[0].bottom-panels[1].bottom)<1,'model panels not aligned: '+text+'/'+asr);
+        check(Math.abs(panels[0].left-panels[1].left)<1&&Math.abs(panels[0].width-panels[1].width)<1&&panels[0].bottom<=panels[1].top+1,'provider rows not aligned: '+text+'/'+asr);
+        check(Math.abs(select.getBoundingClientRect().left-source.getBoundingClientRect().left)<1,'provider controls do not share a left edge');
       }
       window.dispatchEvent(new CustomEvent('shanghao:remote-audio-level',{detail:{peerId:'local-member',level:0.64}}));await pause(170);
       const meter=document.querySelector('.microphone-level-fill');
@@ -62,14 +63,14 @@ app.whenReady().then(async () => {
       check(meter.dataset.active==='false'&&meter.style.transform.includes('100'),'muting did not clear meter');
       await pause(2600);
       check(!document.querySelector('.recording-marker-cue'),'marker cue did not expire while paused');
-      return {passed:true,customApiSelectable:true,providerFormsUnified:true,providerSaveCommitted:true,providerKeyIsolation:true,equalHeightCombinations:6,localMeter:true,mutedMeterHidden:true,clockUnits:true,transientMarker:true};
+      return {passed:true,customApiSelectable:true,providerFormsUnified:true,providerSaveCommitted:true,providerKeyIsolation:true,alignedRowCombinations:6,localMeter:true,mutedMeterHidden:true,clockUnits:true,transientMarker:true};
     })()`,
       true,
     );
     await view.webContents.executeJavaScript(`(()=>{
       const text=document.querySelector('select[aria-label="文本整理与问答模型"]');text.value='cloud';text.dispatchEvent(new Event('change',{bubbles:true}));
       const asr=document.querySelector('[aria-label="语音转录模型来源"]');asr.value='hybrid';asr.dispatchEvent(new Event('change',{bubbles:true}));
-      document.querySelector('.ai-model-provider-grid').scrollIntoView({block:'center'});
+      document.querySelector('.ai-model-provider-list').scrollIntoView({block:'center'});
     })()`);
     await new Promise((resolve) => setTimeout(resolve, 200));
     await fs.writeFile(
@@ -83,7 +84,7 @@ app.whenReady().then(async () => {
       const model=document.querySelector('[aria-label="本地辅助模型"]'),style=getComputedStyle(model);
       const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');ctx.font=style.font;
       return {noOverflow:document.documentElement.scrollWidth<=innerWidth,
-        equalHeight:Math.abs(panels[0].bottom-panels[1].bottom)<1&&Math.abs(panels[0].top-panels[1].top)<1,
+        alignedRows:Math.abs(panels[0].width-panels[1].width)<1&&panels[0].bottom<=panels[1].top+1,
         modelLabelFits:ctx.measureText(model.selectedOptions[0].textContent).width<=model.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-20};
     })()`);
     if (!Object.values(narrow).every(Boolean))
@@ -144,7 +145,7 @@ app.whenReady().then(async () => {
     })()`);
     view.setContentSize(1120, 630);
     await view.loadURL(
-      `${process.env.SHANGHAO_TEST_ORIGIN ?? "http://127.0.0.1:5173"}/@fs/${file}?full-settings`,
+      `${process.env.SHANGHAO_TEST_ORIGIN ?? "http://127.0.0.1:5173"}/@fs/${file}?full-settings&settingsSection=ai`,
     );
     result.settingsNavigation = await view.webContents.executeJavaScript(`(async()=>{
       const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -177,7 +178,20 @@ app.whenReady().then(async () => {
         throw Error('legacy offline configuration changed the usual choices or its active mode');
       source.value='hybrid';source.dispatchEvent(new Event('change',{bubbles:true}));
       await wait(()=>find('[aria-label="本地辅助模型"]')?.value==='qwen3-asr-0.6b-force','hybrid mode did not reveal the balanced model');
-      [...nav.querySelectorAll('button')].find(b=>b.textContent==='关于上号').click();
+      const section=label=>[...nav.querySelectorAll('button')].find(b=>b.textContent===label);
+      const content=()=>find('.settings-section-motion:not([hidden])');
+      section('账号').click();
+      await wait(()=>content()?.textContent.includes('当前为开发访客'),'Account settings did not render');
+      section('AI 功能').click();
+      section('关于上号').click();
+      await wait(()=>section('关于上号').getAttribute('aria-current')==='page','rapid switches did not settle on About');
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        !content().getAnimations().some(({effect})=>{
+          const frames=effect.getKeyframes();
+          return frames.length===2 && Number(frames[0].opacity)<1 &&
+            Number(frames[1].opacity)===1 && frames.every(frame=>frame.transform===undefined);
+        }))
+        throw Error('settings content did not animate on section change');
       await wait(admin,'administrator controls were not moved to About');
       admin().click();
       await wait(()=>document.body.textContent.includes('上传密钥文件'),'admin key gate missing');
@@ -189,7 +203,12 @@ app.whenReady().then(async () => {
     );
     const geometry = await view.webContents.executeJavaScript(`(async()=>{
       const find=(selector)=>document.querySelector(selector);
+      for(let i=0;i<80&&!find('input[aria-label="聊天消息"]');i++)await new Promise(r=>setTimeout(r,50));
+      if(find('.update-modal-surface'))throw Error('background download opened the update prompt');
+      window.dispatchEvent(new Event('fixture:update-downloaded'));
       for(let i=0;i<80&&!find('.update-modal-surface');i++)await new Promise(r=>setTimeout(r,50));
+      const buttons=find('.update-modal-surface').querySelectorAll('button');
+      if(buttons.length!==1||buttons[0].textContent.trim()!=='重启并安装')throw Error('update prompt must offer only restart and install');
       await new Promise(r=>setTimeout(r,300));
       const center=(node)=>{const r=node.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};};
       const composer=find('input[aria-label="聊天消息"]'), point=center(composer);
@@ -226,6 +245,8 @@ app.whenReady().then(async () => {
       const box=document.querySelector('.update-modal-surface').getBoundingClientRect();
       if(document.querySelector('input[aria-label="聊天消息"]').value!=='x')throw Error('typing during update failed');
       if(box.x+box.width/2>${geometry.card.x - 60})throw Error('header did not drag the update card');
+      document.querySelector('.update-modal-surface button').click();
+      if(document.body.dataset.installRequested!=='true')throw Error('restart did not request installation');
       return true;
     })()`);
     console.log(JSON.stringify(result));

@@ -1,0 +1,43 @@
+.settings-section-viewport {
+  position: relative;
+  min-height: 0;
+}
+
+.settings-section-viewport.is-preparing > .settings-section-motion[inert] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.settings-section-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  color: var(--sg-ink-2);
+  font-size: 0.875rem;
+}
+
+.settings-section-loading svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--sg-blue-deep);
+  animation: settings-loading-spin 850ms linear infinite;
+}
+
+@keyframes settings-loading-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-section-loading svg {
+    animation: none;
+  }
+}

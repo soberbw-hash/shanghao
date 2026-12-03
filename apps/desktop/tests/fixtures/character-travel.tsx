@@ -2,7 +2,12 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AnimatePresence } from "framer-motion";
-import { MemberSpeakingState, type RoomMember, type SceneZoneId } from "@private-voice/shared";
+import {
+  isBuiltInAvatarId,
+  MemberSpeakingState,
+  type RoomMember,
+  type SceneZoneId,
+} from "@private-voice/shared";
 import { SceneCharacter } from "../../src/renderer/src/components/room/SceneCharacter";
 import { SceneWelcomeDoor } from "../../src/renderer/src/components/room/SceneWelcomeDoor";
 import { readRenderedScenePosition } from "../../src/renderer/src/features/voice-scene/characterMotionRuntime";
@@ -16,6 +21,8 @@ const member = {
   speakingState: MemberSpeakingState.Silent,
   joinedAt: "2026-09-16",
 } as RoomMember;
+const requestedAvatar = new URLSearchParams(location.search).get("avatar");
+const avatarId = isBuiltInAvatarId(requestedAvatar) ? requestedAvatar : "fox";
 const Harness = () => {
   const [zone, setZone] = useState<SceneZoneId>("gameDesk1");
   const [present, setPresent] = useState(true);
@@ -51,7 +58,7 @@ const Harness = () => {
           <SceneCharacter
             key="test"
             member={member}
-            avatarId="fox"
+            avatarId={avatarId}
             shouldReduceMotion={false}
             zone={zone}
             awayIndex={0}
@@ -137,6 +144,8 @@ const verify = async () => {
     "character pose images load",
   );
   let poseFrames = 0;
+  const seatingFrames = new Set<string>();
+  let stoodUp = false;
   let poseError = "";
   let observePoses = true;
   const checkPoseFrame = () => {
@@ -148,6 +157,11 @@ const verify = async () => {
         poseError ||= `pose disappearance: ${opacity.join(", ")}`;
       }
       poseFrames++;
+    }
+    const pose = document.querySelector<HTMLElement>(".walking-animal[data-seat-frame]");
+    if (pose) {
+      seatingFrames.add(pose.dataset.seatFrame!);
+      if (pose.closest(".phase-standing-up")) stoodUp = true;
     }
     requestAnimationFrame(checkPoseFrame);
   };
@@ -195,6 +209,9 @@ const verify = async () => {
   );
   observePoses = false;
   if (poseError || poseFrames < 10) throw new Error(poseError || "too few pose frames sampled");
+  if (["corgi", "panda", "capybara"].includes(avatarId) && (seatingFrames.size !== 4 || !stoodUp)) {
+    throw new Error(`incomplete seating poses: ${[...seatingFrames]}, standing: ${stoodUp}`);
+  }
 
   // A member can reconnect under the same scene identity before their exit
   // finishes. A late exit callback must not remove the returning character.
@@ -225,6 +242,9 @@ const verify = async () => {
     completedRoutes: 6,
     interruptions: 5,
     poseFrames,
+    avatarId,
+    seatingFrames: [...seatingFrames],
+    stoodUp,
     failureRecovery: true,
     quickReconnect: true,
     exit: true,

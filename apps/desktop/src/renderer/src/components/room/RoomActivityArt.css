@@ -1,0 +1,184 @@
+.team-island {
+  --activity-light: 0.94;
+  --activity-saturation: 0.91;
+  --activity-shadow: 39 61 98;
+}
+
+.team-island:is(
+  .weather-room-night,
+  .weather-room-phase-night,
+  .weather-room-default.ambient-night
+) {
+  --activity-light: 0.82;
+  --activity-saturation: 0.83;
+  --activity-shadow: 24 43 77;
+}
+
+.team-island:is(.weather-room-phase-dawn, .weather-room-phase-dusk) {
+  --activity-light: 0.91;
+  --activity-saturation: 0.87;
+}
+
+.workstation-activity-prop {
+  position: absolute;
+  z-index: 2;
+  left: 26%;
+  bottom: 32.5%;
+  display: block;
+  width: 14%;
+  aspect-ratio: 1.3;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.workstation-activity-prop[data-prop="tissue"] {
+  left: 22%;
+  width: 13.5%;
+  aspect-ratio: 1;
+}
+
+.workstation-activity-prop[data-prop="tissue"] img {
+  transform: translateY(9%);
+}
+
+.workstation-activity-prop[data-prop="tissue"]::before {
+  bottom: -6%;
+  width: 87%;
+  height: 24%;
+}
+
+.scene-workstation-art-frame:has(> .room-festival-prop.is-desk) > .workstation-activity-prop {
+  left: 85%;
+}
+
+.workstation-activity-prop::before,
+.room-character-restroom-floor-shadow {
+  position: absolute;
+  left: 51%;
+  bottom: -8%;
+  width: 105%;
+  height: 29%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse,
+    rgb(var(--activity-shadow, 39 61 98) / 48%),
+    rgb(var(--activity-shadow, 39 61 98) / 16%) 50%,
+    transparent 76%
+  );
+  content: "";
+  pointer-events: none;
+}
+
+.workstation-activity-prop img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: brightness(var(--activity-light, 0.94)) saturate(var(--activity-saturation, 0.91));
+}
+
+.room-character-restroom-stage {
+  --restroom-pose-height: 89px;
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.room-character-restroom-stage[data-ready] {
+  visibility: visible;
+}
+
+/* Keep the drawn proportions and match each character's usual seated height. */
+.room-character-restroom-stage[data-avatar="fox"] {
+  --restroom-pose-height: 98px;
+}
+
+.room-character-restroom-stage[data-avatar="cat"] {
+  --restroom-pose-height: 85px;
+}
+
+.room-character-restroom-stage:is([data-avatar="duck"], [data-avatar="panda"]) {
+  --restroom-pose-height: 86px;
+}
+
+.room-character-restroom-stage[data-avatar="corgi"] {
+  --restroom-pose-height: 98px;
+}
+
+.room-character-restroom-stage[data-avatar="capybara"] {
+  --restroom-pose-height: 93px;
+}
+
+.room-character-restroom-stage[data-avatar="otter"] {
+  --restroom-pose-height: 87px;
+}
+
+.room-character-restroom-stage[data-avatar="owl"] {
+  --restroom-pose-height: 91px;
+}
+
+.room-character-sprite[data-presence-action] .desk-animal-muted .desk-animal-body-rig {
+  filter: none;
+}
+
+.room-character-sprite:has(.room-character-restroom-avatar[data-ready])::after {
+  opacity: 0;
+}
+
+.room-character-restroom-floor-shadow {
+  left: 48%;
+  bottom: -5px;
+  width: 77px;
+  height: 17px;
+}
+
+.room-character-restroom-prop {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 81px;
+  height: 63px;
+  object-fit: contain;
+  object-position: center bottom;
+  transform-origin: 50% 100%;
+  transform: translateX(-50%);
+  filter: brightness(var(--activity-light, 0.94)) saturate(var(--activity-saturation, 0.91));
+}
+
+.room-character-restroom-stage::after {
+  position: absolute;
+  z-index: 1;
+  left: calc(50% - 5px);
+  bottom: 24px;
+  width: 33px;
+  height: 8px;
+  transform: translateX(-50%);
+  background: radial-gradient(ellipse, rgb(var(--activity-shadow) / 35%), transparent 72%);
+  content: "";
+}
+
+.room-character-restroom-avatar {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: 26px;
+  width: auto;
+  height: var(--restroom-pose-height);
+  transform: translateX(-50%);
+  opacity: 0;
+  filter: brightness(var(--room-character-light, 1)) saturate(var(--room-character-saturation, 1));
+}
+
+.room-character-restroom-avatar[data-ready] {
+  opacity: 1;
+}
+
+.room-character-sprite:has(.room-character-restroom-avatar[data-ready])
+  > .room-character-visual-layer {
+  visibility: hidden;
+}

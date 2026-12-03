@@ -6,14 +6,18 @@ import type {
   RoomMember,
   RoomCollectionItem,
   DailyRoomReport,
+  RoomGameLibraryPage,
   DailyRoomRecordingRecap,
   SceneZoneId,
   RoomChronicleDay,
+  RoomChronicleDateSummary,
+  RoomAlmanacAdvice,
 } from "@private-voice/shared";
 import {
   isAllowedNickname,
   isBuiltInAvatarId,
   isGameSessionActivity,
+  isGameMatchKey,
   isAsrGameLexiconEntry,
   type AsrGameLexiconEntry,
 } from "@private-voice/shared";
@@ -42,6 +46,8 @@ export type SignalEnvelope =
   | ChronicleAudioMessage
   | ChronicleStateMessage
   | ChronicleHistoryMessage
+  | ChronicleArchiveRequest
+  | ChronicleArchiveMessage
   | JoinChannelMessage
   | LeaveChannelMessage
   | HeartbeatMessage
@@ -113,6 +119,23 @@ export interface ChronicleHistoryMessage extends BaseMessage, RoomChronicleDay {
   /** First page after joining, or a reset at the server's midnight boundary. */
   replace?: true;
 }
+export interface ChronicleArchiveRequest extends BaseMessage {
+  type: "chronicle_archive_request";
+  roomId: string;
+  peerId: string;
+  requestId: string;
+  date?: string;
+}
+export interface ChronicleArchiveMessage extends BaseMessage {
+  type: "chronicle_archive";
+  roomId: string;
+  requestId: string;
+  complete: boolean;
+  day?: RoomChronicleDay;
+  dates?: RoomChronicleDateSummary[];
+  advice?: RoomAlmanacAdvice;
+  error?: "chronicle_unavailable" | "chronicle_busy";
+}
 export interface ChronicleAudioMessage extends BaseMessage {
   type: "chronicle_audio";
   roomId: string;
@@ -163,6 +186,7 @@ export interface JoinChannelMessage extends BaseMessage, VersionedMessage {
   profileId?: string;
   nickname: string;
   avatarId: BuiltInAvatarId;
+  randomizeAvatar?: true;
   sessionToken?: string;
 }
 
@@ -191,6 +215,7 @@ export interface JoinAckMessage extends BaseMessage, VersionedMessage {
   chronicleDay?: string;
   replaySupported?: boolean;
   chronicleSupported?: boolean;
+  chronicleArchiveSupported?: boolean;
   type: "join_ack";
   roomId: string;
   peerId: string;
@@ -213,6 +238,7 @@ export interface RoomSnapshotMessage extends BaseMessage, VersionedMessage {
   roomName: string;
   privateRoom?: import("@private-voice/shared").PrivateRoomInfo;
   members: RoomMember[];
+  capybaraSupported?: true;
   revision: number;
   serverTime: number;
 }
@@ -276,6 +302,8 @@ export interface MemberStateMessage extends BaseMessage {
   gameName?: string;
   gameIconDataUrl?: string | null;
   gameSession?: import("@private-voice/shared").GameSessionActivity | null;
+  /** Optional evidence for the relay. Never broadcast as peer presence. */
+  gameMatchKey?: string;
   musicActivity?: MusicActivity | null;
   nickname?: string;
   avatarDataUrl?: string;
@@ -351,6 +379,7 @@ export interface RequestDailyRoomReportsMessage extends BaseMessage {
   roomId: string;
   peerId: string;
   targetRoomId: string;
+  gameLibraryAfter?: string;
 }
 
 export interface DailyRoomReportsMessage extends BaseMessage {
@@ -358,6 +387,7 @@ export interface DailyRoomReportsMessage extends BaseMessage {
   roomId: string;
   targetRoomId: string;
   reports: DailyRoomReport[];
+  gameLibrary?: RoomGameLibraryPage;
 }
 
 export interface PublishRecordingRecapMessage extends BaseMessage {
@@ -723,6 +753,7 @@ export const isSignalEnvelope = (value: unknown): value is SignalEnvelope => {
         isIdentifier(value.channelId, 64) &&
         isValidNickname(value.nickname) &&
         isBuiltInAvatarId(value.avatarId) &&
+        (value.randomizeAvatar === undefined || value.randomizeAvatar === true) &&
         (value.appVersion === undefined || isText(value.appVersion, 32)) &&
         isText(value.protocolVersion, 32) &&
         isText(value.buildNumber, 64) &&
@@ -813,6 +844,7 @@ export const isSignalEnvelope = (value: unknown): value is SignalEnvelope => {
         (value.gameSession === undefined ||
           value.gameSession === null ||
           isGameSessionActivity(value.gameSession)) &&
+        (value.gameMatchKey === undefined || isGameMatchKey(value.gameMatchKey)) &&
         (value.gameIconDataUrl === undefined ||
           value.gameIconDataUrl === null ||
           isActivityIconDataUrl(value.gameIconDataUrl)) &&
@@ -844,6 +876,14 @@ export const isSignalEnvelope = (value: unknown): value is SignalEnvelope => {
           (isIdentifier(value.sessionId, 64) &&
             Number.isSafeInteger(value.epoch) &&
             Number(value.epoch) > 0))
+      );
+    case "chronicle_archive_request":
+      return (
+        hasRoom(value) &&
+        hasPeer(value) &&
+        isIdentifier(value.requestId, 64) &&
+        (value.date === undefined ||
+          (typeof value.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.date)))
       );
     case "chronicle_control":
       return (
@@ -897,13 +937,34 @@ export const isSignalEnvelope = (value: unknown): value is SignalEnvelope => {
         isIntegerInRange(value.counts.side, 0, 5)
       );
     case "request_daily_room_reports":
-      return hasRoom(value) && hasPeer(value) && isStoredRoomId(value.targetRoomId);
+      return (
+        hasRoom(value) &&
+        hasPeer(value) &&
+        isStoredRoomId(value.targetRoomId) &&
+        (value.gameLibraryAfter === undefined || isText(value.gameLibraryAfter, 64, true))
+      );
     case "daily_room_reports":
       return (
         hasRoom(value) &&
         isStoredRoomId(value.targetRoomId) &&
         Array.isArray(value.reports) &&
-        value.reports.length <= 14
+        value.reports.length <= 14 &&
+        (value.gameLibrary === undefined ||
+          (isRecord(value.gameLibrary) &&
+            Array.isArray(value.gameLibrary.games) &&
+            value.gameLibrary.games.length <= 256 &&
+            value.gameLibrary.games.every(
+              (entry) =>
+                isRecord(entry) &&
+                typeof entry.name === "string" &&
+                entry.name.trim().length > 0 &&
+                entry.name.length <= 64 &&
+                typeof entry.firstPlayedDate === "string" &&
+                /^\d{4}-\d{2}-\d{2}$/.test(entry.firstPlayedDate) &&
+                typeof entry.lastPlayedDate === "string" &&
+                /^\d{4}-\d{2}-\d{2}$/.test(entry.lastPlayedDate),
+            ) &&
+            (value.gameLibrary.nextAfter === undefined || isText(value.gameLibrary.nextAfter, 64))))
       );
     case "publish_recording_recap":
       return (

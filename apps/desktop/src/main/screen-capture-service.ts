@@ -1,9 +1,21 @@
-import { BrowserWindow, desktopCapturer, screen, type DesktopCapturerSource } from "electron";
+import {
+  BrowserWindow,
+  desktopCapturer,
+  nativeImage,
+  screen,
+  type DesktopCapturerSource,
+} from "electron";
 
 import type { ScreenCaptureSourceDescriptor } from "@private-voice/shared";
 
 import { platformService } from "./platform/PlatformService";
 import { RemoteControlCapture } from "./remote-control-capture";
+import { queryScreenSourcesInChild } from "./screen-source-process";
+import {
+  describeScreenSources,
+  enumerateScreenSources,
+  type ScreenSourceQuery,
+} from "./screen-source-enumeration";
 
 type Log = (
   level: "info" | "warn" | "error",
@@ -28,6 +40,9 @@ export class ScreenCaptureService {
     private readonly log?: Log,
     private readonly getSources: typeof desktopCapturer.getSources = (options) =>
       desktopCapturer.getSources(options),
+    private readonly queryInChild?: (
+      query: ScreenSourceQuery,
+    ) => Promise<ScreenCaptureSourceDescriptor[]>,
   ) {}
 
   get capabilities() {
@@ -55,42 +70,20 @@ export class ScreenCaptureService {
 
   async listSources(withPreviews = true): Promise<ScreenCaptureSourceDescriptor[]> {
     if (!this.capabilities.supported) return [];
-    const sources = await this.waitForSources(withPreviews);
-
-    const screenSourceIds = sources
-      .filter((source) => source.id.startsWith("screen:"))
-      .map((source) => source.id);
-    const appWindowSourceIds = new Set(
-      BrowserWindow.getAllWindows().flatMap((window) => {
-        try {
-          return [window.getMediaSourceId()];
-        } catch {
-          return [];
-        }
-      }),
-    );
-
-    const visibleSources = sources
-      .filter((source) => source.id.startsWith("screen:") || !appWindowSourceIds.has(source.id))
-      .sort(
-        (left, right) =>
-          Number(right.id.startsWith("screen:")) - Number(left.id.startsWith("screen:")),
-      )
-      .slice(0, 24);
-    return visibleSources.map((source) => {
-      const isScreen = source.id.startsWith("screen:");
-      const screenIndex = isScreen ? screenSourceIds.indexOf(source.id) + 1 : 0;
-      return {
-        id: source.id,
-        name: source.name.slice(0, 120),
-        kind: isScreen ? "screen" : "window",
-        displayId: source.display_id || undefined,
-        displayLabel: isScreen ? `显示器 ${Math.max(1, screenIndex)} · 全屏` : undefined,
-        thumbnailDataUrl: source.thumbnail.isEmpty() ? "" : source.thumbnail.toDataURL(),
-        appIconDataUrl:
-          source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.toDataURL() : undefined,
-      } satisfies ScreenCaptureSourceDescriptor;
+    const excludedWindowIds = BrowserWindow.getAllWindows().flatMap((window) => {
+      try {
+        return [window.getMediaSourceId()];
+      } catch {
+        return [];
+      }
     });
+    const query = { withPreviews, excludedWindowIds };
+    const queryInChild = this.queryInChild;
+    return this.queueEnumeration(async () =>
+      queryInChild
+        ? queryInChild(query)
+        : describeScreenSources(await enumerateScreenSources(this.getSources, withPreviews), query),
+    );
   }
 
   async resolveRequestedSource(
@@ -98,49 +91,46 @@ export class ScreenCaptureService {
   ): Promise<DesktopCapturerSource | undefined> {
     // Re-enumerate at capture time: HWNDs and display handles can disappear after the picker opens.
     // Retrying a failed capture must not keep returning the exact same stale native source object.
-    const sources = await this.waitForSources(false);
-    const selected = sources.find((source) => source.id === requestedSourceId);
+    const queryInChild = this.queryInChild;
+    const selected = await this.queueEnumeration(async () => {
+      if (!queryInChild) {
+        const sources = await enumerateScreenSources(this.getSources, false);
+        return sources.find((source) => source.id === requestedSourceId);
+      }
+      const sources = await queryInChild({ selectedId: requestedSourceId });
+      const source = sources.find((entry) => entry.id === requestedSourceId);
+      if (!source) return undefined;
+      // Electron resolves the selected native source from its fresh ID.
+      const emptyImage = nativeImage.createEmpty();
+      return {
+        id: source.id,
+        name: source.name,
+        display_id: source.displayId ?? "",
+        thumbnail: emptyImage,
+        appIcon: emptyImage,
+      };
+    });
 
     if (!selected) {
       this.log?.("error", "Requested screen share source is no longer available", {
         requestedSourceId,
-        sourceCount: sources.length,
       });
     }
     return selected;
   }
 
-  private enumerate(withThumbnails: boolean, fetchWindowIcons = withThumbnails) {
+  private queueEnumeration<T>(enumerate: () => Promise<T>): Promise<T> {
     // Windows preview enumeration starts temporary video capturers. Let them
     // finish before resolving a live capture request for the selected display.
-    const pending = this.enumerationSettled.then(() =>
-      this.getSources({
-        types: ["screen", "window"],
-        thumbnailSize: withThumbnails ? { width: 320, height: 180 } : { width: 0, height: 0 },
-        fetchWindowIcons,
-      }),
-    );
+    const pending = this.enumerationSettled.then(enumerate);
     this.enumerationSettled = pending.catch(() => undefined);
     return pending;
   }
-
-  private async waitForSources(
-    withThumbnails: boolean,
-    fetchWindowIcons = withThumbnails,
-  ): Promise<DesktopCapturerSource[]> {
-    let lastError: unknown;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const sources = await this.enumerate(withThumbnails, fetchWindowIcons);
-        if (sources.length > 0) return sources;
-      } catch (error) {
-        lastError = error;
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
-    }
-    if (lastError) throw lastError;
-    return [];
-  }
 }
 
-export const screenCaptureService = new ScreenCaptureService();
+export const screenCaptureService = new ScreenCaptureService(
+  undefined,
+  undefined,
+  // Electron's Windows source discovery blocks its calling browser thread.
+  platformService.isWindows ? queryScreenSourcesInChild : undefined,
+);

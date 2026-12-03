@@ -9,6 +9,7 @@ const testEntry = process.env.ASSET_STUDIO_TEST_ENTRY === "1";
 const profile = testEntry ? path.join(isolatedRoot, "ShangHaoAssetStudio") : isolatedRoot;
 const root =
   process.env.ASSET_STUDIO_TEST_ROOT || path.join(os.homedir(), "Desktop", "上号素材审核");
+const sharedAssetsDirectory = process.env.ASSET_STUDIO_TEST_SHARED_ASSETS;
 const entryPackage = JSON.parse(
   require("node:fs").readFileSync(path.join(root, "package.json"), "utf8"),
 );
@@ -72,7 +73,21 @@ if (testEntry) {
   require(path.resolve(root, "../app.asar/dist-electron/main/index.cjs"));
   Module._load = originalLoad;
   console.log("Packaged profile:", app.getPath("userData"));
-} else require(path.join(root, "desktop.cjs")).startStudio({ root, profile, show: false });
+} else {
+  require(path.join(root, "desktop.cjs")).startStudio({
+    root,
+    profile,
+    show: false,
+    openContent: sharedAssetsDirectory
+      ? async () => ({
+          directory: root,
+          sharedAssetsDirectory,
+          markOpened: async () => {},
+          release: async () => {},
+        })
+      : undefined,
+  });
+}
 const delay = () => new Promise((resolve) => setTimeout(resolve, 25));
 const waitFor = async (check) => {
   for (let i = 0; i < 600; i++) {
@@ -150,24 +165,25 @@ app
       "Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>true});Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});window.dispatchEvent(new Event('focus'))",
     );
     const tab = async (label) => {
-      const index = [
-        "品牌图标",
-        "房间组件",
-        "天气效果",
-        "角色动作",
-        "游戏显示器",
-        "账号头像",
-        "音频包",
-        "原始素材",
-      ].indexOf(label);
-      assert.ok(index >= 0, "only known review categories may be selected");
-      await run(`document.querySelectorAll('.review-tabs button')[${index}].click()`);
+      assert.ok(
+        await run(`(() => {
+        const button = [...document.querySelectorAll('.review-tabs button')]
+          .find((item) => item.textContent.trim() === ${JSON.stringify(label)});
+        button?.click();
+        return !!button;
+      })()`),
+        "only known review categories may be selected",
+      );
       await delay();
     };
     const select = async (label, value) => {
       const source = new Map([
         ["天气昼夜", "document.querySelector('select[aria-label=\"天气昼夜\"]')"],
         ["角色动作", "document.querySelector('select[aria-label=\"角色动作\"]')"],
+        [
+          "图片分类",
+          "Array.from(document.querySelectorAll('.review-controls label')).find(x => x.textContent.startsWith('图片分类')).querySelector('select')",
+        ],
       ]).get(label);
       assert.ok(source, "only known preview controls may be selected");
       const options = await run(`Array.from(${source}.options).map(x=>x.value)`);
@@ -178,7 +194,28 @@ app
       );
       await delay();
     };
-    assert.equal(await run("document.querySelectorAll('.review-tabs button').length"), 8);
+    assert.equal(await run("document.querySelectorAll('.review-tabs button').length"), 10);
+    for (const [group, requiredLabels] of [
+      [
+        "节日布置",
+        ["水珠", "远山火把", "五色糯米饭", "窗外赛马", "锡林郭勒草原", "苗寨灯火", "跨年"],
+      ],
+      ["抽签黄历", ["宣纸签底图", "云月封签"]],
+    ]) {
+      const entries = manifest.assets.filter((asset) => asset.group === group);
+      await tab(group);
+      assert.equal(await run("document.querySelectorAll('.review-card').length"), entries.length);
+      for (const label of requiredLabels) {
+        assert.ok(
+          entries.some((entry) => entry.label.includes(label)),
+          label,
+        );
+      }
+      const images = await run(`Promise.all([...document.querySelectorAll('.review-grid img')]
+        .map(async (image) => { await image.decode(); return image.naturalWidth; }))`);
+      assert.ok(images.length === entries.length && images.every((width) => width > 0));
+      checks += requiredLabels.length + 2;
+    }
     await tab("音频包");
     assert.equal(
       await run("document.querySelectorAll('.review-audio-packs details').length"),
@@ -188,7 +225,9 @@ app
       await run("document.querySelectorAll('.review-audio-packs audio').length"),
       manifest.audioPacks.reduce((count, pack) => count + pack.clips.length, 0),
     );
-    checks += 3;
+    const clip = await run("document.querySelector('.review-audio-packs audio').src");
+    assert.ok((await fs.stat(require("node:url").fileURLToPath(clip))).isFile());
+    checks += 4;
     await tab("品牌图标");
     assert.equal(await run("document.querySelectorAll('.review-card').length"), 4);
     checks++;
@@ -197,8 +236,22 @@ app
     checks++;
     for (const phase of ["dawn", "day", "dusk", "night"]) {
       await select("天气昼夜", phase);
+      await waitFor(() =>
+        run(`Array.from(document.querySelectorAll('.review-grid .dynamic-weather-window')).every(x =>
+        !x.querySelector('[data-incoming]') && x.querySelector('.weather-landscape')?.naturalWidth > 0
+      )`),
+      );
       const scenes = await run(
-        "Array.from(document.querySelectorAll('.review-grid .dynamic-weather-window')).map(x=>({scene:Array.from(x.classList).find(c=>c.startsWith('weather-scene-')),phase:Array.from(x.classList).find(c=>c.startsWith('weather-phase-'))}))",
+        `Array.from(document.querySelectorAll('.review-grid .dynamic-weather-window')).map(x => ({
+          scene: Array.from(x.classList).find(c => c.startsWith('weather-scene-')),
+          phase: Array.from(x.classList).find(c => c.startsWith('weather-phase-')),
+          image: x.querySelector('.weather-landscape').currentSrc,
+          streaks: x.querySelectorAll('.weather-rain-layer span').length,
+          drops: x.querySelectorAll('.weather-rain-glass span').length,
+          motion: x.querySelector('.weather-rain-layer span') &&
+            getComputedStyle(x.querySelector('.weather-rain-layer span')).animationName,
+          lightning: !!x.querySelector('.weather-lightning'),
+        }))`,
       );
       assert.equal(scenes.length, 8);
       for (const scene of scenes) {
@@ -206,15 +259,30 @@ app
         checks++;
       }
       assert.equal(new Set(scenes.map((x) => x.scene)).size, 8);
-      checks++;
+      assert.equal(new Set(scenes.map((x) => x.image)).size, 8);
+      const light = scenes.find((x) => x.scene === "weather-scene-light_rain");
+      const heavy = scenes.find((x) => x.scene === "weather-scene-heavy_rain");
+      const storm = scenes.find((x) => x.scene === "weather-scene-thunderstorm");
+      assert.ok(
+        heavy.streaks > storm.streaks && storm.streaks > light.streaks && light.streaks > 0,
+      );
+      assert.ok(
+        [light, heavy, storm].every((x) => x.drops > 0 && x.motion === "weather-rain-fall"),
+      );
+      assert.deepEqual(
+        scenes.filter((x) => x.lightning),
+        [storm],
+      );
+      checks += 5;
     }
     await tab("角色动作");
-    assert.equal(await run("document.querySelectorAll('[data-preview-avatar]').length"), 5);
+    const avatarCount = 9;
+    assert.equal(await run("document.querySelectorAll('[data-preview-avatar]').length"), avatarCount);
     checks++;
     const actions = await run(
       "Array.from(document.querySelector('select[aria-label=\"角色动作\"]').options).map(x=>x.value)",
     );
-    assert.equal(actions.length, 18);
+    assert.equal(actions.length, 20);
     checks++;
     for (const action of actions.filter((value) => value !== "all")) {
       await select("角色动作", action);
@@ -225,17 +293,51 @@ app
         assert.ok(result.children > 0);
         checks++;
       }
+      if (action === "eating" || action === "phone") {
+        await waitFor(() =>
+          run(`document.querySelectorAll('.desk-animal-activity-pose[data-ready]').length === ${avatarCount}`),
+        );
+        const poses = await run(`(async () => {
+          const layers = [...document.querySelectorAll('[data-desk-action="${action}"] [data-action]')];
+          return await Promise.all(layers.map(async (layer) => {
+            const image = layer.querySelector('img');
+            await image.decode();
+            const style = getComputedStyle(image);
+            return {
+              source: image.src,
+              width: image.naturalWidth,
+              height: image.naturalHeight,
+              row: parseFloat(style.top),
+              animation: style.animationName,
+            };
+          }));
+        })()`);
+        assert.equal(poses.length, avatarCount);
+        assert.equal(new Set(poses.map((pose) => pose.source)).size, avatarCount);
+        for (const pose of poses) {
+          assert.equal(pose.width, 1152);
+          assert.equal(pose.height, 512);
+          assert.equal(pose.row < 0, action === "phone");
+          assert.match(
+            pose.animation,
+            action === "phone" ? /desk-animal-phone-pickup/ : /desk-animal-meal/,
+          );
+          checks++;
+        }
+        checks += 2;
+      }
     }
     await select("角色动作", "all");
+    const previewsPerAvatar = 19;
     assert.equal(
       await run("document.querySelectorAll('.review-grid [data-preview-avatar]').length"),
-      85,
+      avatarCount * previewsPerAvatar,
     );
     assert.equal(
       await run(
         "new Set(Array.from(document.querySelectorAll('.review-grid [data-preview-avatar]')).map(x=>x.dataset.previewAvatar+'-'+x.dataset.previewAction)).size",
       ),
-      85,
+      avatarCount * previewsPerAvatar,
     );
     await run(
       "Promise.all(Array.from(document.querySelectorAll('.review-grid img')).map(x=>x.decode()))",
@@ -336,6 +438,24 @@ app
     if (process.env.ASSET_STUDIO_SCREENSHOTS) {
       const screenshots = path.resolve(process.env.ASSET_STUDIO_SCREENSHOTS);
       await fs.mkdir(screenshots, { recursive: true });
+      await run("window.scrollTo(0,0)");
+      for (const action of ["eating", "phone"]) {
+        await select("角色动作", action);
+        await waitFor(() =>
+          run("!!document.querySelector('.review-grid .desk-animal-activity-pose[data-ready]')"),
+        );
+        await run(`document.querySelectorAll('.desk-animal-activity-pose img').forEach(image => {
+          for (const animation of image.getAnimations()) {
+            animation.pause();
+            animation.currentTime = ${action === "eating" ? "animation.effect.getTiming().duration * 0.16" : "1000"};
+          }
+        })`);
+        await delay();
+        await fs.writeFile(
+          path.join(screenshots, `asset-${action}.png`),
+          (await window.webContents.capturePage()).toPNG(),
+        );
+      }
       await select("角色动作", "all");
       await run("window.scrollTo(0,0)");
       await new Promise((resolve) => setTimeout(resolve, 350));
@@ -375,11 +495,11 @@ app
     await tab("游戏显示器");
     assert.equal(
       await run("document.querySelectorAll('.review-card').length"),
-      manifest.games.length + 1,
+      manifest.games.length,
     );
     checks++;
     assert.ok(
-      manifest.assets.some((item) => item.relative === "games/peacekeeper-elite-scene.webp"),
+      manifest.assets.some((item) => item.relative === "games/monitor-artwork/peacekeeper.webp"),
     );
     assert.equal(
       await run(
@@ -389,9 +509,32 @@ app
     );
     checks++;
     await run(
-      "Promise.all(Array.from(document.querySelectorAll('.review-grid img')).map(x=>x.decode()))",
+      "Promise.all(Array.from(document.querySelectorAll('.review-grid img')).map(async image => { await image.decode(); if (image.naturalWidth !== 640 || image.naturalHeight !== 400) throw Error(image.src); }))",
     );
     checks++;
+    await tab("房间组件");
+    for (const name of ["窗帘 · 弧形下摆", "回忆柜 · 暖色杯灯"]) {
+      assert.ok(
+        await run(
+          `Array.from(document.querySelectorAll('.review-card')).some(card => card.textContent.includes(${JSON.stringify(name)}))`,
+        ),
+      );
+      checks++;
+    }
+    await tab("原始素材");
+    await select("图片分类", "节日布置");
+    await run(`(async () => {
+      const names = ['new-year-side-table', 'laba-pot-v2', 'laba-bowl', 'spring-orange-bowl',
+        'festival-new-year-day', 'festival-spring-festival-day', 'festival-spring-festival-night', 'festival-lantern-day'];
+      const cards = Array.from(document.querySelectorAll('.review-grid .review-card'));
+      for (const name of names) {
+        const asset = window.reviewManifest.assets.find(item => item.relative.endsWith('/' + name + '.webp'));
+        const card = asset && cards.find(card => card.querySelector('h2').textContent === asset.label);
+        if (!card) throw Error('missing festival image ' + name);
+        await card.querySelector('img').decode();
+      }
+    })()`);
+    checks += 8;
     await tab("账号头像");
     assert.equal(
       await run("document.querySelectorAll('.review-card').length"),
@@ -404,9 +547,9 @@ app
     );
     checks++;
     const asset = manifest.assets.find(
-      (item) => item.relative.startsWith("games/screens/") && item.relative.endsWith(".jpg"),
+      (item) => item.relative === "games/monitor-artwork/league.webp",
     );
-    output = path.join(profile, "asset.jpg");
+    output = path.join(profile, "asset.webp");
     assert.equal(
       await run(`window.assetStudio.downloadAsset(${JSON.stringify(asset.relative)})`),
       true,
@@ -415,7 +558,10 @@ app
       await fs.readFile(output),
       await fs.readFile(
         asset.bundledFile
-          ? path.resolve(root, "../app.asar/dist/assets", asset.bundledFile)
+          ? path.join(
+              sharedAssetsDirectory ?? path.resolve(root, "../app.asar/dist/assets"),
+              asset.bundledFile,
+            )
           : path.join(root, "assets", asset.relative),
       ),
     );

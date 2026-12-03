@@ -12,6 +12,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
 }
 
 @media (width < 1024px) {

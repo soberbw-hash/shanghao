@@ -19,7 +19,7 @@ const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const sharedAssets = new Map();
 if (bundled) {
   for (const file of await readdir(distAssets)) {
-    if (/\.(png|jpe?g|webp|svg|ico)$/i.test(file))
+    if (/\.(png|jpe?g|webp|gif|svg|ico)$/i.test(file))
       sharedAssets.set(digest(await readFile(path.join(distAssets, file))), file);
   }
 }
@@ -50,20 +50,22 @@ const files = execFileSync(
   { encoding: "utf8" },
 )
   .split("\0")
-  .filter((file) => /\.(png|jpe?g|webp|svg|ico)$/i.test(file));
+  .filter((file) => /\.(png|jpe?g|webp|gif|svg|ico)$/i.test(file));
 const sourceFiles = [];
 async function collect(directory) {
   for (const item of await readdir(directory, { withFileTypes: true })) {
     const file = path.join(directory, item.name);
     if (item.isDirectory() && item.name !== "assets") await collect(file);
-    else if (/\.tsx?$/.test(item.name)) sourceFiles.push(await readFile(file, "utf8"));
+    else if (/\.(tsx?|css)$/.test(item.name)) sourceFiles.push(await readFile(file, "utf8"));
   }
 }
 await collect(renderer);
 const source = sourceFiles.join("\n");
 const games = JSON.parse(
-  await readFile(path.join(assetsRoot, "games/screens/catalog.json"), "utf8"),
+  await readFile(path.join(assetsRoot, "games/monitor-artwork/catalog.json"), "utf8"),
 );
+const monitorNames = new Map(games.map(({ id, name }) => [id, name]));
+monitorNames.set("unknown", "未知游戏");
 const labels = {
   "idle.png": "AI 搭子 · 待机原图",
   "greeting.png": "AI 搭子 · 欢迎原图",
@@ -72,24 +74,126 @@ const labels = {
   "reference-room.png": "AI 搭子 · 房间布局参考备份",
   "clock.png": "时钟表盘原图",
   "calendar-blank-v2.png": "当前空白日历",
+  "almanac-paper-slip.webp": "今日黄历 · 宣纸签底图",
+  "almanac-sealed-back.webp": "今日黄历 · 云月封签",
   "calendar.png": "旧日历原图",
   "window-frame-v2.png": "当前窗框",
   "window.png": "旧窗户",
   "door.png": "离开区的门",
+  "restroom-toilet-v1.webp": "角色动作 · 厕所小马桶",
+  "restroom-tissue-v1.webp": "角色动作 · 厕所纸巾",
   "workstation.png": "当前桌面与显示器",
-  "environment-v3-extended.png": "当前扩展房间底图",
+  "environment-neutral.webp": "当前房间底图",
+  "environment-v3-extended.png": "旧版带固定光照的房间底图",
+  "rabbit-lamp.webp": "兔子灯",
+  "accent-cabinet-candle.webp": "回忆柜 · 暖色杯灯",
+  "accent-floor-lamp.webp": "旧版落地灯",
+  "corner-plant.webp": "墙边盆栽",
   "environment-v2.png": "旧房间底图",
-  "curtain-ceiling-v2.png": "当前窗帘",
+  "curtain-ceiling-v2.png": "淡蓝窗帘 · 收拢",
+  "curtain-drawn-v1.webp": "淡蓝窗帘 · 展开",
+  "curtain-drawn-arc.webp": "淡蓝窗帘 · 弧形下摆",
   "foreground-leaves-v2.png": "当前前景叶子",
   "weather-day.png": "窗外晴天",
-  "weather-cloudy.png": "窗外阴天",
-  "weather-rain.png": "窗外下雨",
+  "weather-dusk.webp": "窗外黄昏",
+  "weather-morning.webp": "窗外晨曦",
+  "weather-cloudy-v2.webp": "窗外阴天 · 粉紫云光",
+  "weather-rain-v2.webp": "窗外雨夜 · 旧版固定满月",
+  "weather-rain-night-sky.webp": "窗外雨夜 · 乌云夜景",
   "weather-snow.png": "窗外下雪",
-  "weather-night.png": "窗外夜晚",
+  "weather-night.png": "月面纹理 · 原始场景",
+  "weather-night-sky.webp": "窗外晴夜 · 月相底图",
+  "weather-partly-cloudy.webp": "窗外多云 · 云隙蓝天",
+  "weather-overcast.webp": "窗外阴天 · 柔光云层",
+  "weather-fog.webp": "窗外薄雾 · 暖色街灯",
+  "weather-light-rain-day.webp": "窗外小雨 · 白天",
+  "weather-light-rain-night.webp": "窗外小雨 · 夜晚",
+  "weather-heavy-rain-day.webp": "窗外大雨 · 白天",
+  "weather-heavy-rain.webp": "窗外大雨 · 夜晚",
+  "weather-thunderstorm-day.webp": "窗外雷雨 · 白天",
+  "weather-thunderstorm.webp": "窗外雷雨 · 夜晚",
+  "weather-snow-night.webp": "窗外下雪 · 夜晚",
   "cabinet.png": "房间收藏柜",
   "window-sky.png": "当前空闲屏保",
   "aquarium.png": "保留的水族箱屏保",
+  "water-splashing-prop.webp": "西双版纳傣族泼水节 · 银水碗",
+  "water-splashing-window.webp": "西双版纳傣族泼水节 · 窗前水珠",
+  "torch-festival-prop.webp": "彝族火把节 · 编织小灯",
+  "torch-festival-window.webp": "彝族火把节 · 远山火把",
+  "halloween-desk-candle.webp": "万圣节 · 桌面蜡烛",
+  "halloween-candy-bowl.webp": "万圣节 · 桌面南瓜糖果碗",
+  "halloween-ghost-shadow.webp": "万圣节 · 幽灵墙影",
+  "mid-autumn-box-v2.webp": "中秋 · 柜顶月饼礼盒",
+  "thanksgiving-side-table.webp": "感恩节 · 靠墙餐桌",
+  "festival-water-splashing-day.webp": "泼水节 · 傣寨河岸窗景",
+  "sanyuesan-prop.webp": "广西壮族三月三 · 五色糯米饭",
+  "sanyuesan-window.webp": "广西壮族三月三 · 绣球",
+  "shonton-prop.webp": "拉萨雪顿节 · 两碗酸奶",
+  "shonton-window.webp": "拉萨雪顿节 · 窗外赛马",
+  "naadam-prop.webp": "内蒙古草原那达慕 · 奶茶壶",
+  "naadam-window.webp": "内蒙古草原那达慕 · 锡林郭勒草原",
+  "miao-new-year-prop.webp": "黔东南苗年 · 银饰",
+  "miao-new-year-window.webp": "黔东南苗年 · 苗寨灯火",
+  "little-new-year-broom.webp": "小年 · 靠墙的竹柄扫把",
+  "spring-window-lanterns.webp": "春节 · 墙挂红灯笼",
+  "spring-lantern-round.webp": "春节 · 圆形挂灯笼",
+  "spring-orange-bowl.webp": "春节 · 桌上的橘子",
+  "laba-pot-v2.webp": "腊八 · 柜顶砂锅",
+  "laba-bowl.webp": "腊八 · 桌上的粥碗",
+  "halloween-door.webp": "万圣节 · 门边摆件",
+  "halloween-right.webp": "万圣节 · 右侧摆件",
+  "mooncake-plate.webp": "中秋 · 月饼盘",
+  "new-year-side-table.webp": "元旦 · 小圆桌与跨年翻牌",
+  "qingming-window-kite.webp": "清明 · 踏青纸鸢",
+  "major-snow-window-frost.webp": "大雪 · 窗台积雪",
+  "festival-spring-day.webp": "节庆窗景 · 春日",
+  "festival-spring-night.webp": "节庆窗景 · 春夜",
+  "festival-summer-day.webp": "节庆窗景 · 夏日",
+  "festival-summer-night.webp": "节庆窗景 · 夏夜",
+  "festival-autumn-day.webp": "节庆窗景 · 秋日",
+  "festival-autumn-night.webp": "节庆窗景 · 秋夜",
+  "festival-winter-day.webp": "节庆窗景 · 冬日",
+  "festival-winter-night.webp": "节庆窗景 · 冬夜",
+  "festival-new-year-day.webp": "元旦 · 晨光里的跨年广场",
+  "festival-spring-festival-day.webp": "春节 · 白天的迎春巷",
+  "festival-spring-festival-night.webp": "春节 · 灯笼亮起的迎春巷",
+  "festival-lantern-day.webp": "元宵节 · 白天的河畔灯会",
+  "festival-national-night.webp": "国庆 · 城市红金灯火",
+  "festival-midautumn-night.webp": "中秋 · 河畔月夜底图",
+  "festival-lantern-night.webp": "元宵节 · 河畔灯会",
+  "festival-halloween-night.webp": "万圣节 · 南瓜灯小路",
+  "festival-halloween-day.webp": "万圣节 · 白天的南瓜灯小路",
+  "festival-christmas-night.webp": "圣诞节 · 飘雪的街区",
+  "national.webp": "国庆 · 柜面桌旗",
+  "little-new-year.webp": "小年 · 旧版摆件原图",
 };
+const characterNames = {
+  cat: "小猫",
+  corgi: "柯基",
+  duck: "小鸭",
+  fox: "狐狸",
+  panda: "熊猫",
+  capybara: "水豚",
+  penguin: "小企鹅",
+  otter: "小海獭",
+  owl: "小猫头鹰",
+};
+const characterAssetLabels = {
+  "desk-activities": "吃饭与接电话动作帧",
+  "meal-bowls": "桌面食碗",
+  "restroom-poses": "侧身坐姿",
+  "seat-transitions": "转身入座动作帧",
+  "run-cycles-v2": "走路动作帧",
+  "rear-v2": "坐姿背面",
+};
+function characterAssetLabel(relative) {
+  const [, front] = /^avatars\/([a-z]+)-scene\.(?:webp|png)$/.exec(relative) ?? [];
+  if (characterNames[front]) return `${characterNames[front]} · 房间正面`;
+  if (relative === "avatars/seat-transitions/panda-sip.webp") return "熊猫 · 喝水动作帧";
+  const [, folder, avatar] = /^avatars\/([^/]+)\/([a-z]+)[.-]/.exec(relative) ?? [];
+  if (characterNames[avatar] && characterAssetLabels[folder])
+    return `${characterNames[avatar]} · ${characterAssetLabels[folder]}`;
+}
 const assets = [];
 files.push(
   "docs/branding/github-avatar.png",
@@ -106,6 +210,9 @@ for (const file of files) {
     relative = branding
       ? `branding/${path.basename(file)}`
       : path.relative(assetsRoot, absolute).replaceAll("\\", "/");
+  // The original flat account avatars remain available to existing profiles,
+  // while the review library presents the current portrait collection.
+  if (/^account-avatars\/\d{2}-[^/]+\.svg$/.test(relative)) continue;
   const sharedFile = sharedAssets.get(digest(await readFile(absolute)));
   const destination = path.join(output, "assets", relative);
   if (!sharedFile) {
@@ -113,21 +220,33 @@ for (const file of files) {
     await copyFile(absolute, destination);
   }
   const name = path.basename(file),
+    monitorName = relative.startsWith("games/monitor-artwork/")
+      ? monitorNames.get(path.parse(name).name)
+      : undefined,
     referenced = source.includes(`/${name}`);
+  const festival = relative.startsWith("scenes/shanghao-room/festivals/");
+  const almanac = relative.startsWith("scenes/shanghao-room/almanac-");
   const category = branding
     ? "品牌图标"
-    : relative.startsWith("scenes/")
-      ? "房间与天气"
-      : relative.startsWith("games/")
-        ? "游戏原图"
-        : relative.startsWith("account-avatars/")
-          ? "账号头像"
-          : relative.startsWith("avatars/")
-            ? "房间角色与动画"
-            : relative.startsWith("ai/")
-              ? "AI 助手"
-              : "其他图片";
-  const oldGameScene = /^games\/.*-scene\.webp$/.test(relative);
+    : festival
+      ? "节日布置"
+      : almanac
+        ? "抽签黄历"
+        : /^restroom-(toilet|tissue)-v1\.webp$/.test(name)
+          ? "房间角色与动画"
+          : relative.startsWith("scenes/")
+            ? "房间与天气"
+            : relative.startsWith("games/")
+              ? "游戏原图"
+              : relative.startsWith("account-avatars/")
+                ? "账号头像"
+                : relative.startsWith("avatars/")
+                  ? "房间角色与动画"
+                  : relative.startsWith("ai/")
+                    ? "AI 助手"
+                    : "其他图片";
+  const oldGameScene =
+    relative.startsWith("games/screens/") || /^games\/.*-scene\.webp$/.test(relative);
   assets.push({
     relative,
     url: sharedFile ? `../app.asar/dist/assets/${sharedFile}` : `./assets/${relative}`,
@@ -142,20 +261,20 @@ for (const file of files) {
           ? name.endsWith(".ico")
             ? "上号 Windows 图标 · 九档尺寸"
             : "上号官方图标 · 原稿"
-          : labels[name]) ||
-      (relative.startsWith("games/screens/")
-        ? games.find((game) => game.file === name)?.name + " · 场景原图"
-        : name),
+          : (labels[name] ?? characterAssetLabel(relative))) ||
+      (monitorName ? `${monitorName} · 高清静态画面` : name),
     group: category,
     note: file.startsWith("tools/asset-review/assets/studio-icon.")
       ? "素材工具专用浅色图标；主软件官方图标保持原样。"
       : branding
         ? "用户提供的官方原稿，保持原样；支持复制和下载。"
-        : oldGameScene
-          ? "保留的上一版场景；当前新画面见游戏显示器。"
-          : referenced
-            ? "当前源码有引用；最终叠加效果见房间组件或游戏显示器。"
-            : "当前 Renderer 未直接引用，保留图片供审核；不代表正在使用。",
+        : monitorName
+          ? "从 ImageGen 原图制作的 640 × 400 静态 WebP，用于房间显示器和游戏收藏页。"
+          : oldGameScene
+            ? "保留的上一版场景；当前新画面见游戏显示器。"
+            : referenced
+              ? "当前源码有引用；最终叠加效果见房间组件或游戏显示器。"
+              : "当前 Renderer 未直接引用，保留图片供审核；不代表正在使用。",
   });
 }
 const audioRoot = path.join(root, "apps/desktop/resources/quick-messages");
@@ -193,6 +312,7 @@ const manifest = {
     })),
 };
 await writeFile(path.join(output, "manifest.json"), JSON.stringify(manifest, null, 2));
+const assetIndex = new Map(assets.map((asset, index) => [asset.relative, index]));
 await esbuild.build({
   entryPoints: [path.join(root, "tools/asset-review/ReviewApp.tsx")],
   outfile: path.join(output, "app.js"),
@@ -214,11 +334,15 @@ await esbuild.build({
     {
       name: "review-assets",
       setup(build) {
-        build.onLoad({ filter: /\.(png|jpe?g|webp|svg|ico)$/ }, (args) => {
+        build.onLoad({ filter: /\.(png|jpe?g|webp|gif|svg|ico)$/ }, (args) => {
           const relative = path.relative(assetsRoot, args.path).replaceAll("\\", "/");
           if (relative.startsWith("../")) throw new Error("Unexpected asset outside review source");
+          const index = assetIndex.get(relative);
           return {
-            contents: `export default ${JSON.stringify(assets.find((asset) => asset.relative === relative)?.url ?? `./assets/${relative}`)}`,
+            contents:
+              index === undefined
+                ? `export default ${JSON.stringify(`./assets/${relative}`)}`
+                : `export default window.reviewManifest.assets[${index}].url`,
             loader: "js",
           };
         });
@@ -249,6 +373,10 @@ for (const match of css.matchAll(/url\(([^)]+)\)/g)) {
   }
   await mkdir(path.dirname(target), { recursive: true });
   await copyFile(file, target);
+}
+// The standalone review bundles component styles separately from Vite's renderer CSS.
+for (const name of ["DeskAnimalActivity.css", "SceneWelcomeDoor.css", "WeatherRain.css"]) {
+  css += `\n${await readFile(path.join(renderer, "components/room", name), "utf8")}`;
 }
 await writeFile(path.join(output, "assets/product.css"), css);
 await copyFile(
@@ -304,6 +432,7 @@ if (process.argv.includes("--serve")) {
     ".css": "text/css",
     ".svg": "image/svg+xml",
     ".png": "image/png",
+    ".gif": "image/gif",
     ".webp": "image/webp",
     ".jpg": "image/jpeg",
     ".ico": "image/x-icon",

@@ -1,0 +1,35 @@
+.app-dialog :is(.private-room-row, .private-room-featured, .private-room-tabs) {
+  color: var(--dialog-text);
+  border-color: var(--dialog-border);
+  background: var(--dialog-section);
+}
+
+.app-dialog .private-room-row {
+  background: var(--dialog-raised);
+}
+
+.app-dialog .private-room-tab {
+  color: var(--dialog-muted);
+}
+
+.app-dialog .private-room-tab[aria-pressed="true"] {
+  color: var(--dialog-accent);
+  background: var(--dialog-raised);
+  box-shadow: none;
+}
+
+.app-dialog :is(.private-room-browser, .room-search-dialog) [role="alert"] {
+  color: var(--dialog-error);
+}
+
+.app-dialog .digit-code-cell {
+  color: var(--dialog-text);
+  background: var(--dialog-raised);
+  border-color: var(--dialog-border);
+  box-shadow: none;
+}
+
+.app-dialog .digit-code-cell:is([data-active], [data-selected]) {
+  background: var(--dialog-selected);
+  border-color: var(--dialog-accent);
+}

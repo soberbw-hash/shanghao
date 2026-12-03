@@ -5,7 +5,13 @@ import { pathToFileURL } from "node:url";
 
 import { app, BrowserWindow, Tray, dialog, net, protocol } from "electron";
 
-import { IPC_CHANNELS, type DeepLinkInvite, type RecordingNotice } from "@private-voice/shared";
+import {
+  IPC_CHANNELS,
+  type AiAsrModelId,
+  type DeepLinkInvite,
+  type RecordingNotice,
+} from "@private-voice/shared";
+import { ASSISTANT_DICTATION } from "@private-voice/shared/constants/assistant-dictation";
 import { savedReplayNotice, transcriptNotice } from "./recording-notices";
 import { canShowDesktopNotification, showDesktopNotification } from "./desktop-notifications";
 import { systemNotificationDelivery } from "./notification-delivery";
@@ -14,6 +20,8 @@ import { DiagnosticsService } from "./diagnostics";
 import { AccountDesktopService } from "./account-service";
 import { AccountSessionStore } from "./account-session-store";
 import { registerIpcHandlers } from "./ipc";
+import { registerAssistantDictationIpc } from "./assistant-dictation-ipc";
+import { registerAssistantStreamingIpc } from "./assistant-streaming-ipc";
 import { registerAssetStudioIpc } from "./asset-studio-ipc";
 import { SettingsStore } from "./settings-store";
 import { ShortcutController } from "./shortcuts";
@@ -55,12 +63,12 @@ import { prepareBundledAiRuntime } from "./ai-runtime-package";
 import { SharedVoiceMemoryStore } from "./shared-voice-memory-store";
 import { LifecycleRecoveryService } from "./lifecycle-recovery-service";
 import { reconcileResetShortcuts } from "./settings-shortcut-reconciliation";
-import { pruneStaleAsrTempFiles } from "./asr-temp-files";
 import { ensurePre30DataSnapshot } from "./user-data-migration";
 import { removeWindowsStartupTask } from "./windows-startup-task";
 import { rustCoreClient } from "./rust-core-client";
 import { BootstrapMigrationRegistry } from "./bootstrap-migration-registry";
 import { mainResourceScheduler } from "./main-resource-scheduler";
+import { awaitTask } from "./task-cancellation";
 import { inspectAndRecoverWindowsFirewall } from "./windows-integration";
 import {
   findDeepLinkAuth,
@@ -355,25 +363,6 @@ const bootstrap = async (): Promise<void> => {
     level: "info",
     message: "Main process bootstrap started",
   });
-  void pruneStaleAsrTempFiles()
-    .then(({ examined, removed, removedBytes }) => {
-      if (removed === 0) return;
-      return diagnostics?.writeLog({
-        category: "app",
-        level: "info",
-        message: "Stale ASR temporary WAV files removed",
-        context: { examined, removed, removedBytes },
-      });
-    })
-    .catch(
-      (error) =>
-        diagnostics?.writeLog({
-          category: "app",
-          level: "warn",
-          message: "ASR temporary WAV cleanup skipped",
-          context: { error: error instanceof Error ? error.message : String(error) },
-        }) ?? Promise.resolve(),
-    );
 
   settingsStore = new SettingsStore(
     (payload) => diagnostics?.writeLog(payload) ?? Promise.resolve(),
@@ -443,6 +432,7 @@ const bootstrap = async (): Promise<void> => {
     (forceRefresh) => accounts.getFreshAccessToken(forceRefresh),
     (input, init) => net.fetch(input instanceof URL ? input.toString() : input, init),
     () => accounts.getSnapshot().profile?.userId,
+    path.join(app.getPath("userData"), "managed-ai-prompts.json"),
   );
   const transcriptionProvider = new AiTranscriptionProviderStore(
     undefined,
@@ -450,8 +440,23 @@ const bootstrap = async (): Promise<void> => {
     undefined,
     builtInAi,
   );
-  registerCloudAiAdminIpc(() => mainWindow, builtInAi);
-  registerBackgroundAudioIpc(() => mainWindow, settingsStore);
+  registerCloudAiAdminIpc(
+    () => mainWindow,
+    builtInAi,
+    () => settingsStore?.getSnapshot(),
+  );
+  registerBackgroundAudioIpc(() => mainWindow, settingsStore, {
+    onFault: (stage, reason) => {
+      void diagnostics
+        ?.writeLog({
+          category: "audio",
+          level: "warn",
+          message: "Background audio balance operation failed",
+          context: { stage, reason },
+        })
+        .catch(() => undefined);
+    },
+  });
   const huggingFaceAccess = new HuggingFaceAccessStore(
     app.getPath("userData"),
     (payload) => diagnostics?.writeLog(payload) ?? Promise.resolve(),
@@ -766,8 +771,100 @@ const bootstrap = async (): Promise<void> => {
   aiRuntimeManager = aiRuntime;
   freeTokenLocalLlmProvider = freeTokenProvider;
 
-  registerStorageIpc(settingsStore, aiStorage);
   registerRecordingClipIpc(settingsStore, () => mainWindow);
+  const transcribeAssistantLocally = async (
+    filePath: string,
+    durationMs: number,
+    signal: AbortSignal,
+    warmModel?: AiAsrModelId,
+  ) => {
+    const result = await aiRuntime.transcribeChunk({
+      recordingId: `assistant-${randomUUID()}`,
+      filePath,
+      offsetMs: 0,
+      durationMs,
+      manual: true,
+      resourceMode: "low",
+      textOnly: true,
+      warmOnly: Boolean(warmModel),
+      modelId: warmModel,
+      signal,
+    });
+    if (result.outputStatus === "vad_silence") return "";
+    if (result.outputStatus !== "normal") throw Error("assistant_dictation_unavailable");
+    return (
+      result.segments
+        .map((segment) => segment.text.trim())
+        .filter(Boolean)
+        .join(" ") || result.rawText
+    );
+  };
+  const transcribeAssistantRemotely = async <T>(
+    durationMs: number,
+    signal: AbortSignal,
+    transcribe: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> => {
+    const deadline = AbortSignal.timeout(Math.max(ASSISTANT_DICTATION.cloudBudgetMs, durationMs));
+    const requestSignal = AbortSignal.any([signal, deadline]);
+    requestSignal.throwIfAborted();
+    try {
+      return await awaitTask(transcribe(requestSignal), requestSignal);
+    } catch (error) {
+      if (deadline.aborted && !signal.aborted)
+        throw Error("assistant_dictation_timeout", { cause: error });
+      throw error;
+    }
+  };
+  const transcribeAssistantInCloud = async (
+    audio: Uint8Array,
+    durationMs: number,
+    signal: AbortSignal,
+    prepareAudioFile: () => Promise<string>,
+    warmModel?: AiAsrModelId,
+  ) => {
+    if (warmModel) {
+      const budget = AbortSignal.timeout(ASSISTANT_DICTATION.warmLocalBudgetMs);
+      try {
+        const text = await transcribeAssistantLocally(
+          await prepareAudioFile(),
+          durationMs,
+          AbortSignal.any([signal, budget]),
+          warmModel,
+        );
+        signal.throwIfAborted();
+        if (!budget.aborted && text.trim()) return text;
+      } catch {
+        signal.throwIfAborted();
+      }
+    }
+    return transcribeAssistantRemotely(durationMs, signal, (requestSignal) =>
+      builtInAi.transcribeAssistantInput(audio, durationMs, requestSignal),
+    );
+  };
+  const cancelAssistantStreaming = registerAssistantStreamingIpc(
+    () => mainWindow,
+    () => settingsStore?.getSnapshot().assistantStreamingModel,
+  );
+  registerAssistantDictationIpc(
+    () => mainWindow,
+    async (filePath, durationMs, signal) => {
+      const provider = settingsStore?.getSnapshot().aiTranscriptionProvider ?? "cloud";
+      if (provider === "local") return transcribeAssistantLocally(filePath, durationMs, signal);
+      const result = await transcribeAssistantRemotely(durationMs, signal, (requestSignal) =>
+        transcriptionProvider.transcribe(filePath, durationMs, provider, requestSignal),
+      );
+      return result.text;
+    },
+    ({ audio, durationMs }, signal, prepareAudioFile) => {
+      const settings = settingsStore?.getSnapshot();
+      if ((settings?.aiTranscriptionProvider ?? "cloud") !== "cloud") return undefined;
+      const model = settings?.isAiCloudLocalAssistEnabled && settings.aiCloudLocalAsrModel;
+      const warmModel =
+        model && durationMs <= 5_000 && aiRuntime.isAsrWarmAndIdle(model) ? model : undefined;
+      return transcribeAssistantInCloud(audio, durationMs, signal, prepareAudioFile, warmModel);
+    },
+    cancelAssistantStreaming,
+  );
   const rooms = registerIpcHandlers({
     getMainWindow: () => mainWindow,
     settingsStore,
@@ -791,6 +888,7 @@ const bootstrap = async (): Promise<void> => {
   });
 
   registerAssetStudioIpc(() => mainWindow);
+  registerStorageIpc(settingsStore, aiStorage, () => mainWindow, rooms.storageRecordingMaintenance);
   try {
     repairDevelopmentShortcuts();
     app.once("will-quit", watchDevelopmentShortcuts());

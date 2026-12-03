@@ -87,6 +87,33 @@ test("missing/invalid game time cannot become launch time or claim a ranked mode
   assert.equal(gameSessionLabel(unknown, now), "对局中 · 1 分钟");
 });
 
+test("queue types fill missing queue IDs and custom or practice evidence stays distinct", () => {
+  const lobby = {
+    gameConfig: { queueId: 0, queueType: "RANKED_SOLO_5x5", gameMode: "CLASSIC" },
+    members: [{}],
+  };
+  assert.equal(resolveLeagueActivity({ phase: "Lobby", lobby })?.mode, "排位赛");
+  assert.equal(
+    resolveLeagueActivity({
+      phase: "InProgress",
+      session: {
+        gameData: { isCustomGame: true, gameMode: "ARAM" },
+      },
+    })?.mode,
+    "自定义",
+  );
+  assert.equal(
+    resolveLeagueActivity({
+      phase: "InProgress",
+      session: {
+        gameData: { isCustomGame: true, gameMode: "PRACTICETOOL" },
+      },
+    })?.mode,
+    "训练模式",
+  );
+  assert.equal(resolveLeagueActivity({ phase: "None", lobby: { members: [] } })?.phase, "client");
+});
+
 test("phase transitions do not preserve the last match clock; small clock jitter is coalesced", () => {
   const previous = game(420);
   const updated = resolveLeagueActivity(
@@ -108,6 +135,31 @@ test("phase transitions do not preserve the last match clock; small clock jitter
   );
   assert.equal(gameSessionLabel(resolveLeagueActivity({ phase: "None" })!), "客户端中");
   assert.equal(resolveLeagueActivity({ phase: "unknown" }), undefined);
+});
+
+test("match evidence uses a scoped game id, or the same complete roster when the platform is unavailable", () => {
+  const observe = (gameData: Record<string, unknown>) =>
+    resolveLeagueActivity(
+      {
+        phase: "InProgress",
+        session: { gameData },
+        live: { gameTime: 80 },
+      },
+      undefined,
+      now,
+    )?.matchKey;
+  const primary = observe({ gameId: 128473, platformId: "HN1" });
+  assert.match(primary ?? "", /^[a-f0-9]{64}$/);
+  assert.equal(primary, observe({ gameId: "128473", platformId: "hn1" }));
+  assert.notEqual(primary, observe({ gameId: 128473, platformId: "HN2" }));
+  assert.notEqual(primary, observe({ gameId: 128474, platformId: "HN1" }));
+  assert.equal(observe({ gameId: 128473 }), undefined);
+  const playerA = { puuid: "synthetic-global-A" };
+  const playerB = { puuid: "synthetic-global-B" };
+  const fallback = observe({ gameId: 128473, teamOne: [playerA], teamTwo: [playerB] });
+  assert.match(fallback ?? "", /^[a-f0-9]{64}$/);
+  assert.equal(fallback, observe({ gameId: 128473, teamOne: [playerB], teamTwo: [playerA] }));
+  assert.equal(observe({ gameId: 128473, teamOne: [playerA], teamTwo: [{}] }), undefined);
 });
 
 test("lockfile authentication only accepts the observed client pid and bounded local port", () => {
@@ -196,18 +248,15 @@ test("speaking and mute patches keep rich presence while explicit null clears it
     },
   });
   const session = game(420);
-  coordinator.update(
-    false,
-    "gaming",
-    "gameDesk1",
-    "英雄联盟",
-    undefined,
-    undefined,
-    false,
-    session,
-  );
+  coordinator.update(false, "gaming", "gameDesk1", "英雄联盟", undefined, undefined, false, {
+    ...session,
+    matchKey: "a".repeat(64),
+  });
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(sent[0]?.gameSession, session);
+  assert.equal(sent[0]?.gameMatchKey, "a".repeat(64));
+  assert.equal(isSignalEnvelope(sent[0]), true);
+  assert.equal(isSignalEnvelope({ ...sent[0], gameMatchKey: "raw-id" }), false);
   assert.deepEqual(
     coordinator.enrichPartialMessage({
       type: "member_state",

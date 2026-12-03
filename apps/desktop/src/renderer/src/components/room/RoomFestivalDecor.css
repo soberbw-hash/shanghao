@@ -1,0 +1,302 @@
+.room-festival-prop {
+  position: absolute;
+  z-index: 11;
+  display: block;
+  left: var(--prop-x);
+  top: var(--prop-y);
+  width: var(--prop-width);
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+}
+
+.room-festival-prop img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  transform: translateY(var(--prop-foot-inset));
+  filter: brightness(var(--room-surface-light, 1)) saturate(var(--room-surface-color, 1));
+}
+
+.room-festival-prop.is-desk {
+  z-index: 2;
+}
+
+.room-festival-prop.is-floor {
+  left: clamp(
+    calc((100cqw - var(--room-viewport-width)) / 2 + var(--prop-width) * 0.58),
+    var(--prop-x),
+    calc((100cqw + var(--room-viewport-width)) / 2 - var(--prop-width) * 0.58)
+  );
+  top: min(var(--prop-y), calc((100cqh + var(--room-viewport-height)) / 2 - 4cqh));
+}
+
+.room-festival-prop[data-suspended] img {
+  transform: none;
+  filter: brightness(var(--room-surface-light, 1)) drop-shadow(2px 3px 1px #29446150);
+}
+
+.room-festival-prop[data-prop="little-new-year"] {
+  left: calc(var(--room-plant-x) + 1.9%);
+  top: calc(var(--room-prop-floor) - 0.3%);
+}
+
+.room-festival-prop[data-prop="little-new-year"] img {
+  transform: translateY(var(--prop-foot-inset)) scaleX(-1) rotate(-8deg);
+  transform-origin: var(--prop-foot-center) bottom;
+  filter: brightness(var(--room-surface-light, 1)) drop-shadow(3px 2px 1.3px #293b5b5b);
+}
+
+.room-festival-prop[data-prop="spring-lanterns"] {
+  z-index: 3;
+  width: calc(var(--room-viewport-width) + 3cqw);
+  height: clamp(14px, 3cqh, 26px);
+  top: calc((100cqh - var(--room-viewport-height)) / 2 + 0.45cqh);
+  transform: translate(-50%, 0);
+}
+
+.room-festival-prop[data-prop="spring-lanterns"]::after {
+  position: absolute;
+  inset: -24% 0 0;
+  border-bottom: max(1px, 0.15cqw) solid #923d37;
+  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  box-shadow: 0 1px 1px #51355b52;
+  content: "";
+}
+
+.room-festival-prop[data-prop="spring-lanterns"] img {
+  position: absolute;
+  left: var(--lantern-x);
+  top: calc(var(--lantern-hang) - 2px);
+  width: clamp(26px, 5cqw, 66px);
+  height: auto;
+  transform: translateX(-50%);
+  filter: brightness(max(0.88, var(--room-surface-light, 1))) drop-shadow(2px 2px 2px #55384d73);
+}
+
+[data-lantern="outer-left"],
+[data-lantern="outer-right"] {
+  --lantern-hang: 66%;
+}
+
+[data-lantern="inner-left"],
+[data-lantern="inner-right"] {
+  --lantern-hang: 96%;
+}
+
+[data-lantern="outer-left"] {
+  --lantern-x: 15.5%;
+}
+
+[data-lantern="inner-left"] {
+  --lantern-x: 38.5%;
+}
+
+[data-lantern="inner-right"] {
+  --lantern-x: 61.5%;
+}
+
+[data-lantern="outer-right"] {
+  --lantern-x: 84.5%;
+}
+
+.room-festival-prop[data-prop="halloween-ghost"] {
+  opacity: 0.45;
+  mix-blend-mode: multiply;
+}
+
+.room-festival-prop[data-prop="halloween-ghost"] img {
+  transform: rotate(-6deg);
+  filter: brightness(0.79) blur(1.4px);
+}
+
+.room-environment[data-light$="night"] .room-festival-prop[data-prop="halloween-ghost"] {
+  opacity: 0.62;
+}
+
+.room-festival-prop[data-prop="sill-frost"] .room-festival-contact {
+  opacity: 0.45;
+}
+
+.room-festival-contact {
+  position: absolute;
+  left: var(--prop-foot-center);
+  bottom: 0;
+  width: var(--prop-foot-width);
+  height: 0;
+  transform: translateX(-50%);
+}
+
+.room-festival-contact::before,
+.room-festival-contact::after {
+  position: absolute;
+  content: "";
+}
+
+.room-festival-contact::before {
+  inset: auto -11%;
+  height: max(2px, 0.33cqw);
+  transform: translateY(-50%);
+  background: radial-gradient(ellipse, #25304894, #29364c4d 50%, transparent 75%);
+}
+
+.room-festival-prop:is(.is-shelf, .is-desk, .is-window) .room-festival-contact::before {
+  height: clamp(2px, 0.36cqw, 5px);
+  background: radial-gradient(ellipse, #20324e7c, #34486038 49%, transparent 76%);
+}
+
+.room-festival-prop.is-floor .room-festival-contact::before {
+  inset: auto -8%;
+  height: clamp(3px, 0.46cqw, 7px);
+  transform: translateY(-45%);
+  background: radial-gradient(ellipse, #24344d9c, #29364c68 35%, transparent 74%);
+}
+
+.room-environment[data-sunlight="morning"] {
+  --festival-cast-length: 134%;
+  --festival-shadow-angle: -9deg;
+}
+
+.room-environment[data-sunlight="sunset"] {
+  --festival-cast-length: 124%;
+  --festival-shadow-angle: 8deg;
+}
+
+.room-festival-prop.is-floor .room-festival-contact:not(.is-secondary)::after {
+  left: -9%;
+  width: var(--festival-cast-length, 118%);
+  height: clamp(4px, 0.82cqw, 12px);
+  transform: translateY(-29%) rotate(var(--festival-shadow-angle, 6deg));
+  transform-origin: 20% center;
+  background: radial-gradient(ellipse at 42% 40%, #29395850, #34447026 45%, transparent 75%);
+}
+
+.room-festival-prop[data-light="warm"]::before {
+  position: absolute;
+  inset: auto -36% -15%;
+  height: 42%;
+  background: radial-gradient(
+    ellipse,
+    color-mix(in srgb, var(--festival-accent) 39%, transparent),
+    transparent 70%
+  );
+  opacity: 0.34;
+  content: "";
+}
+
+.room-environment[data-light$="night"] .room-festival-prop[data-light="warm"]::before,
+.team-island.weather-room-phase-night .room-festival-prop[data-light="warm"]::before {
+  opacity: 0.9;
+}
+
+.room-festival-prop[data-prop="spring-lanterns"][data-light="warm"]::before {
+  inset: 8% 10% auto 24%;
+  height: 4em;
+  opacity: 0.24;
+}
+
+.room-festival-ambient {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  pointer-events: none;
+}
+
+.room-festival-ambient::before,
+.room-festival-window-spill {
+  position: absolute;
+  pointer-events: none;
+  --festival-spill: color-mix(in srgb, var(--festival-accent) 38%, transparent);
+  background: radial-gradient(
+    ellipse at var(--festival-focus, 23%) 53%,
+    var(--festival-spill),
+    transparent 69%
+  );
+  opacity: 0.64;
+  mask-image: var(--room-light-edge-mask);
+  mask-composite: intersect;
+  content: "";
+}
+
+.room-festival-window-spill {
+  --festival-spill: color-mix(in srgb, var(--festival-accent) 18%, transparent);
+  left: 0;
+  top: 34%;
+  width: 55%;
+  height: 29%;
+  transform: rotate(-10deg);
+  opacity: calc(0.3 + var(--room-window-strength) * 0.45);
+  transition: opacity var(--room-light-transition);
+  background: radial-gradient(ellipse at 32% 36%, var(--festival-spill), transparent 69%);
+}
+
+.room-environment[data-light$="night"] .room-festival-ambient::before {
+  opacity: 0.9;
+}
+
+.room-festival-ambient[data-origin="window"]::before {
+  top: 31%;
+  left: 1%;
+  width: 39%;
+  height: 21%;
+  transform: rotate(-11deg);
+}
+
+.room-environment[data-curtain="closed"] .room-festival-ambient[data-origin="window"]::before,
+.room-environment[data-curtain="closed"] .room-festival-window-spill {
+  opacity: 0;
+}
+
+.room-festival-ambient[data-origin="door"]::before {
+  top: 78%;
+  left: 6%;
+  width: 27%;
+  height: 15%;
+}
+
+.room-festival-ambient[data-origin="left"]::before {
+  top: 34%;
+  left: -6%;
+  width: 36%;
+  height: 32%;
+}
+
+.room-festival-ambient[data-origin="cabinet"]::before {
+  --festival-focus: 62%;
+  top: 63%;
+  right: -1%;
+  width: 29%;
+  height: 33%;
+}
+
+.room-festival-ambient[data-origin="wall"]::before {
+  --festival-focus: 42%;
+  top: calc((100cqh - var(--room-viewport-height)) / 2 + 0.7cqh);
+  left: 21%;
+  width: 47%;
+  height: 26%;
+}
+
+.room-festival-ambient[data-origin="plant"]::before {
+  --festival-focus: 58%;
+  top: 14%;
+  right: -6%;
+  width: 34%;
+  height: 30%;
+}
+
+.room-festival-ambient[data-origin="desk"]::before {
+  --festival-focus: 40%;
+  top: 43%;
+  left: 15%;
+  width: 40%;
+  height: 29%;
+}
+
+.room-festival-ambient[data-origin="right-floor"]::before {
+  --festival-focus: 65%;
+  top: 73%;
+  right: 1%;
+  width: 37%;
+  height: 26%;
+}

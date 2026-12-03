@@ -1,14 +1,13 @@
 import path from "node:path";
-import { access } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { app, ipcMain, shell, type BrowserWindow } from "electron";
 import { IPC_CHANNELS } from "@private-voice/shared";
 import { platformService } from "./platform/PlatformService";
+import { bundledAssetStudioDirectory, mainAssetStudioStorage } from "./asset-studio-paths";
 
 export const registerAssetStudioIpc = (getWindow: () => BrowserWindow | null): void => {
   const ensureReady = async () => {
-    const root = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources");
-    await access(path.join(root, "asset-studio", "manifest.json"));
+    if (!(await mainAssetStudioStorage().status()).installed) throw Error("请先安装上号素材");
   };
   const authorize = (event: Electron.IpcMainInvokeEvent) => {
     const window = getWindow();
@@ -40,14 +39,14 @@ export const registerAssetStudioIpc = (getWindow: () => BrowserWindow | null): v
     authorize(event);
     await ensureReady();
     if (!platformService.isWindows) throw new Error("桌面入口仅支持 Windows");
-    const root = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), "resources");
+    const root = bundledAssetStudioDirectory();
     const args = `${app.isPackaged ? "" : `"${app.getAppPath()}" `}--asset-studio`;
     if (
       !shell.writeShortcutLink(path.join(app.getPath("desktop"), "上号素材.lnk"), "create", {
         target: process.execPath,
         args,
         cwd: path.dirname(process.execPath),
-        icon: path.join(root, "asset-studio", "studio.ico"),
+        icon: path.join(root, "studio.ico"),
         iconIndex: 0,
         description: "查看上号素材、动态天气与角色动作",
         appUserModelId: "ShangHao.AssetStudio",

@@ -12,6 +12,7 @@ import {
 } from "../../shared/src/types/temporary-room.types";
 import { normalizeTemporaryRoomCode } from "../../shared/src/utils/temporary-room-code";
 import { isBuiltInAvatarId } from "../../shared/src/constants/profile";
+import { temporaryAvatarPresetId } from "../../shared/src/constants/temporary-avatar-portraits";
 import {
   assertVerifiedTemporaryPrincipal,
   type VerifiedTemporaryPrincipal,
@@ -581,7 +582,9 @@ export class TemporaryRoomCoordinator {
     return {
       nickname: profile.nickname.trim(),
       avatarId: profile.avatarId,
-      avatarDataUrl: profile.avatarDataUrl,
+      avatarDataUrl: temporaryAvatarPresetId(profile.avatarDataUrl)
+        ? profile.avatarDataUrl
+        : undefined,
     };
   }
 

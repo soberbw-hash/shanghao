@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { motionTransition } from "../../features/motion/motionSystem";
@@ -68,6 +76,7 @@ interface RecordingLibrarySettingsCardProps {
     description?: string;
   }) => void;
   openTarget?: { filePath: string; startMs: number; requestId: number };
+  onContentReady?: () => void;
 }
 
 const recordingLibraryCache = createRecordingLibraryCache(() => window.desktopApi.recording.list());
@@ -253,6 +262,7 @@ export const RecordingLibrarySettingsCard = ({
   onChange,
   pushToast,
   openTarget,
+  onContentReady,
 }: RecordingLibrarySettingsCardProps) => {
   const audioRef = useRef<HTMLAudioElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
@@ -297,6 +307,12 @@ export const RecordingLibrarySettingsCard = ({
   const [renamingItem, setRenamingItem] = useState<RecordingLibraryItem>();
   const [renderLimit, setRenderLimit] = useState(RECORDING_RENDER_BATCH);
   const [isLibraryLoading, setIsLibraryLoading] = useState(!recordingLibraryCache.peek());
+  const [hasReadLibrary, setHasReadLibrary] = useState(false);
+  const [libraryReadFailed, setLibraryReadFailed] = useState(false);
+  const [libraryReadAttempt, setLibraryReadAttempt] = useState(0);
+  const [hasReadVoiceMemories, setHasReadVoiceMemories] = useState(false);
+  const [readyTranscriptId, setReadyTranscriptId] = useState<string>();
+  const [readyAudioId, setReadyAudioId] = useState<string>();
   const recordingState = useRecordingStore((state) => state.status.state);
   const recordingBusy = [
     RecordingState.Preparing,
@@ -307,15 +323,16 @@ export const RecordingLibrarySettingsCard = ({
   const [pendingSeekMs, setPendingSeekMs] = useState<number>();
   const [voiceMemories, setVoiceMemories] = useState<Record<string, VoiceMemorySummary>>({});
   const [isModelComparisonOpen, setIsModelComparisonOpen] = useState(false);
+  const [transcriptionToolbar, setTranscriptionToolbar] = useState<HTMLDivElement | null>(null);
   const reducedMotion = useReducedMotion();
   const reloadGeneration = useRef(0);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (refresh = true) => {
     if (typeof window.desktopApi.recording.list !== "function") {
       throw new Error("recording_library_restart_required");
     }
     const generation = ++reloadGeneration.current;
-    const next = await recordingLibraryCache.read(true);
+    const next = await recordingLibraryCache.read(refresh);
     if (generation !== reloadGeneration.current) return;
     setLibrary(next);
     setSelectedRecordingIds((current) => {
@@ -335,10 +352,13 @@ export const RecordingLibrarySettingsCard = ({
   useEffect(() => {
     if (!isActive) return;
     let active = true;
+    setLibraryReadFailed(false);
     if (!recordingLibraryCache.peek()) setIsLibraryLoading(true);
-    void reload()
+    // A cold section can share an in-flight prefetch. A warm entry still checks for disk changes.
+    void reload(Boolean(recordingLibraryCache.peek()))
       .catch((error) => {
         if (!active) return;
+        setLibraryReadFailed(true);
         pushToast({
           tone: "danger",
           title: "录音库读取失败",
@@ -352,13 +372,17 @@ export const RecordingLibrarySettingsCard = ({
         });
       })
       .finally(() => {
-        if (active) setIsLibraryLoading(false);
+        if (active) {
+          setIsLibraryLoading(false);
+          setHasReadLibrary(true);
+        }
       });
     return () => {
       active = false;
     };
   }, [
     isActive,
+    libraryReadAttempt,
     pushToast,
     reload,
     settings.recordingLibraryQuotaGb,
@@ -368,7 +392,7 @@ export const RecordingLibrarySettingsCard = ({
   useEffect(() => {
     if (!isActive) return;
     let active = true;
-    const unsubscribe = window.desktopApi.ai.onVoiceMemoryStatus((record) => {
+    const unsubscribe = window.desktopApi.ai.onVoiceMemoryStatus?.((record) => {
       if (!active) return;
       setVoiceMemories((current) => ({
         ...current,
@@ -377,16 +401,16 @@ export const RecordingLibrarySettingsCard = ({
     });
     return () => {
       active = false;
-      unsubscribe();
+      unsubscribe?.();
     };
   }, [isActive]);
 
   useEffect(() => {
-    if (!isActive || !library) return undefined;
+    if (!isActive) return undefined;
     let active = true;
     const loadVoiceMemoryStatuses = () => {
-      void window.desktopApi.ai
-        .listVoiceMemories()
+      return Promise.resolve()
+        .then(() => window.desktopApi.ai.listVoiceMemories())
         .then((records) => {
           if (!active) return;
           setVoiceMemories((current) => {
@@ -400,17 +424,18 @@ export const RecordingLibrarySettingsCard = ({
             return next;
           });
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) setHasReadVoiceMemories(true);
+        });
     };
-    const idleId = window.requestIdleCallback?.(loadVoiceMemoryStatuses, { timeout: 600 });
-    const timerId =
-      idleId === undefined ? window.setTimeout(loadVoiceMemoryStatuses, 80) : undefined;
+    void loadVoiceMemoryStatuses();
+    const stopRefresh = subscribeSharedRecordingRefresh(loadVoiceMemoryStatuses);
     return () => {
       active = false;
-      if (idleId !== undefined) window.cancelIdleCallback?.(idleId);
-      if (timerId !== undefined) window.clearTimeout(timerId);
+      stopRefresh();
     };
-  }, [isActive, library]);
+  }, [isActive]);
 
   useEffect(() => {
     if (isActive) return;
@@ -454,6 +479,43 @@ export const RecordingLibrarySettingsCard = ({
       }),
     [library?.items, recordingFilter, voiceMemories, contentFilters],
   );
+  const targetedItem =
+    openTarget && library?.items.find((item) => item.filePath === openTarget.filePath);
+  const selectedIdForMetadata = selected?.id;
+  useEffect(() => {
+    if (!onContentReady || !selectedIdForMetadata || readyAudioId === selectedIdForMetadata) return;
+    // Allow the page to open even if an individual media file cannot provide metadata promptly.
+    const timer = window.setTimeout(() => setReadyAudioId(selectedIdForMetadata), 800);
+    return () => window.clearTimeout(timer);
+  }, [onContentReady, readyAudioId, selectedIdForMetadata]);
+
+  useLayoutEffect(() => {
+    if (!isActive || !hasReadLibrary || isLibraryLoading) return;
+    if (!selected && !visibleItems.length) {
+      onContentReady?.();
+      return;
+    }
+    if (
+      selected &&
+      hasReadVoiceMemories &&
+      readyTranscriptId === selected.recordingId &&
+      readyAudioId === selected.id &&
+      (!targetedItem || selected.id === targetedItem.id)
+    ) {
+      onContentReady?.();
+    }
+  }, [
+    hasReadLibrary,
+    hasReadVoiceMemories,
+    isActive,
+    isLibraryLoading,
+    onContentReady,
+    readyAudioId,
+    readyTranscriptId,
+    selected,
+    targetedItem,
+    visibleItems.length,
+  ]);
   useEffect(() => {
     if (!isLibraryLoading && !visibleItems.some((item) => item.id === selectedId))
       setSelectedId(visibleItems[0]?.id);
@@ -875,7 +937,7 @@ export const RecordingLibrarySettingsCard = ({
         <aside className="recording-library-browser" aria-label="录音列表">
           <div className="recording-browser-head">
             <div>
-              <h3>全部录音</h3>
+              <h3>录音</h3>
               <p>
                 {recordingCounts.all} 条 · {formatBytes(library?.totalBytes ?? 0)}
               </p>
@@ -949,6 +1011,13 @@ export const RecordingLibrarySettingsCard = ({
                   </div>
                 ))}
               </div>
+            </div>
+          ) : libraryReadFailed && !library ? (
+            <div className="recording-library-empty">
+              <p role="alert">暂时无法读取录音库。</p>
+              <button type="button" onClick={() => setLibraryReadAttempt((attempt) => attempt + 1)}>
+                重试
+              </button>
             </div>
           ) : groupedItems.length ? (
             <div className="recording-library-list">
@@ -1088,6 +1157,7 @@ export const RecordingLibrarySettingsCard = ({
                 preload="metadata"
                 onLoadedMetadata={(event) => {
                   setDuration(event.currentTarget.duration || 0);
+                  setReadyAudioId(selected.id);
                   if (pendingSeekMs !== undefined) {
                     event.currentTarget.currentTime = pendingSeekMs / 1_000;
                     setCurrentTime(pendingSeekMs / 1_000);
@@ -1095,7 +1165,12 @@ export const RecordingLibrarySettingsCard = ({
                   }
                 }}
                 onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
-                onPlay={() => setIsPlaying(true)}
+                onPlay={() => {
+                  setIsPlaying(true);
+                  void window.desktopApi.recording
+                    .markPlayed?.(selected.recordingId)
+                    .catch(() => undefined);
+                }}
                 onPause={() => setIsPlaying(false)}
                 onEnded={() => {
                   setIsPlaying(false);
@@ -1105,6 +1180,7 @@ export const RecordingLibrarySettingsCard = ({
                 onError={(event) => {
                   const mediaError = event.currentTarget.error;
                   setIsPlaying(false);
+                  setReadyAudioId(selected.id);
                   setPlaybackError(
                     `录音无法播放，文件可能已被移动、删除或损坏。${mediaError?.code ? `（错误 ${mediaError.code}）` : ""}`,
                   );
@@ -1147,12 +1223,8 @@ export const RecordingLibrarySettingsCard = ({
                         <Pencil />
                       </button>
                     </div>
-                    <div className="recording-player-subtitle">
-                      {formatBytes(selected.fileSize)}
-                      {selected.markers.length ? ` · ${selected.markers.length} 个标记` : ""}
-                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="recording-player-actions">
                     <button
                       className={`recording-icon-button ${selected.isFavorite ? "is-favorite" : ""}`}
                       type="button"
@@ -1197,6 +1269,7 @@ export const RecordingLibrarySettingsCard = ({
                     >
                       <Trash2 />
                     </button>
+                    {!isModelComparisonOpen ? <div ref={setTranscriptionToolbar} /> : null}
                   </div>
                 </div>
                 <div className="recording-player-controls-row">
@@ -1377,6 +1450,8 @@ export const RecordingLibrarySettingsCard = ({
                     roomName="好友语音"
                     selectedAsrModel={settings.aiAsrModel}
                     onSeek={seekTranscript}
+                    toolbarTarget={transcriptionToolbar}
+                    onContentReady={setReadyTranscriptId}
                   />
                 )}
               </motion.div>

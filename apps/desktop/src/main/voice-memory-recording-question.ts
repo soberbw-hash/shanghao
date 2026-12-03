@@ -1,10 +1,18 @@
+import { AI_PROMPT_GUIDANCE } from "@private-voice/shared";
 import type {
   VoiceMemoryQuestionRequest,
   VoiceMemoryRecord,
   VoiceMemoryAnswer,
 } from "@private-voice/shared";
 import type { AiTextGateway } from "./ai-text-gateway";
-import { ASSISTANT_ANSWER_STYLE, assistantAnswerText } from "./voice-memory-question-prompt";
+import { assistantAnswerText } from "./voice-memory-question-prompt";
+import {
+  ASSISTANT_ANSWER_MAX_TOKENS,
+  ASSISTANT_QUESTION_MAX_CHARS,
+  ASSISTANT_QUESTION_RULE,
+  isAssistantCodeAnswer,
+  isAssistantQuestionRestricted,
+} from "@private-voice/shared/constants/assistant-question";
 
 export async function answerRecordingVoiceQuestion(
   request: VoiceMemoryQuestionRequest,
@@ -12,7 +20,9 @@ export async function answerRecordingVoiceQuestion(
   gateway: Pick<AiTextGateway, "generateJson">,
   signal: AbortSignal,
 ): Promise<VoiceMemoryAnswer> {
-  const terms = request.question
+  const question = request.question.trim().slice(0, ASSISTANT_QUESTION_MAX_CHARS);
+  if (isAssistantQuestionRestricted(question)) throw Error("cloud_ai_scope_restricted");
+  const terms = question
     .normalize("NFKC")
     .split(/\s+/)
     .filter((term) => term.length > 1);
@@ -28,13 +38,14 @@ export async function answerRecordingVoiceQuestion(
     roomId: record.roomId,
     purpose: "question",
     manual: true,
-    maxNewTokens: 700,
+    maxNewTokens: ASSISTANT_ANSWER_MAX_TOKENS,
     signal,
     prompt: [
       "你是上号的本地语音记忆助手。只根据给出的录音片段回答朋友间的日常问题。",
-      ...ASSISTANT_ANSWER_STYLE,
+      ASSISTANT_QUESTION_RULE,
+      AI_PROMPT_GUIDANCE.assistant,
       '返回 JSON：{"text":"回答","sources":[{"startMs":数字,"segmentId":"id","quote":"简短原话"}]}。没有依据就明确说没找到。',
-      `问题：${request.question.slice(0, 500)}`,
+      `问题：${question}`,
       "片段：",
       ...candidates.map(
         (segment) =>
@@ -42,8 +53,10 @@ export async function answerRecordingVoiceQuestion(
       ),
     ].join("\n"),
   });
+  const text = assistantAnswerText(answer.text);
+  if (isAssistantCodeAnswer(text)) throw Error("cloud_ai_scope_restricted");
   return {
-    text: assistantAnswerText(answer.text),
+    text,
     sources: (Array.isArray(answer.sources) ? answer.sources : [])
       .map((source) => {
         const segment = candidates.find((candidate) => candidate.id === source.segmentId);

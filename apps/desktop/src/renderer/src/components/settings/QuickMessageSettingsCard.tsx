@@ -15,6 +15,7 @@ import { ShortcutInput } from "../base/ShortcutInput";
 import { Button } from "../base/Button";
 import { Switch } from "../base/Switch";
 import { SettingsSection } from "./SettingsSection";
+import { useSettingsContentTransition } from "../../features/settings/useSettingsContentTransition";
 import {
   getQuickMessageAudioSnapshot,
   playQuickMessageSound,
@@ -97,6 +98,7 @@ export const QuickMessageSettingsCard = ({
   const [libraryGameFilter, setLibraryGameFilter] = useState("");
   const [libraryStreamerFilter, setLibraryStreamerFilter] = useState("");
   const [activeTab, setActiveTab] = useState<"library" | "shortcuts">("library");
+  const viewportRef = useSettingsContentTransition(activeTab, ":scope > .settings-section-card");
   const audioSnapshot = useSyncExternalStore(
     subscribeQuickMessageAudio,
     getQuickMessageAudioSnapshot,
@@ -298,7 +300,7 @@ export const QuickMessageSettingsCard = ({
   );
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" ref={viewportRef}>
       <nav className="quick-message-settings-tabs" aria-label="快捷消息设置">
         {(
           [

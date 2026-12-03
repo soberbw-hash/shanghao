@@ -1,14 +1,11 @@
+import type { PersonalAlmanacRequest, PersonalAlmanacState } from "../personal-almanac";
+
 export type RecordingNotice = {
   title: string;
   body: string;
 } & ({ kind: "voice-replay"; clipId: string } | { kind: "transcription"; filePath: string });
 
-import type {
-  AppSettings,
-  ProfileAvatarSelection,
-  UpdateCheckResult,
-  UpdateStatus,
-} from "./settings.types";
+import type { AppSettings, UpdateCheckResult, UpdateStatus } from "./settings.types";
 import type {
   DiagnosticsSnapshot,
   LogCategory,
@@ -110,6 +107,7 @@ export interface WindowsIntegrationStatus {
     repairState?: "idle" | "repairing" | "authorization_required" | "failed" | "unavailable";
   };
   iconOverlays: {
+    externallyManaged?: boolean;
     supported: boolean;
     hidden: boolean;
     arrowHidden: boolean;
@@ -220,6 +218,23 @@ export interface GameDetectionSnapshot {
     | "暗区突围：无限"
     | "逃离塔科夫"
     | "极限竞速：地平线 5"
+    | "极限竞速：地平线 4"
+    | "极限竞速：地平线 6"
+    | "崩坏3"
+    | "七日杀"
+    | "造梦西游：无双"
+    | "Aimlabs"
+    | "禁闭求生"
+    | "禁闭求生 2"
+    | "空洞骑士"
+    | "空洞骑士：丝之歌"
+    | "求生之路"
+    | "求生之路 2"
+    | "PEAK"
+    | "光·遇"
+    | "007 初露锋芒"
+    | "生化危机：安魂曲"
+    | "影之刃零"
     | "赛博朋克 2077"
     | "巫师 3"
     | "战地风云"
@@ -265,7 +280,7 @@ export interface GameDetectionSnapshot {
     | "R.E.P.O.";
   gameIconDataUrl?: string;
   detectedAt?: string;
-  gameSession?: import("./game-session.types").GameSessionActivity;
+  gameSession?: import("./game-session.types").DetectedGameSessionActivity;
   musicActivity?: import("./room.types").MusicActivity;
   checkedAt: string;
 }
@@ -280,12 +295,11 @@ export interface DesktopApi {
   remoteControl: import("./remote-control-api.types").RemoteControlApi;
   applicationAudio: import("./application-audio.types").ApplicationAudioApi;
   temporaryRooms: {
-    prepareAvatar: (dataUrl: string) => Promise<string>;
     getProfile: () => Promise<
-      import("./temporary-room-client.types").TemporaryPublicIdentity | undefined
+      import("./temporary-room-client.types").TemporaryProfileSelection | undefined
     >;
     saveProfile: (
-      profile: import("./temporary-room.types").TemporaryRoomProfile,
+      profile: import("./temporary-room-client.types").TemporaryProfileSelection,
     ) => Promise<import("./temporary-room-client.types").TemporaryPublicIdentity>;
     create: (
       mode?: "direct" | "server",
@@ -465,6 +479,23 @@ export interface DesktopApi {
     askRecording: (request: VoiceMemoryQuestionRequest) => Promise<VoiceMemoryAnswer>;
     askMemory: (request: VoiceMemoryGlobalQuestionRequest) => Promise<VoiceMemoryAnswer>;
     cancelQuestion: () => Promise<boolean>;
+    transcribeAssistantInput: (request: {
+      id: string;
+      audio: Uint8Array;
+      durationMs: number;
+    }) => Promise<string>;
+    cancelAssistantInput: (id: string) => Promise<void>;
+    getAssistantStreamingStatus: () => Promise<
+      import("../constants/assistant-streaming").AssistantStreamingModelStatus
+    >;
+    installAssistantStreamingModel: (
+      id: import("../constants/assistant-streaming").AssistantStreamingModelId,
+    ) => Promise<void>;
+    startAssistantStreaming: (id: string) => Promise<boolean>;
+    pushAssistantStreaming: (
+      chunk: import("../constants/assistant-streaming").AssistantStreamingChunk,
+    ) => Promise<string | undefined>;
+    finishAssistantStreaming: (id: string) => Promise<string | undefined>;
     searchMemory: (request: VoiceMemorySearchRequest) => Promise<VoiceMemorySearchResult[]>;
     getCustomProvider: () => Promise<AiCustomProviderStatus>;
     saveCustomProvider: (input: AiCustomProviderInput) => Promise<AiCustomProviderStatus>;
@@ -498,14 +529,10 @@ export interface DesktopApi {
     requestPasswordReset: (request: AccountPasswordResetRequest) => Promise<void>;
     updateProfile: (request: AccountProfileUpdateRequest) => Promise<AccountSnapshot>;
     updateAvatar: (request: AccountAvatarUpdateRequest) => Promise<AccountSnapshot>;
+    personalAlmanac: (request: PersonalAlmanacRequest) => Promise<PersonalAlmanacState>;
     logout: () => Promise<AccountSnapshot>;
     continueAsGuest: () => Promise<AccountSnapshot>;
     onChanged: (listener: (snapshot: AccountSnapshot) => void) => () => void;
-  };
-  profile: {
-    pickAvatar: () => Promise<ProfileAvatarSelection | undefined>;
-    readAvatar: (avatarPath?: string) => Promise<string | undefined>;
-    clearAvatar: (avatarPath?: string) => Promise<void>;
   };
   diagnostics: {
     snapshot: () => Promise<DiagnosticsSnapshot>;
@@ -571,6 +598,7 @@ export interface DesktopApi {
       hadMultipleParticipants?: boolean,
     ) => Promise<void>;
     applyAutomaticCleanup: (filePath: string) => Promise<RecordingAutomaticCleanupResult>;
+    markPlayed?: (recordingId: string) => Promise<void>;
     list: () => Promise<RecordingLibrarySnapshot>;
     scanWaste: () => Promise<RecordingCleanupScan>;
     cleanWaste: (filePaths: string[]) => Promise<RecordingBatchDeleteResult>;

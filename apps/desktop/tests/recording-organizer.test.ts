@@ -25,7 +25,7 @@ test("cloud organization prompts omit local account and recording directory meta
   const partial = normalizeOrganizationResult({ description: "有来源的事件" }, record);
   for (const prompt of [
     organizationChunkPrompt(record, chunks[0]!),
-    organizationFinalPrompt(record, [partial]),
+    organizationFinalPrompt([partial]),
   ]) {
     assert.ok(!prompt.includes(record.filePath));
     assert.doesNotMatch(prompt, /private-account|private-recording/);
@@ -171,9 +171,31 @@ test("chunk participants and references stay inside that chunk and reduction sta
   const result = normalizeOrganizationResult({ description: "按录音整理" }, chunkRecord);
   assert.equal(result.participants.flatMap((p) => p.sourceSegmentIds).length, 66);
   const legacy = normalizeOrganizationResult({ description: "已有分块" }, record);
-  const prompt = organizationFinalPrompt(record, [legacy, legacy]);
+  const prompt = organizationFinalPrompt([legacy, legacy]);
   assert.ok(prompt.length < 4000, `participant references bloated prompt to ${prompt.length}`);
   assert.equal(legacy.participants.flatMap((p) => p.sourceSegmentIds).length, 458);
+});
+
+test("long recording reduction uses the early and late activity summaries without recycling incidental quotes", () => {
+  const record = longRecord();
+  const chunks = materializeOrganizationChunks(planRecordingOrganizationChunks(record), undefined);
+  const first = normalizeOrganizationResult(
+    { description: "一起试玩新游戏，边玩边讨论菜单。" },
+    record,
+  );
+  const last = normalizeOrganizationResult(
+    { description: "确认通知设置，再商量晚上重新联机。" },
+    record,
+  );
+  const finalPrompt = organizationFinalPrompt([first, last]);
+  assert.match(
+    organizationChunkPrompt(record, chunks[0]!),
+    /同一件事在几轮聊天里反复说，只合成一次/,
+  );
+  assert.match(finalPrompt, /三到五个完整句子/);
+  assert.match(finalPrompt, /单次技能没放.*听错的术语留在文字稿/);
+  assert.match(finalPrompt, /一起试玩新游戏.*确认通知设置/);
+  assert.doesNotMatch(finalPrompt, /来源原话|调皮|打脸|参与占比|speakingSharePercent/);
 });
 
 test("empty reduction fails without publishing an empty summary or losing completed chunks", async () => {

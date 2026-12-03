@@ -1,12 +1,8 @@
 import type { LocalWeatherSnapshot } from "@private-voice/shared";
 
 import windowAsset from "../../assets/scenes/shanghao-room/window-frame-v2.png";
-import roomEnvironment from "../../assets/scenes/shanghao-room/environment-v3-extended.png";
-import dayView from "../../assets/scenes/shanghao-room/weather-day.png";
-import cloudyView from "../../assets/scenes/shanghao-room/weather-cloudy.png";
-import rainView from "../../assets/scenes/shanghao-room/weather-rain.png";
-import snowView from "../../assets/scenes/shanghao-room/weather-snow.png";
-import nightView from "../../assets/scenes/shanghao-room/weather-night.png";
+import { roomShell } from "../visual-runtime/roomEnvironmentAssets";
+import { resolveWeatherLandscape } from "./weatherLandscape";
 import { resolveWeatherVisualTheme } from "./weatherTheme";
 
 const pendingImages = new Map<string, Promise<void>>();
@@ -41,20 +37,10 @@ const preloadImage = (url: string): Promise<void> => {
 };
 
 export const preloadWeatherSceneAssets = (
-  snapshot?: Pick<LocalWeatherSnapshot, "scene" | "phase">,
+  snapshot?: Pick<LocalWeatherSnapshot, "scene" | "phase" | "localTime">,
 ): Promise<void> => {
   const theme = resolveWeatherVisualTheme(snapshot);
-  const landscape = theme.hasSnow
-    ? snowView
-    : theme.hasRain
-      ? rainView
-      : theme.phase === "night"
-        ? nightView
-        : theme.scene === "overcast" || theme.hasFog
-          ? cloudyView
-          : dayView;
+  const { src } = resolveWeatherLandscape(theme);
 
-  return Promise.all([windowAsset, roomEnvironment, landscape].map(preloadImage)).then(
-    () => undefined,
-  );
+  return Promise.all([windowAsset, roomShell, src].map(preloadImage)).then(() => undefined);
 };

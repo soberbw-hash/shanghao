@@ -43,7 +43,7 @@ app.whenReady().then(async () => {
       const status=document.querySelector('.chronicle-source-status');
       const info=status.querySelector('button');
       const tooltip=document.getElementById(info.getAttribute('aria-describedby'));
-      if(!status.textContent.includes('转录未开启')||status.textContent.includes('查看说明')||status.querySelector('summary'))
+      if(!status.textContent.includes('等待自动转录')||status.textContent.includes('查看说明')||status.querySelector('summary'))
         throw Error('inactive status still has a disclosure');
       if(getComputedStyle(tooltip).visibility!=='hidden') throw Error('tooltip is visible at rest');
       const rowHeight=status.getBoundingClientRect().height;

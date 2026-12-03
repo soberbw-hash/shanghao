@@ -1,11 +1,18 @@
 import { dialog, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from "electron";
 import { promises as fs } from "node:fs";
-import { IPC_CHANNELS, type CloudAiAdminMutation } from "@private-voice/shared";
+import {
+  IPC_CHANNELS,
+  type AppSettings,
+  type CloudAiAdminMutation,
+  type CloudAiAdminSnapshot,
+} from "@private-voice/shared";
 import type { BuiltInAiClient } from "./built-in-ai-client";
+import { describeAdminDeviceOperations } from "./admin-device-operations";
 
 export function registerCloudAiAdminIpc(
   window: () => BrowserWindow | null,
   client: BuiltInAiClient,
+  getSettings: () => AppSettings | undefined,
 ): void {
   const check = (event: IpcMainInvokeEvent) => {
     const contents = window()?.webContents;
@@ -17,13 +24,19 @@ export function registerCloudAiAdminIpc(
     )
       throw Error("cloud_ai_admin_forbidden");
   };
-  ipcMain.handle(IPC_CHANNELS.cloudAiAdmin.get, (event) => {
+  const withDeviceOperations = <T extends CloudAiAdminSnapshot | undefined>(snapshot: T): T => {
+    const settings = getSettings();
+    return snapshot && settings
+      ? { ...snapshot, deviceOperations: describeAdminDeviceOperations(settings) }
+      : snapshot;
+  };
+  ipcMain.handle(IPC_CHANNELS.cloudAiAdmin.get, async (event) => {
     check(event);
-    return client.adminSnapshot();
+    return withDeviceOperations(await client.adminSnapshot());
   });
-  ipcMain.handle(IPC_CHANNELS.cloudAiAdmin.change, (event, input: CloudAiAdminMutation) => {
+  ipcMain.handle(IPC_CHANNELS.cloudAiAdmin.change, async (event, input: CloudAiAdminMutation) => {
     check(event);
-    return client.adminChange(input);
+    return withDeviceOperations(await client.adminChange(input));
   });
   ipcMain.handle(IPC_CHANNELS.cloudAiAdmin.importKey, async (event) => {
     check(event);

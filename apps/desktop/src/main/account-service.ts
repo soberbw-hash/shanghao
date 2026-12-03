@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+import { isAccountAvatarPresetId } from "@private-voice/shared";
 
 import type {
   AccountAvatarUpdateRequest,
@@ -12,6 +13,8 @@ import type {
   AccountProfileUpdateRequest,
   AccountRegisterRequest,
   AccountSnapshot,
+  PersonalAlmanacRequest,
+  PersonalAlmanacState,
   RendererLogPayload,
 } from "@private-voice/shared";
 
@@ -238,11 +241,14 @@ export class AccountDesktopService extends EventEmitter {
       this.suspendSession();
     }
     if (this.session && !providerConfigured) {
+      // Keep the saved session for a later configureCloudBase call. Without a
+      // provider there is no work in flight, so the UI must leave the splash.
       this.updateSnapshot({
-        status: "loading",
+        status: "unavailable",
         configured: false,
         guestAllowed,
         developmentConnection: this.developmentConnection,
+        message: "account_not_configured",
       });
       return this.getSnapshot();
     }
@@ -546,10 +552,10 @@ export class AccountDesktopService extends EventEmitter {
     if (data.session) {
       await this.acceptSession(toPersistedSession(data.session));
       let profile = (await this.ensureFreshSession(true)).profile;
-      if (input.avatarDataUrl) {
+      if (input.accountAvatarPresetId) {
         profile = await this.authorizedProfileRequest("/api/account/avatar", {
           method: "PUT",
-          body: JSON.stringify({ dataUrl: input.avatarDataUrl }),
+          body: JSON.stringify({ accountAvatarPresetId: input.accountAvatarPresetId }),
         });
       }
       this.updateSnapshot({
@@ -714,19 +720,12 @@ export class AccountDesktopService extends EventEmitter {
   async updateAvatar(input: AccountAvatarUpdateRequest): Promise<AccountSnapshot> {
     const ownerId = this.snapshot.profile?.userId;
     const serverUrl = this.getRelayServerUrl();
-    if (this.accountProvider === "cloudbase" && !input.accountAvatarPresetId) {
-      throw new AccountDesktopError("account_avatar_invalid");
-    }
-    if (this.accountProvider === "supabase" && !input.dataUrl) {
+    if (!isAccountAvatarPresetId(input.accountAvatarPresetId)) {
       throw new AccountDesktopError("account_avatar_invalid");
     }
     const profile = await this.authorizedProfileRequest("/api/account/avatar", {
       method: "PUT",
-      body: JSON.stringify(
-        this.accountProvider === "cloudbase"
-          ? { accountAvatarPresetId: input.accountAvatarPresetId }
-          : { dataUrl: input.dataUrl },
-      ),
+      body: JSON.stringify({ accountAvatarPresetId: input.accountAvatarPresetId }),
     }).catch((error: unknown) => {
       if (
         this.accountProvider === "cloudbase" &&
@@ -809,6 +808,42 @@ export class AccountDesktopService extends EventEmitter {
     await this.ensureFreshSession(false);
     const response = await this.request<{ profile: AccountProfile }>(pathname, init, true);
     return response.profile;
+  }
+
+  async personalAlmanac(input: PersonalAlmanacRequest): Promise<PersonalAlmanacState> {
+    if (!input?.userId || this.getSnapshot().profile?.userId !== input.userId)
+      throw new AccountDesktopError("account_session_expired");
+    const generation = this.authGeneration;
+    const server = this.getRelayServerUrl();
+    const assertCurrent = () => {
+      if (
+        generation !== this.authGeneration ||
+        server !== this.getRelayServerUrl() ||
+        this.getSnapshot().profile?.userId !== input.userId
+      )
+        throw new AccountDesktopError("account_session_expired");
+    };
+    const init: RequestInit =
+      input.action === "read"
+        ? { method: "GET" }
+        : input.action === "clear"
+          ? { method: "DELETE" }
+          : input.action === "draw"
+            ? {
+                method: "POST",
+                body: JSON.stringify({
+                  roomId: typeof input.roomId === "string" ? input.roomId.slice(0, 160) : undefined,
+                }),
+              }
+            : input.action === "save"
+              ? { method: "PUT", body: JSON.stringify({ profile: input.profile }) }
+              : {};
+    if (!init.method) throw new AccountDesktopError("account_invalid_request");
+    await this.ensureFreshSession(false);
+    assertCurrent();
+    const state = await this.request<PersonalAlmanacState>("/api/account/almanac", init, true);
+    assertCurrent();
+    return state;
   }
 
   private ensureFreshSession(

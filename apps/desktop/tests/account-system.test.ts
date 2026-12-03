@@ -111,8 +111,11 @@ class FakeAccountBackend implements AccountBackend {
     return { ...profile, displayName };
   }
 
-  async updateAvatar(): Promise<AccountProfile> {
-    return { ...profile, avatarUrl: "https://example.com/avatar.webp" };
+  async updateAvatarPreset(
+    _token: string,
+    accountAvatarPresetId: NonNullable<AccountProfile["accountAvatarPresetId"]>,
+  ): Promise<AccountProfile> {
+    return { ...profile, accountAvatarPresetId };
   }
 
   async verifyAccessToken(accessToken: string): Promise<VerifiedAccountIdentity> {
@@ -285,8 +288,7 @@ test("account avatar updates are broadcast to every active room snapshot", async
         return Boolean(
           candidate.type === "channel_snapshot" &&
           candidate.members?.some(
-            (member) =>
-              member.id === "avatar-peer" && member.avatarUrl === "https://example.com/avatar.webp",
+            (member) => member.id === "avatar-peer" && member.accountAvatarPresetId === "ip-04",
           ),
         );
       },
@@ -297,11 +299,11 @@ test("account avatar updates are broadcast to every active room snapshot", async
         authorization: "Bearer valid-account-token",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ dataUrl: "data:image/webp;base64,AAAA" }),
+      body: JSON.stringify({ accountAvatarPresetId: "ip-04" }),
     });
     assert.equal(response.status, 200);
     const snapshot = await updatedSnapshot;
-    assert.ok(snapshot.members.some((member) => member.avatarUrl));
+    assert.ok(snapshot.members.some((member) => member.accountAvatarPresetId === "ip-04"));
   } finally {
     socket.close();
     await server.close();

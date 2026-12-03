@@ -103,16 +103,13 @@ const estimateOrganizationPromptTokens = (value: string): number => {
 };
 
 const partitionOrganizationResults = (
-  record: VoiceMemoryRecord,
   results: readonly VoiceMemoryOrganizationResult[],
 ): VoiceMemoryOrganizationResult[][] => {
   const groups: VoiceMemoryOrganizationResult[][] = [];
   let current: VoiceMemoryOrganizationResult[] = [];
   for (const result of results) {
     const candidate = [...current, result];
-    const estimatedTokens = estimateOrganizationPromptTokens(
-      organizationFinalPrompt(record, candidate),
-    );
+    const estimatedTokens = estimateOrganizationPromptTokens(organizationFinalPrompt(candidate));
     if (current.length > 0 && estimatedTokens > MAX_ORGANIZATION_REDUCTION_INPUT_TOKENS) {
       groups.push(current);
       current = [result];
@@ -161,6 +158,7 @@ export class VoiceMemoryOrganizer {
     record: VoiceMemoryRecord,
     manual: boolean,
     signal: AbortSignal,
+    restart = false,
   ): Promise<VoiceMemoryRecord> {
     const fused =
       record.transcriptionAssist?.status === "completed" &&
@@ -180,6 +178,7 @@ export class VoiceMemoryOrganizer {
       { ...record, transcript: fused?.length ? fused : original },
       manual,
       signal,
+      restart,
     );
     return { ...result, transcript: original };
   }
@@ -188,6 +187,7 @@ export class VoiceMemoryOrganizer {
     record: VoiceMemoryRecord,
     manual: boolean,
     signal: AbortSignal,
+    restart: boolean,
   ): Promise<VoiceMemoryRecord> {
     if (signal.aborted) throw new Error("ai_task_paused");
     if (record.transcript.length === 0) return record;
@@ -226,6 +226,7 @@ export class VoiceMemoryOrganizer {
     const plans = planRecordingOrganizationChunks(preparedRecord);
     if (plans.length === 0) return preparedRecord;
     const compatibleRun =
+      !restart &&
       record.organization?.pipelineVersion === RECORDING_ORGANIZATION_PIPELINE_VERSION &&
       record.organization.modelId === modelId &&
       record.organization.modelRevision === modelRevision;
@@ -446,7 +447,7 @@ export class VoiceMemoryOrganizer {
     try {
       while (reductionResults.length > 1) {
         if (signal.aborted) throw new Error("ai_task_paused");
-        const groups = partitionOrganizationResults(record, reductionResults);
+        const groups = partitionOrganizationResults(reductionResults);
         // A malformed oversized saved result must not make the reducer loop forever.
         const effectiveGroups =
           groups.length < reductionResults.length
@@ -496,7 +497,7 @@ export class VoiceMemoryOrganizer {
                   maxNewTokens: 3_072,
                   timeoutMs: 30 * 60_000,
                   signal,
-                  prompt: organizationFinalPrompt(record, group),
+                  prompt: organizationFinalPrompt(group),
                 });
                 if (generation.metrics)
                   metrics = mergeOrganizationMetrics(metrics, generation.metrics);

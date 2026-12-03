@@ -690,7 +690,7 @@ test("recording library keeps both desktop columns useful while browsing long li
   );
 });
 
-test("recording library paints before deferred transcript status hydration", () => {
+test("recording library batches rows and keeps the first screen behind the loading state", () => {
   const cardSource = readFileSync(recordingLibraryCardPath, "utf8");
   const settingsSource =
     readFileSync(settingsPagePath, "utf8") +
@@ -709,7 +709,7 @@ test("recording library paints before deferred transcript status hydration", () 
 
   assert.equal(cardSource.includes("const RECORDING_RENDER_BATCH = 24"), true);
   assert.equal(cardSource.includes("recording-library-loading"), true);
-  assert.equal(cardSource.includes("requestIdleCallback"), true);
+  assert.equal(cardSource.includes("readyTranscriptId === selected.recordingId"), true);
   assert.equal(settingsSource.includes("{ autoAlpha: 0, x: 10 }"), false);
   assert.equal(listHandler.includes("reconcileRecordingIdentity"), false);
 });
@@ -778,21 +778,17 @@ test("AI voice memory exposes provider readiness and recovers interrupted compar
   assert.equal(source.includes('ariaLabel="自动整理"'), true);
   assert.equal(source.includes('ariaLabel="整理后自动上传"'), false);
   assert.equal(source.includes("转录设置"), true);
-  assert.equal(source.includes('className="ai-model-select-hit"'), true);
+  assert.equal(source.includes('className="ai-model-select-hit"'), false);
+  assert.equal(source.includes("选择模型"), true);
+  assert.equal(source.includes("语音转文字（录音库）"), true);
+  assert.equal(source.includes("模型下载"), true);
   assert.equal(source.includes("ai-asr-choice-grid"), false);
   assert.equal(source.includes("整理与问答"), true);
   assert.equal(source.includes("下载模型"), true);
   assert.equal(source.includes('model.category === "asr"'), true);
   assert.equal(source.includes("modelSort"), false);
-  assert.equal(source.includes("Pin the recommendation at the top"), true);
-  assert.equal(source.includes("默认推荐"), true);
   assert.equal(source.includes("<small>已选转录模型</small>"), true);
-  assert.match(
-    styles,
-    /\.ai-model-management-grid\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit/s,
-  );
-  assert.match(styles, /\.ai-model-management-grid\s*\{[^}]*grid-auto-rows:\s*max-content/s);
-  assert.match(styles, /\.ai-model-card\s*\{[^}]*min-height:\s*86px/s);
+  assert.match(styles, /\.ai-download-row\s*\{[^}]*min-height:\s*44px/s);
   assert.equal(styles.includes("grid-auto-rows: 112px"), false);
   assert.equal(source.includes("ai-model-card-footer"), true);
   assert.equal(source.includes("悬停卡片可查看完整技术信息"), false);

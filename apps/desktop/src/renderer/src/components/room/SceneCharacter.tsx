@@ -7,10 +7,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { HeadphoneOff, RefreshCw, VolumeX } from "lucide-react";
+import { Hand, RefreshCw, VolumeX } from "lucide-react";
 import { AnimatePresence, motion, usePresence } from "framer-motion";
 
 import type {
+  ActiveQuickMusic,
   BuiltInAvatarId,
   RoomMember,
   SceneReaction as SceneReactionModel,
@@ -37,75 +38,15 @@ import {
 } from "../../features/voice-scene/characterPersonality";
 import { characterPositions, isSeatZone, sceneZones } from "../../features/voice-scene/sceneZones";
 import { AnimalSprite } from "./AnimalSprite";
-import { DeskAnimalSprite, WalkingAnimalSprite } from "./DeskAnimalSprite";
+import { DeskAnimalSprite, WalkingAnimalSprite, type SeatFrame } from "./DeskAnimalSprite";
 import { SceneCharacterLabel } from "./SceneCharacterLabel";
-import { SceneReaction } from "./SceneReaction";
+import { SceneCharacterCues, type SceneCharacterQuickMessage } from "./SceneCharacterCues";
 import { Slider } from "../base/Slider";
 import { sceneMemberKey } from "./sceneMemberKey";
 import { writeRendererLog } from "../../utils/logger";
-import { MemberAvailabilityBubble } from "./MemberAvailabilityBubble";
-
-export interface SceneCharacterQuickMessage {
-  id: string;
-  content: string;
-  createdAt: string;
-}
-
-const CHAT_BUBBLE_VISIBLE_MS = 4_200;
-
-const CharacterChatBubble = ({
-  message,
-  shouldReduceMotion,
-}: {
-  message?: SceneCharacterQuickMessage;
-  shouldReduceMotion: boolean;
-}) => {
-  const [visibleMessage, setVisibleMessage] = useState<SceneCharacterQuickMessage>();
-
-  useEffect(() => {
-    if (!message) {
-      setVisibleMessage(undefined);
-      return;
-    }
-
-    const createdAt = Date.parse(message.createdAt);
-    const elapsed = Number.isFinite(createdAt) ? Math.max(0, Date.now() - createdAt) : 0;
-    const remaining = CHAT_BUBBLE_VISIBLE_MS - elapsed;
-    if (remaining <= 0) {
-      setVisibleMessage(undefined);
-      return;
-    }
-
-    setVisibleMessage(message);
-    const timeout = window.setTimeout(() => {
-      setVisibleMessage((current) => (current?.id === message.id ? undefined : current));
-    }, remaining);
-    return () => window.clearTimeout(timeout);
-  }, [message]);
-
-  return (
-    <div className="scene-character-chat-bubble-position" aria-live="polite">
-      <AnimatePresence initial={false} mode="wait">
-        {visibleMessage ? (
-          <motion.div
-            key={visibleMessage.id}
-            className="scene-character-chat-bubble"
-            role="status"
-            initial={shouldReduceMotion ? false : { opacity: 0, y: 4, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={shouldReduceMotion ? undefined : { opacity: 0, y: -3, scale: 0.98 }}
-            transition={{
-              duration: shouldReduceMotion ? 0 : characterMotionTiming.chatBubbleSeconds,
-              ease: motionCurve.enter,
-            }}
-          >
-            {visibleMessage.content}
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </div>
-  );
-};
+import { greetingTarget } from "../../features/voice-scene/roomGestures";
+import helloSparkles from "../../assets/scenes/shanghao-room/hello-sparkles.gif";
+import { RestroomCharacterArt } from "./RoomActivityArt";
 
 const stableMotionPhase = (memberId: string): number => {
   let hash = 0;
@@ -126,9 +67,14 @@ export interface SceneCharacterProps {
   isWelcoming: boolean;
   isScreenSharing: boolean;
   idleAction?: CharacterIdleAction;
+  greetingId?: string;
+  greetingSide?: "left" | "right";
+  pauseDecorativeMotion?: boolean;
   reactions?: SceneReactionModel[];
   chatBubble?: SceneCharacterQuickMessage;
-  onReact?: (targetPeerId: string, emoji: SceneReactionModel["emoji"]) => void;
+  quickMusic?: ActiveQuickMusic;
+  onMuteQuickMusic?: (playback: ActiveQuickMusic) => void;
+  onReact?: (targetPeerId: string, emoji: SceneReactionModel["emoji"]) => void | boolean;
   onVolumeChange?: (memberId: string, volume: number) => void;
   onSettled?: (memberId: string, zone: SceneZoneId) => void;
   onExited?: (memberId: string) => void;
@@ -144,8 +90,14 @@ const SceneCharacterView = ({
   isWelcoming,
   isScreenSharing,
   idleAction = "none",
+  greetingId,
+  greetingSide = "right",
+  pauseDecorativeMotion,
   reactions = [],
   chatBubble,
+  quickMusic,
+  onMuteQuickMusic,
+  onReact,
   onVolumeChange,
   onSettled,
   onExited,
@@ -159,8 +111,8 @@ const SceneCharacterView = ({
   const isOffline = status.tone === "offline";
   const isLocallyMuted = !member.isLocal && member.volume <= 0.001;
   const memberControlsRef = useRef<HTMLDivElement>(null);
+  const greetingSpriteRef = useRef<HTMLDivElement>(null);
   const previousAudibleVolumeRef = useRef(member.volume > 0 ? member.volume : 1);
-  const lastVisualAudioLevelRef = useRef(-1);
   const basePosition = characterPositions[zone];
   const awayZone = sceneZones.find((candidate) => candidate.id === "restroomZone");
   const awayColumnCount = Math.min(2, Math.max(1, awayCount));
@@ -186,6 +138,7 @@ const SceneCharacterView = ({
   );
   const [movementDirection, setMovementDirection] = useState<"left" | "right">("right");
   const [strideDurationMs, setStrideDurationMs] = useState(480);
+  const [seatFrame, setSeatFrame] = useState<SeatFrame>();
   const [displayZone, setDisplayZone] = useState<SceneZoneId>(zone);
   const didStartEntryRef = useRef(shouldReduceMotion);
   const operationIdRef = useRef(0);
@@ -196,37 +149,64 @@ const SceneCharacterView = ({
   const activeOpacityAnimationRef = useRef<Animation | undefined>(undefined);
 
   useEffect(() => {
+    if (!greetingId || pauseDecorativeMotion || shouldReduceMotion) return;
+    const turn = greetingSide === "left" ? -1 : 1;
+    const wave = greetingSpriteRef.current?.animate(
+      [
+        { rotate: "0deg" },
+        { rotate: `${turn * 11}deg`, offset: 0.24 },
+        { rotate: `${turn * 5}deg`, offset: 0.48 },
+        { rotate: `${turn * 9}deg`, offset: 0.63 },
+        { rotate: "0deg" },
+      ],
+      { duration: 760, easing: "ease-in-out" },
+    );
+    return () => wave?.cancel();
+  }, [greetingId, greetingSide, pauseDecorativeMotion, shouldReduceMotion]);
+
+  useEffect(() => {
     if (member.volume > 0.001) previousAudibleVolumeRef.current = member.volume;
   }, [member.volume]);
 
   useEffect(() => {
+    if (pauseDecorativeMotion) return;
+    const anchor = memberControlsRef.current;
+    if (!anchor) return;
+
     const expectedPeerId = member.isLocal ? "local-member" : member.id;
+    const { style } = anchor;
+    let frame: number | undefined;
+    let nextLevel = 0;
+    let renderedLevel = 0;
+    const paintLevel = () => {
+      frame = undefined;
+      if (nextLevel === renderedLevel) return;
+      renderedLevel = nextLevel;
+      style.setProperty("--voice-scale", (1 + renderedLevel * 0.038).toFixed(4));
+      style.setProperty("--voice-halo-opacity", (0.16 + renderedLevel * 0.7).toFixed(3));
+      style.setProperty("--voice-halo-scale", (0.82 + renderedLevel * 0.3).toFixed(3));
+      style.setProperty("--voice-glow-radius", `${Math.round(7 + renderedLevel * 15)}px`);
+    };
     const handleAudioLevel = (event: Event) => {
       const detail = (event as CustomEvent<{ peerId?: string; level?: number }>).detail;
-      if (detail?.peerId !== expectedPeerId || !memberControlsRef.current) return;
-      const level = Math.round(Math.max(0, Math.min(1, Number(detail.level) || 0)) * 100) / 100;
-      if (level === lastVisualAudioLevelRef.current) return;
-      lastVisualAudioLevelRef.current = level;
-      memberControlsRef.current.style.setProperty("--voice-level", level.toFixed(3));
-      memberControlsRef.current.style.setProperty("--voice-scale", (1 + level * 0.038).toFixed(4));
-      memberControlsRef.current.style.setProperty(
-        "--voice-halo-opacity",
-        (0.16 + level * 0.7).toFixed(3),
-      );
-      memberControlsRef.current.style.setProperty(
-        "--voice-halo-scale",
-        (0.82 + level * 0.3).toFixed(3),
-      );
-      memberControlsRef.current.style.setProperty(
-        "--voice-glow-radius",
-        `${Math.round(7 + level * 15)}px`,
-      );
+      if (detail?.peerId !== expectedPeerId) return;
+      nextLevel = Math.round(Math.max(0, Math.min(1, Number(detail.level) || 0)) * 100) / 100;
+      if (frame === undefined && nextLevel !== renderedLevel) {
+        frame = window.requestAnimationFrame(paintLevel);
+      }
     };
     window.addEventListener(REMOTE_AUDIO_LEVEL_EVENT, handleAudioLevel);
     return () => {
       window.removeEventListener(REMOTE_AUDIO_LEVEL_EVENT, handleAudioLevel);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      if (renderedLevel !== 0) {
+        style.removeProperty("--voice-scale");
+        style.removeProperty("--voice-halo-opacity");
+        style.removeProperty("--voice-halo-scale");
+        style.removeProperty("--voice-glow-radius");
+      }
     };
-  }, [member.id, member.isLocal]);
+  }, [member.id, member.isLocal, pauseDecorativeMotion]);
 
   useEffect(() => {
     if (!isAudioControlsOpen) return;
@@ -259,21 +239,43 @@ const SceneCharacterView = ({
   );
   // Resolve one pose centrally so an unrecognized/transient phase can never
   // leave all three visual layers transparent.
-  const activeCharacterPose = isWalkingVisual
-    ? "walking"
-    : isSeatZone(displayZone)
-      ? "seated"
-      : "away";
+  const activeCharacterPose =
+    isWalkingVisual || seatFrame !== undefined
+      ? "walking"
+      : isSeatZone(displayZone)
+        ? "seated"
+        : "away";
   const isMoving = isWalkingVisual || motionPhase === "standing-up" || motionPhase === "sitting";
+  const isSeatedPose = activeCharacterPose === "seated";
+  const isAwayPose = activeCharacterPose === "away";
+  const atDesk = isSeatedPose && motionPhase === "idle";
   const displayPosition = displayZone === zone ? position : characterPositions[displayZone];
   const renderedCharacterScale = displayPosition.scale;
   const displayedActivity =
     displayZone === zone ? member.activity : displayZone === "restroomZone" ? "restroom" : "idle";
+  const showDeskStatus =
+    isPresent &&
+    displayZone === zone &&
+    (member.isLocal || (!isOffline && !isReconnecting)) &&
+    !isUpdating;
+  const restroomPose =
+    showDeskStatus &&
+    !member.callModeActive &&
+    member.availabilityStatus === "restroom" &&
+    (isSeatedPose || isAwayPose);
+  const deskAction = showDeskStatus
+    ? member.callModeActive
+      ? "phone"
+      : member.availabilityStatus === "eating"
+        ? "eating"
+        : undefined
+    : undefined;
+  const hasDeskStatus = showDeskStatus && (member.callModeActive || member.availabilityStatus);
   const displayedMember =
     displayedActivity === member.activity ? member : { ...member, activity: displayedActivity };
   const targetLeft = position.left;
   const targetTop = position.top;
-  const targetOpacity = isOffline ? 0.45 : 1;
+  const targetOpacity = isOffline && !member.isLocal ? 0.45 : 1;
   const targetOpacityRef = useRef(targetOpacity);
   const previousTargetOpacityRef = useRef(targetOpacity);
 
@@ -317,6 +319,7 @@ const SceneCharacterView = ({
     const isCurrentOperation = () => operationIdRef.current === operationId;
     const isFirstRoute = !didStartEntryRef.current;
     didStartEntryRef.current = true;
+    setSeatFrame(undefined);
 
     if (shouldReduceMotion) {
       element.style.transform = sceneTransform(targetLeft, targetTop);
@@ -356,8 +359,6 @@ const SceneCharacterView = ({
         "leaving",
       ].includes(motionPhaseRef.current);
 
-      // Hand straight to the walking pose; cutting the 240ms stand-up animation
-      // at 72ms produced an upward twitch before every seat change.
       const routeKind = isFirstRoute ? "enter" : "move";
       const route = applyCharacterPersonality(
         planCharacterRoute({
@@ -374,12 +375,33 @@ const SceneCharacterView = ({
         routeKind,
         personality,
       );
+      const seating = personality.seating;
+      const playArrival = isSeatZone(zone) ? seating : undefined;
       activeTargetZoneRef.current = zone;
       setMovementDirection(route.direction);
       setStrideDurationMs(route.strideDurationMs);
+      if (
+        seating &&
+        !isFirstRoute &&
+        !wasAlreadyMoving &&
+        motionPhaseRef.current === "idle" &&
+        isSeatZone(previousZone)
+      ) {
+        const standDirection = route.points[1]!.left - route.points[0]!.left;
+        if (Math.abs(standDirection) >= 0.05)
+          setMovementDirection(standDirection < 0 ? "left" : "right");
+        setMotionPhase("standing-up");
+        setSeatFrame(3);
+        await waitForMotionPhase(Math.round(seating.standMs * 0.4));
+        if (!isCurrentOperation()) return;
+        setSeatFrame(2);
+        await waitForMotionPhase(Math.round(seating.standMs * 0.6));
+        if (!isCurrentOperation()) return;
+      }
       // Restore normal size during the first couple of return steps instead of
       // keeping the away-area scale for the entire walk and popping at the desk.
       if (previousZone === "restroomZone" && isSeatZone(zone)) setDisplayZone(zone);
+      setSeatFrame(undefined);
       setMotionPhase(isFirstRoute ? "entering" : "walking");
       const startingOpacity = window.getComputedStyle(element).opacity;
       const routeMotion = element.animate(
@@ -399,10 +421,24 @@ const SceneCharacterView = ({
         },
       );
       activeOpacityAnimationRef.current = opacityMotion;
-      await Promise.race([
+      const finishRoute = Promise.race([
         routeMotion.finished.catch(() => undefined),
         waitForMotionPhase(Math.ceil(route.duration * 1_000) + 480),
       ]);
+      if (playArrival && route.length > 0.5) {
+        await Promise.race([
+          finishRoute,
+          waitForMotionPhase(Math.max(0, route.duration * 1_000 - playArrival.brakeMs)),
+        ]);
+        if (!isCurrentOperation()) return;
+        const end = route.points.at(-1)!;
+        const before = route.points.at(-2)!;
+        if (Math.abs(end.left - before.left) >= 0.05)
+          setMovementDirection(end.left < before.left ? "left" : "right");
+        setMotionPhase("approaching");
+        setSeatFrame(0);
+      }
+      await finishRoute;
       if (!isCurrentOperation()) return;
       // Renderer throttling or an interrupted texture decode must not leave a
       // late joiner suspended on its entry frame. Finish at the assigned seat.
@@ -419,13 +455,27 @@ const SceneCharacterView = ({
       lastZoneRef.current = zone;
       currentPositionRef.current = { left: targetLeft, top: targetTop };
       setDisplayZone(zone);
-      setMotionPhase("sitting");
-      await waitForMotionPhase(
-        personality.landingSpring === "physical"
-          ? characterMotionTiming.landingPhysicalMs
-          : characterMotionTiming.landingSoftMs,
-      );
+      if (playArrival) {
+        setMotionPhase("turning");
+        setSeatFrame(1);
+        await waitForMotionPhase(playArrival.plantMs);
+        if (!isCurrentOperation()) return;
+        setSeatFrame(2);
+        await waitForMotionPhase(playArrival.turnMs);
+        if (!isCurrentOperation()) return;
+        setMotionPhase("sitting");
+        setSeatFrame(3);
+        await waitForMotionPhase(playArrival.sitMs);
+      } else {
+        setMotionPhase("sitting");
+        await waitForMotionPhase(
+          personality.landingSpring === "physical"
+            ? characterMotionTiming.landingPhysicalMs
+            : characterMotionTiming.landingSoftMs,
+        );
+      }
       if (!isCurrentOperation()) return;
+      setSeatFrame(undefined);
       setMotionPhase(zone === "restroomZone" ? "away-idle" : "idle");
       onSettledRef.current?.(member.id, zone);
     };
@@ -444,6 +494,7 @@ const SceneCharacterView = ({
       lastZoneRef.current = zone;
       activeTargetZoneRef.current = zone;
       setDisplayZone(zone);
+      setSeatFrame(undefined);
       setMotionPhase(zone === "restroomZone" ? "away-idle" : "idle");
       onSettledRef.current?.(member.id, zone);
     });
@@ -516,6 +567,7 @@ const SceneCharacterView = ({
       lastZoneRef.current = zone;
       activeTargetZoneRef.current = zone;
       setDisplayZone(zone);
+      setSeatFrame(undefined);
       setMotionPhase(zone === "restroomZone" ? "away-idle" : "idle");
       onSettledRef.current?.(member.id, zone);
       void writeRendererLog("app", "warn", "Character route watchdog settled an incomplete route", {
@@ -545,6 +597,7 @@ const SceneCharacterView = ({
         return;
       }
       setMovementDirection("left");
+      setSeatFrame(undefined);
       setMotionPhase("leaving");
       if (!shouldReduceMotion) {
         const route = applyCharacterPersonality(
@@ -618,6 +671,8 @@ const SceneCharacterView = ({
       data-arrival-action={personality.arrivalAction}
       data-greeting-style={personality.greetingStyle}
       data-scene-member-key={sceneMemberKey(member)}
+      data-toss-peer={member.id}
+      data-toss-local={member.isLocal || undefined}
       data-motion-phase={motionPhase}
       data-movement-direction={movementDirection}
       style={{
@@ -629,7 +684,7 @@ const SceneCharacterView = ({
         zIndex: isAudioControlsOpen ? 80 : position.zIndex,
       }}
     >
-      <div className="-translate-x-1/2" data-gsap-character>
+      <div className="relative -translate-x-1/2" data-gsap-character>
         <div
           ref={memberControlsRef}
           className={`scene-character-anchor relative ${
@@ -641,11 +696,6 @@ const SceneCharacterView = ({
               "--character-scale": renderedCharacterScale,
               "--label-offset-y": `${position.labelOffsetY ?? 0}px`,
               "--character-motion-delay": `${stableMotionPhase(member.id)}s`,
-              "--voice-level": 0,
-              "--voice-scale": 1,
-              "--voice-halo-opacity": 0.16,
-              "--voice-halo-scale": 0.82,
-              "--voice-glow-radius": "7px",
             } as CSSProperties & Record<string, string | number>
           }
         >
@@ -655,8 +705,8 @@ const SceneCharacterView = ({
             }`}
             role={member.isLocal ? undefined : "button"}
             tabIndex={member.isLocal ? undefined : 0}
-            aria-label={member.isLocal ? undefined : `调整${member.nickname}的本地音量`}
-            title={member.isLocal ? undefined : `点击调整${member.nickname}在本机的音量`}
+            aria-label={member.isLocal ? undefined : `${member.nickname}的互动与音量`}
+            title={member.isLocal ? undefined : `和${member.nickname}打招呼或调整音量`}
             aria-expanded={member.isLocal ? undefined : isAudioControlsOpen}
             onClick={
               member.isLocal
@@ -676,13 +726,32 @@ const SceneCharacterView = ({
             }
           >
             <div
+              ref={greetingSpriteRef}
               className={`room-character-sprite relative ${
                 isSpeaking ? "room-character-speaking" : ""
               } ${member.isMuted ? "room-character-muted" : ""} ${
                 member.isDeafened ? "room-character-deafened" : ""
-              } ${isReconnecting ? "room-character-reconnecting" : ""}`}
+              } ${isReconnecting && !member.isLocal ? "room-character-reconnecting" : ""}`}
               data-updating={isUpdating || undefined}
+              data-presence-action={
+                restroomPose ? "restroom" : (deskAction ?? member.availabilityStatus)
+              }
+              data-restroom-pose={restroomPose || undefined}
             >
+              {restroomPose ? <RestroomCharacterArt key={avatarId} avatarId={avatarId} /> : null}
+              {greetingId && !pauseDecorativeMotion ? (
+                <span
+                  key={greetingId}
+                  className={`room-character-greeting ${shouldReduceMotion ? "is-quiet" : ""}`}
+                  data-side={greetingSide}
+                  aria-hidden="true"
+                >
+                  <Hand />
+                  {!shouldReduceMotion ? (
+                    <img src={helloSparkles} alt="" draggable={false} />
+                  ) : null}
+                </span>
+              ) : null}
               {/* Keep every pose mounted so the decoded character texture survives a seat
                   change. Only the active layer changes opacity; there is never a frame with
                   no character while seated, walking and away poses hand off. */}
@@ -698,32 +767,39 @@ const SceneCharacterView = ({
                   paused={motionPhase === "turning"}
                   active={isWalkingVisual && !shouldReduceMotion}
                   strideDurationMs={strideDurationMs}
+                  seatFrame={seatFrame}
                 />
               </span>
               <span
                 className={`room-character-visual-layer room-character-seated-layer ${
-                  activeCharacterPose === "seated" ? "is-active" : ""
+                  isSeatedPose ? "is-active" : ""
                 }`}
-                aria-hidden={activeCharacterPose !== "seated"}
+                aria-hidden={!isSeatedPose}
               >
-                <DeskAnimalSprite
-                  avatarId={avatarId}
-                  activity={displayedActivity ?? "idle"}
-                  isSpeaking={isSpeaking}
-                  isMoving={isMoving}
-                  isMuted={member.isMuted}
-                  isScreenSharing={isScreenSharing}
-                  isWelcoming={isWelcoming}
-                  idleAction={idleAction}
-                />
+                <span className="room-character-seat-pose">
+                  <DeskAnimalSprite
+                    avatarId={avatarId}
+                    activity={restroomPose ? "idle" : (displayedActivity ?? "idle")}
+                    isSpeaking={isSpeaking}
+                    isMoving={isMoving}
+                    isMuted={member.isMuted}
+                    isScreenSharing={isScreenSharing}
+                    isWelcoming={!restroomPose && isWelcoming}
+                    idleAction={hasDeskStatus ? "none" : idleAction}
+                    deskAction={deskAction}
+                    reduceMotion={shouldReduceMotion}
+                  />
+                </span>
               </span>
               <span
                 className={`room-character-visual-layer room-character-away-layer ${
-                  activeCharacterPose === "away" ? "is-active" : ""
+                  isAwayPose ? "is-active" : ""
                 }`}
-                aria-hidden={activeCharacterPose !== "away"}
+                aria-hidden={!isAwayPose}
               >
-                <AnimalSprite avatarId={avatarId} state="away" isMoving={isMoving} />
+                <span className="room-character-seat-pose">
+                  <AnimalSprite avatarId={avatarId} state="away" isMoving={isMoving} />
+                </span>
               </span>
               {isReconnecting && !isUpdating ? (
                 <span className="room-character-reconnect-steps" aria-hidden="true">
@@ -739,22 +815,9 @@ const SceneCharacterView = ({
                   </span>
                 </span>
               ) : null}
-              {member.isDeafened ? (
-                <span className="room-character-deafened-badge" aria-label="已关闭扬声器">
-                  <HeadphoneOff className="h-3 w-3" />
-                </span>
-              ) : null}
-              {isLocallyMuted ? (
-                <span className="room-character-local-muted-badge" aria-label="已在本机静音">
-                  <VolumeX className="h-3 w-3" />
-                </span>
-              ) : null}
             </div>
             <SceneCharacterLabel member={displayedMember} isAway={displayZone === "restroomZone"} />
           </div>
-          <CharacterChatBubble message={chatBubble} shouldReduceMotion={shouldReduceMotion} />
-          <MemberAvailabilityBubble member={member} />
-          <SceneReaction reactions={reactions} shouldReduceMotion={shouldReduceMotion} />
 
           <AnimatePresence>
             {!member.isLocal && isAudioControlsOpen ? (
@@ -771,6 +834,19 @@ const SceneCharacterView = ({
                 }}
                 onClick={(event) => event.stopPropagation()}
               >
+                {onReact && !isReconnecting && !isUpdating && status.tone !== "offline" ? (
+                  <button
+                    type="button"
+                    className="room-character-greet-button"
+                    aria-label={`向${member.nickname}打招呼`}
+                    onClick={() => {
+                      if (onReact(greetingTarget(member.id), "👍") !== false)
+                        setIsAudioControlsOpen(false);
+                    }}
+                  >
+                    <Hand aria-hidden="true" /> 打招呼
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={`member-audio-mute-toggle ${isLocallyMuted ? "is-muted" : ""}`}
@@ -812,6 +888,17 @@ const SceneCharacterView = ({
             ) : null}
           </AnimatePresence>
         </div>
+        <SceneCharacterCues
+          member={member}
+          zone={displayZone}
+          atDesk={atDesk}
+          isLocallyMuted={isLocallyMuted}
+          shouldReduceMotion={shouldReduceMotion}
+          reactions={reactions}
+          chatBubble={chatBubble}
+          quickMusic={quickMusic}
+          onMuteQuickMusic={onMuteQuickMusic}
+        />
       </div>
     </div>
   );
@@ -839,8 +926,13 @@ export const SceneCharacter = memo(
     previous.isWelcoming === next.isWelcoming &&
     previous.isScreenSharing === next.isScreenSharing &&
     previous.idleAction === next.idleAction &&
+    previous.greetingId === next.greetingId &&
+    previous.greetingSide === next.greetingSide &&
+    previous.pauseDecorativeMotion === next.pauseDecorativeMotion &&
     areReactionListsEqual(previous.reactions, next.reactions) &&
     previous.chatBubble === next.chatBubble &&
+    previous.quickMusic === next.quickMusic &&
+    previous.onMuteQuickMusic === next.onMuteQuickMusic &&
     previous.onReact === next.onReact &&
     previous.onVolumeChange === next.onVolumeChange &&
     previous.onSettled === next.onSettled &&

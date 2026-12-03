@@ -1,7 +1,10 @@
 import path from "node:path";
+import { monitorEventLoopDelay } from "node:perf_hooks";
 
-import { app, BrowserWindow, desktopCapturer, session } from "electron";
+import { app, BrowserWindow, session } from "electron";
 import { ScreenCaptureService } from "../src/main/screen-capture-service";
+import { queryScreenSourcesInChild } from "../src/main/screen-source-process";
+import { platformService } from "../src/main/platform/PlatformService";
 
 require(path.resolve("tests/electron-isolated-profile.cjs")).configureIsolatedProfile(
   app,
@@ -15,41 +18,57 @@ const timeout = setTimeout(() => {
 }, 30_000);
 
 app.whenReady().then(async () => {
-  const enumerationStartedAt = Date.now();
-  const pickerSources = await desktopCapturer.getSources({
-    types: ["screen", "window"],
-    thumbnailSize: { width: 320, height: 180 },
-    fetchWindowIcons: true,
-  });
-  const selectedSource = pickerSources.find((source) => source.id.startsWith("screen:"));
-  console.log(
-    JSON.stringify({
-      pickerSourceCount: pickerSources.length,
-      pickerEnumerationMs: Date.now() - enumerationStartedAt,
-      pickerPreviewCount: pickerSources.filter((source) => !source.thumbnail.isEmpty()).length,
-    }),
-  );
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     callback(permission === "media" || permission === "display-capture");
   });
   let busy = false;
-  let overlappingNativeEnumeration = false;
-  const service = new ScreenCaptureService(undefined, async (options) => {
-    if (busy) overlappingNativeEnumeration = true;
-    busy = true;
-    try {
-      return await desktopCapturer.getSources(options);
-    } finally {
-      busy = false;
-    }
-  });
+  const offMain = platformService.isWindows;
+  const service = new ScreenCaptureService(
+    undefined,
+    offMain
+      ? async () => {
+          throw new Error("source_enumeration_reached_main");
+        }
+      : undefined,
+    offMain
+      ? async (query) => {
+          if (busy) throw new Error("capture_source_preview_overlap");
+          busy = true;
+          try {
+            return await queryScreenSourcesInChild(query, path.resolve("."));
+          } finally {
+            busy = false;
+          }
+        }
+      : undefined,
+  );
+  const loop = monitorEventLoopDelay({ resolution: 5 });
+  loop.enable();
+  const enumerationStartedAt = Date.now();
+  const pickerSources = await service.listSources(false);
+  const pickerEnumerationMs = Date.now() - enumerationStartedAt;
+  const selectedSource = pickerSources.find((source) => source.kind === "screen");
   if (!selectedSource) throw new Error("capture_source_missing");
   const [previews, resolved] = await Promise.all([
     service.listSources(true),
     service.resolveRequestedSource(selectedSource.id),
   ]);
-  if (!previews.length || resolved?.id !== selectedSource.id || overlappingNativeEnumeration)
+  loop.disable();
+  if (
+    !previews.some((source) => source.thumbnailDataUrl) ||
+    resolved?.id !== selectedSource.id ||
+    resolved.display_id !== (selectedSource.displayId ?? "")
+  )
     throw new Error("capture_source_preview_overlap");
+  console.log(
+    JSON.stringify({
+      offMain,
+      pickerSourceCount: pickerSources.length,
+      pickerEnumerationMs,
+      pickerPreviewCount: previews.filter((source) => source.thumbnailDataUrl).length,
+      mainLoopMaxDelayMs: Math.round(loop.max / 1_000_000),
+    }),
+  );
   session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
     const source = selectedSource
       ? await service.resolveRequestedSource(selectedSource.id)

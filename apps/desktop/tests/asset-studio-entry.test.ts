@@ -44,6 +44,11 @@ const fixture = ({
             if (missing) throw Error("missing");
           },
         };
+      if (id === "./asset-studio-paths")
+        return {
+          bundledAssetStudioDirectory: () => "C:/fixture/resources/asset-studio",
+          mainAssetStudioStorage: () => ({ status: async () => ({ installed: !missing }) }),
+        };
       if (id === "node:child_process")
         return {
           spawn: (file: string, args: string[], options: unknown) => {
@@ -110,7 +115,7 @@ test("studio rejects other windows and subframes", async () => {
 });
 test("missing packaged assets and failed spawn are reported", async () => {
   const f = fixture({ missing: true });
-  await assert.rejects(f.open(), /missing/);
+  await assert.rejects(f.open(), /请先安装/);
   assert.equal(f.spawns.length, 0);
   await assert.rejects(fixture({ spawnFails: true }).open(), /spawn failed/);
 });
@@ -130,10 +135,17 @@ test("early entry loads only the requested application's services", () => {
   for (const variant of [
     { args: ["--asset-studio"], entry: "desktop.cjs", studio: true },
     { args: ["--verify-screen-capture"], entry: "screen-capture-probe.cjs", studio: false },
+    {
+      args: ["--shanghao-screen-source-query=fixture"],
+      entry: "screen-source-process.cjs",
+      studio: false,
+      query: "fixture",
+    },
     { args: [], entry: "app.cjs", studio: false },
   ]) {
     const loaded: string[] = [];
     let starts = 0;
+    let query: string | undefined;
     runInNewContext(compile("entry"), {
       exports: {},
       __filename: "C:/fixture/index.cjs",
@@ -143,23 +155,36 @@ test("early entry loads only the requested application's services", () => {
         env: { SHANGHAO_SCREEN_CAPTURE_PROBE_DIR: "C:/fixture/probe" },
         resourcesPath: "C:/fixture/resources",
       },
-      require: (id: string) => {
+      require: function require(id: string) {
         if (id === "node:path") return path;
         if (id === "node:module")
           return {
             createRequire: () => (name: string) => {
               loaded.push(name);
-              return { startStudio: () => starts++ };
+              return {
+                startStudio: () => starts++,
+                runScreenSourceQuery: (value: string) => {
+                  query = value;
+                },
+              };
             },
           };
         if (id === "electron") return { app: { isPackaged: true }, dialog: {} };
         if (id === "./platform/PlatformService") return { platformService: { isWindows: true } };
+        if (id === "./asset-studio-entry") {
+          const studioExports = {};
+          runInNewContext(compile("asset-studio-entry"), { exports: studioExports, require });
+          return studioExports;
+        }
+        if (id === "./asset-studio-paths")
+          return { bundledAssetStudioDirectory: () => "C:/fixture/resources/asset-studio" };
         throw Error(id);
       },
     });
     assert.equal(loaded.length, 1);
     assert.ok(loaded[0].endsWith(variant.entry));
     assert.equal(starts, variant.studio ? 1 : 0);
+    assert.equal(query, variant.query);
   }
 });
 test("installer sends graceful quit to both independent profiles", () => {

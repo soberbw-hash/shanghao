@@ -1,4 +1,9 @@
-import type { GameSessionActivity, LeagueMode } from "@private-voice/shared";
+import { createHash } from "node:crypto";
+import type {
+  DetectedGameSessionActivity,
+  GameSessionActivity,
+  LeagueMode,
+} from "@private-voice/shared";
 import {
   clearLeagueConnectionCache,
   isLeagueProcess,
@@ -36,6 +41,18 @@ const modes: Record<number, LeagueMode> = {
   1130: "云顶之弈",
   1160: "云顶之弈",
 };
+const queueTypes: Record<string, LeagueMode> = {
+  RANKED_SOLO_5X5: "排位赛",
+  RANKED_FLEX_SR: "灵活排位",
+  ARAM: "大乱斗",
+  KIWI: "大乱斗",
+  URF: "无限火力",
+  ARURF: "无限火力",
+  ARURF_5X5: "无限火力",
+  CHERRY: "斗魂竞技场",
+  TFT: "云顶之弈",
+  PRACTICETOOL: "训练模式",
+};
 const phases: Record<string, GameSessionActivity["phase"]> = {
   None: "client",
   Lobby: "lobby",
@@ -50,12 +67,48 @@ const phases: Record<string, GameSessionActivity["phase"]> = {
   PreEndOfGame: "post-game",
   EndOfGame: "post-game",
 };
+const partyPhases = new Set<GameSessionActivity["phase"]>(["lobby", "matchmaking", "ready-check"]);
+const phaseFromClient = (value: unknown) =>
+  typeof value === "string" && Object.hasOwn(phases, value) ? phases[value] : undefined;
+const modeFromQueue = (id: unknown) =>
+  typeof id === "number" || (typeof id === "string" && /^\d{1,5}$/.test(id))
+    ? modes[Number(id)]
+    : undefined;
+const modeFromType = (type: unknown) =>
+  typeof type === "string" && Object.hasOwn(queueTypes, type.toUpperCase())
+    ? queueTypes[type.toUpperCase()]
+    : undefined;
+
+function leagueMatchKey(session: Record<string, unknown>, data: Record<string, unknown>) {
+  const gameId = data.gameId;
+  const platform = data.platformId ?? session.platformId;
+  const id = typeof gameId === "number" && Number.isSafeInteger(gameId) ? String(gameId) : gameId;
+  if (typeof id !== "string" || !/^[1-9]\d{0,19}$/.test(id)) return undefined;
+  if (typeof platform === "string" && /^[A-Z][A-Z0-9]{1,15}$/i.test(platform))
+    return createHash("sha256").update(`league:${platform.toUpperCase()}:${id}`).digest("hex");
+  // Some clients omit the platform. Use a complete roster of global IDs locally when available.
+  const { teamOne, teamTwo } = data;
+  if (!Array.isArray(teamOne) || !teamOne.length || !Array.isArray(teamTwo) || !teamTwo.length)
+    return undefined;
+  const roster = [...teamOne, ...teamTwo].map((player) => object(player).puuid);
+  if (
+    roster.length > 20 ||
+    !roster.every(
+      (value): value is string => typeof value === "string" && /^[a-z0-9_-]{16,144}$/i.test(value),
+    ) ||
+    new Set(roster).size !== roster.length
+  )
+    return undefined;
+  return createHash("sha256")
+    .update(JSON.stringify(["league-roster", id, roster.sort()]))
+    .digest("hex");
+}
 
 export function resolveLeagueActivity(
   sample: LeagueActivitySample,
-  previous?: GameSessionActivity,
+  previous?: DetectedGameSessionActivity,
   now = Date.now(),
-): GameSessionActivity | undefined {
+): DetectedGameSessionActivity | undefined {
   const lobby = object(sample.lobby),
     config = object(lobby.gameConfig),
     session = object(sample.session);
@@ -67,39 +120,53 @@ export function resolveLeagueActivity(
     Number.isFinite(live.gameTime) &&
     live.gameTime >= 0 &&
     live.gameTime <= 12 * 3600;
-  const phase = phases[String(sample.phase)] ?? (validTime ? "in-game" : undefined);
+  const partySize =
+    Array.isArray(lobby.members) && lobby.members.length > 0 && lobby.members.length <= 16
+      ? lobby.members.length
+      : undefined;
+  const reportedPhase = phaseFromClient(sample.phase) ?? phaseFromClient(session.phase);
+  // Some clients still report None after creating a lobby. Require an actual party and config.
+  const phase =
+    reportedPhase && reportedPhase !== "client"
+      ? reportedPhase
+      : validTime
+        ? "in-game"
+        : partySize && Object.keys(config).length
+          ? "lobby"
+          : reportedPhase;
   if (!phase) return;
-  const queueId =
-    typeof queue.id === "number"
-      ? queue.id
-      : typeof config.queueId === "number"
-        ? config.queueId
-        : undefined;
-  const rawMode = String(queue.gameMode ?? data.gameMode ?? config.gameMode ?? live.gameMode ?? "");
-  const mode: LeagueMode | undefined =
-    config.isCustom === true
-      ? "自定义"
-      : queueId !== undefined && modes[queueId]
-        ? modes[queueId]
-        : (
-            {
-              ARAM: "大乱斗",
-              KIWI: "大乱斗",
-              URF: "无限火力",
-              ARURF: "无限火力",
-              CHERRY: "斗魂竞技场",
-              TFT: "云顶之弈",
-              PRACTICETOOL: "训练模式",
-            } as Record<string, LeagueMode>
-          )[rawMode];
-  const result: GameSessionActivity = { source: "league", phase, ...(mode ? { mode } : {}) };
-  if (
-    ["lobby", "matchmaking", "ready-check"].includes(phase) &&
-    Array.isArray(lobby.members) &&
-    lobby.members.length > 0 &&
-    lobby.members.length <= 16
-  ) {
-    result.partySize = lobby.members.length;
+  const lobbyMode =
+    modeFromQueue(config.queueId) ??
+    modeFromType(config.queueType) ??
+    modeFromType(config.gameMode);
+  const sessionMode =
+    modeFromQueue(queue.id) ??
+    modeFromQueue(data.queueId) ??
+    modeFromType(queue.type) ??
+    modeFromType(queue.gameMode) ??
+    modeFromType(data.gameMode) ??
+    modeFromType(live.gameMode);
+  const lobbyCustom = config.isCustom === true || config.gameType === "CUSTOM_GAME";
+  const sessionCustom = data.isCustomGame === true || data.gameType === "CUSTOM_GAME";
+  const lobbySelection = lobbyCustom && lobbyMode !== "训练模式" ? "自定义" : lobbyMode;
+  const sessionSelection = sessionCustom && sessionMode !== "训练模式" ? "自定义" : sessionMode;
+  const mode =
+    phase === "client"
+      ? undefined
+      : partyPhases.has(phase) || phase === "creating"
+        ? (lobbySelection ?? sessionSelection)
+        : (sessionSelection ?? lobbySelection);
+  const result: DetectedGameSessionActivity = {
+    source: "league",
+    phase,
+    ...(mode ? { mode } : {}),
+  };
+  if (phase === "in-game") {
+    const matchKey = leagueMatchKey(session, data);
+    if (matchKey) result.matchKey = matchKey;
+  }
+  if (partyPhases.has(phase) && partySize) {
+    result.partySize = partySize;
     const capacity = config.maxLobbySize;
     if (
       typeof capacity === "number" &&
@@ -110,26 +177,23 @@ export function resolveLeagueActivity(
       result.partyCapacity = capacity;
   }
   // Engine gameTime, not client launch/detection time. No timing is invented for a missing API.
-  if (
-    phase === "in-game" &&
-    typeof live.gameTime === "number" &&
-    Number.isFinite(live.gameTime) &&
-    live.gameTime >= 0 &&
-    live.gameTime <= 12 * 3600
-  ) {
+  if (phase === "in-game" && validTime && typeof live.gameTime === "number") {
     const anchor = Math.round((now - live.gameTime * 1000) / 1000) * 1000;
     result.startedAt =
       previous?.phase === phase &&
       previous.mode === mode &&
+      (!previous.matchKey || !result.matchKey || previous.matchKey === result.matchKey) &&
       previous.startedAt !== undefined &&
       Math.abs(previous.startedAt - anchor) <= 3000
         ? previous.startedAt
         : anchor;
+    if (!result.matchKey && previous?.matchKey && previous.startedAt === result.startedAt)
+      result.matchKey = previous.matchKey;
   }
   return result;
 }
 
-async function sampleLeagueActivity(
+export async function sampleLeagueActivity(
   processes: ProcessSnapshot[],
   signal: AbortSignal,
 ): Promise<LeagueActivitySample> {
@@ -138,14 +202,23 @@ async function sampleLeagueActivity(
   if (!connection) return { live: await readLeagueEndpoint("/liveclientdata/gamestats", signal) };
   const phase = await readLeagueEndpoint("/lol-gameflow/v1/gameflow-phase", signal, connection);
   if (signal.aborted) return {};
+  const clientOnly = !phaseFromClient(phase) || phase === "None";
+  const engineRunning = processes.some((process) =>
+    /^league ?of ?legends(?:\.exe)?$/i.test(process.ProcessName ?? ""),
+  );
   const [lobby, session, live] = await Promise.all([
-    ["Lobby", "Matchmaking", "ReadyCheck"].includes(String(phase))
+    clientOnly || ["Lobby", "CreatingLobby", "Matchmaking", "ReadyCheck"].includes(String(phase))
       ? readLeagueEndpoint("/lol-lobby/v2/lobby", signal, connection)
       : undefined,
-    ["Matchmaking", "ChampSelect", "ReadyCheck", "GameStart", "InProgress"].includes(String(phase))
+    phase === undefined ||
+    ["Matchmaking", "ChampSelect", "ReadyCheck", "GameStart", "InProgress", "Reconnect"].includes(
+      String(phase),
+    )
       ? readLeagueEndpoint("/lol-gameflow/v1/session", signal, connection)
       : undefined,
-    phase === "InProgress" ? readLeagueEndpoint("/liveclientdata/gamestats", signal) : undefined,
+    phase === "InProgress" || (clientOnly && engineRunning)
+      ? readLeagueEndpoint("/liveclientdata/gamestats", signal)
+      : undefined,
   ]);
   return { phase, lobby, session, live };
 }
@@ -156,10 +229,10 @@ export class LeagueActivityMonitor {
   private timer?: NodeJS.Timeout;
   private controller?: AbortController;
   private generation = 0;
-  private last?: GameSessionActivity;
+  private last?: DetectedGameSessionActivity;
   private identity = "";
   constructor(
-    private readonly changed: (activity: GameSessionActivity | undefined) => void,
+    private readonly changed: (activity: DetectedGameSessionActivity | undefined) => void,
     private readonly read = sampleLeagueActivity,
   ) {}
   watch(processes: ProcessSnapshot[]): void {

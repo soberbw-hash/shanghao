@@ -1,15 +1,52 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { evaluateInboundAudioFlow, selectNetworkTier } from "@private-voice/webrtc";
+import {
+  evaluateInboundAudioFlow,
+  MeshPeerConnection,
+  selectNetworkTier,
+} from "@private-voice/webrtc";
 
 import {
   collectAudioRelayTargets,
   isPeerAudioPathReady,
+  sendAudioPathAnnouncement,
   shouldRequestRelayResync,
   shouldSendAudioRelay,
   shouldUseAudioRelay,
 } from "../src/renderer/src/features/room/peerAudioPath";
+
+test("failed audio route announcements can retry without a stale failure erasing a newer route", async () => {
+  const sent = new Map<string, boolean>();
+  const pending = new Map<string, object>();
+  let resolveOld!: (delivered: boolean) => void;
+  const old = sendAudioPathAnnouncement(
+    "peer",
+    true,
+    sent,
+    pending,
+    () =>
+      new Promise((resolve) => {
+        resolveOld = resolve;
+      }),
+  );
+  await sendAudioPathAnnouncement("peer", false, sent, pending, async () => true);
+  resolveOld(false);
+  await old;
+  assert.equal(sent.get("peer"), false);
+  await sendAudioPathAnnouncement("peer", true, sent, pending, async () => false);
+  assert.equal(sent.has("peer"), false);
+  let attempts = 0;
+  await sendAudioPathAnnouncement("peer", true, sent, pending, async () => {
+    attempts++;
+    return true;
+  });
+  await sendAudioPathAnnouncement("peer", true, sent, pending, async () => {
+    attempts++;
+    return true;
+  });
+  assert.equal(attempts, 1);
+});
 
 test("network adaptation ignores an unavailable zero bitrate estimate", () => {
   assert.equal(
@@ -21,6 +58,30 @@ test("network adaptation ignores an unavailable zero bitrate estimate", () => {
     }),
     "healthy",
   );
+});
+
+test("network adaptation confirms a bandwidth-only drop but reacts immediately to measured loss", async () => {
+  let reconfigurations = 0;
+  const peer = {
+    networkAdaptationTier: "healthy",
+    options: {},
+    configureOutgoingSenders: async () => {
+      reconfigurations += 1;
+    },
+  };
+  const adapt = MeshPeerConnection.prototype.adaptToNetwork.bind(peer);
+  const lowEstimate = { availableOutgoingBitrateBps: 80_000 };
+
+  assert.equal(await adapt(lowEstimate), "healthy");
+  assert.equal(await adapt({}), "healthy");
+  assert.equal(await adapt(lowEstimate), "healthy");
+  assert.equal(await adapt(lowEstimate), "critical");
+  assert.equal(await adapt({}), "critical");
+  assert.equal(await adapt({}), "critical");
+  assert.equal(await adapt({}), "healthy");
+  assert.equal(await adapt({ ...lowEstimate, packetLossPercent: 3 }), "constrained");
+  assert.equal(await adapt({ ...lowEstimate, packetLossPercent: 3 }), "critical");
+  assert.equal(reconfigurations, 4);
 });
 
 test("relay target collection preserves requested and unverified members", () => {

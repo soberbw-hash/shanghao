@@ -1,6 +1,6 @@
 import type { Variants } from "framer-motion";
 
-import { motionCurve, motionDuration, motionSpring } from "./motionSystem";
+import { motionCurve, motionDuration } from "./motionSystem";
 
 const exitEase = [0.4, 0, 1, 1] as const;
 
@@ -78,15 +78,15 @@ export const popoverSurfaceVariants: Variants = {
 };
 
 export const toastItemVariants: Variants = {
-  initial: { opacity: 0, y: -8 },
+  initial: { opacity: 0, y: -4 },
   open: {
     opacity: 1,
     y: 0,
-    transition: { type: "spring", ...motionSpring.compact },
+    transition: { duration: motionDuration.compact, ease: motionCurve.enter },
   },
   closed: {
     opacity: 0,
-    y: -4,
+    y: -2,
     transition: { duration: motionDuration.fast, ease: exitEase },
   },
 };

@@ -108,15 +108,6 @@
   margin-top: 12px;
 }
 
-.chat-ai-welcome-copy > strong {
-  color: #263d5b;
-  font-family: var(--sg-font-family);
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  line-height: 1.5;
-}
-
 .chat-ai-welcome-close {
   position: absolute;
   top: 5px;
@@ -138,7 +129,6 @@
   color: #405e80;
 }
 
-.chat-ai-welcome-action:focus-visible,
 .chat-ai-welcome-close:focus-visible {
   outline: 2px solid rgba(67, 137, 215, 0.6);
   outline-offset: 2px;
@@ -163,12 +153,7 @@
     animation: none !important;
   }
 
-  .chat-ai-entry,
-  .chat-ai-welcome-action {
-    transition: none !important;
-  }
-
-  .chat-ai-action-morph {
+  .chat-ai-entry {
     transition: none !important;
   }
 

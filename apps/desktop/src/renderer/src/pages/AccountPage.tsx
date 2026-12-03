@@ -15,7 +15,6 @@ import { AccountAudioControl } from "../components/account/AccountAudioControl";
 import { AccountLoginSummary } from "../components/account/AccountLoginSummary";
 import { ACCOUNT_AVATAR_PRESETS } from "../features/account/accountAvatarPresets";
 import { accountErrorMessage } from "../features/account/accountMessages";
-import { prepareAccountAvatar } from "../features/account/prepareAccountAvatar";
 import { playUiSound } from "../features/audio/uiSound";
 import { motionCurve, motionDuration, motionSpring } from "../features/motion/motionSystem";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
@@ -196,7 +195,6 @@ export const AccountPage = () => {
         playUiSound("process-error");
         return;
       }
-      const avatarDataUrl = await prepareAccountAvatar(preset.source);
       setVerifyingCode("register");
       await register({
         username: username.trim(),
@@ -204,13 +202,11 @@ export const AccountPage = () => {
         verificationCode: verificationCode.trim(),
         password,
         displayName: displayName.trim() || username.trim(),
-        avatarDataUrl,
         accountAvatarPresetId: preset.id,
       });
       await saveSettings({ accountAvatarPresetId: preset.id });
       playUiSound("account-success");
     } catch (error) {
-      // Image preparation fails before the account store can expose its own error code.
       if (!useAccountStore.getState().errorCode) {
         setLocalError(accountErrorMessage(error));
       }

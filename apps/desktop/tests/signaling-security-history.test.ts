@@ -9,6 +9,7 @@ import {
   APP_PROTOCOL_VERSION,
   BUILT_IN_AVATAR_IDS,
   type BuiltInAvatarId,
+  type RoomGameLibraryPage,
 } from "@private-voice/shared";
 import { SignalingServer } from "@private-voice/signaling";
 import { WebSocket } from "ws";
@@ -91,6 +92,75 @@ const waitForMemberCount = (socket: WebSocket, count: number) =>
       (payload as { type?: string }).type === "channel_snapshot" &&
       (payload as { members?: unknown[] }).members?.length === count,
   );
+
+test("game archive responses use the joined room and do not alter ordinary daily reports", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-game-library-wire-"));
+  const file = path.join(directory, "daily.json");
+  await writeFile(
+    file,
+    JSON.stringify({
+      version: 3,
+      rooms: { main: {}, side: {} },
+      participants: {},
+      gameParticipants: {
+        main: { "2026-06-01": { 英雄联盟: ["owner"] } },
+        side: { "2026-06-01": { CS2: ["owner"] } },
+      },
+    }),
+  );
+  const server = new SignalingServer({ dailyRoomReportFile: file });
+  const port = await server.listen();
+  const ws = await openSocket(`ws://127.0.0.1:${port}`);
+  t.after(async () => {
+    ws.terminate();
+    await server.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const ack = waitForJoinAck(ws);
+  join(ws, "room-library-peer", "游戏档案");
+  await ack;
+  const result = waitForMessage(
+    ws,
+    (
+      value,
+    ): value is {
+      type: "daily_room_reports";
+      gameLibrary?: RoomGameLibraryPage;
+      reports: unknown[];
+    } =>
+      isSignalEnvelope(value) && value.type === "daily_room_reports" && Boolean(value.gameLibrary),
+  );
+  const request = {
+    type: "request_daily_room_reports",
+    roomId: "main",
+    peerId: "room-library-peer",
+    targetRoomId: "main",
+  };
+  ws.send(JSON.stringify({ ...request, gameLibraryAfter: "" }));
+  const payload = await result;
+  assert.deepEqual(payload.reports, []);
+  assert.deepEqual(payload.gameLibrary?.games, [
+    {
+      name: "英雄联盟",
+      firstPlayedDate: "2026-06-01",
+      lastPlayedDate: "2026-06-01",
+    },
+  ]);
+  const blocked = waitForMessage(
+    ws,
+    (value): value is { type: "error"; code: string } =>
+      isSignalEnvelope(value) && value.type === "error" && value.code === "room_owner_required",
+  );
+  ws.send(JSON.stringify({ ...request, targetRoomId: "side", gameLibraryAfter: "" }));
+  await blocked;
+  const ordinary = waitForMessage(
+    ws,
+    (value): value is { type: "daily_room_reports"; gameLibrary?: RoomGameLibraryPage } =>
+      isSignalEnvelope(value) && value.type === "daily_room_reports",
+  );
+  ws.send(JSON.stringify(request));
+  assert.equal((await ordinary).gameLibrary, undefined);
+});
 
 test("relay token is required and never appears in logs", async () => {
   const previousToken = process.env.RELAY_ACCESS_TOKEN;
@@ -535,6 +605,58 @@ test("partial member state updates do not truncate an active game session", asyn
     assert.ok(league.durationMs >= 120);
   } finally {
     socket.close();
+    await server.close();
+  }
+});
+
+test("relay records a confirmed match without broadcasting the match identifier", async () => {
+  const server = new SignalingServer({ roomName: "固定频道" });
+  const port = await server.listen();
+  const first = await openSocket(`ws://127.0.0.1:${port}`);
+  const second = await openSocket(`ws://127.0.0.1:${port}`);
+  try {
+    for (const [socket, id, name] of [
+      [first, "match-a", "甲"],
+      [second, "match-b", "乙"],
+    ] as const) {
+      const ack = waitForJoinAck(socket);
+      join(socket, id, name);
+      await ack;
+    }
+    const startedAt = Date.now() - 90_000;
+    const gameMatchKey = "a".repeat(64);
+    for (const [socket, peerId] of [
+      [first, "match-a"],
+      [second, "match-b"],
+    ] as const) {
+      const publicUpdate = waitForMessage(first, (payload): payload is Record<string, unknown> => {
+        const value = payload as { type?: string; peerId?: string } | null;
+        return value?.type === "member_state" && value.peerId === peerId;
+      });
+      socket.send(
+        JSON.stringify({
+          type: "member_state",
+          roomId: "main",
+          peerId,
+          gameName: "英雄联盟",
+          gameMatchKey,
+          gameSession: { source: "league", phase: "in-game", mode: "大乱斗", startedAt },
+        }),
+      );
+      assert.equal((await publicUpdate).gameMatchKey, undefined);
+    }
+
+    const reports = await (server as unknown as { dailyRoomReports: Promise<DailyRoomReportStore> })
+      .dailyRoomReports;
+    assert.deepEqual(
+      reports
+        .getRecentGameMatches("main")
+        .map(({ participantNicknames, sameMatch }) => ({ participantNicknames, sameMatch })),
+      [{ participantNicknames: ["甲", "乙"], sameMatch: true }],
+    );
+  } finally {
+    first.close();
+    second.close();
     await server.close();
   }
 });

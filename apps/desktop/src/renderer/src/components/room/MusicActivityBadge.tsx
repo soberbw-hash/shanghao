@@ -21,10 +21,17 @@ const providerColor: Record<MusicProviderId, string> = {
   applemusic: "#fa243c",
 };
 
-export const MusicActivityBadge = ({ activity }: { activity: MusicActivity }) => {
+export const MusicActivityBadge = ({
+  activity,
+  sharingName,
+}: {
+  activity: MusicActivity;
+  sharingName?: string;
+}) => {
   const displayText = activity.artist
     ? `${activity.trackTitle} · ${activity.artist}`
     : activity.trackTitle;
+  const sourceLabel = sharingName ? `正在放歌 · ${sharingName}` : activity.providerName;
   const tooltipId = useId();
   const marqueeRef = useRef<HTMLSpanElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
@@ -68,9 +75,9 @@ export const MusicActivityBadge = ({ activity }: { activity: MusicActivity }) =>
 
   return (
     <div
-      className={`music-activity-badge ${isTooltipOpen ? "is-tooltip-open" : ""}`}
+      className={`scene-character-cue music-activity-badge ${isTooltipOpen ? "is-tooltip-open" : ""}`}
       tabIndex={0}
-      aria-label={`${activity.providerName}：${displayText}`}
+      aria-label={`${sourceLabel}：${displayText}`}
       aria-describedby={tooltipId}
       aria-expanded={isTooltipOpen}
       onPointerEnter={openTooltip}
@@ -98,7 +105,7 @@ export const MusicActivityBadge = ({ activity }: { activity: MusicActivity }) =>
         )}
       </span>
       <span id={tooltipId} className="music-activity-tooltip" role="tooltip">
-        <strong>{activity.providerName}</strong>
+        <strong>{sourceLabel}</strong>
         <span ref={marqueeRef} className="music-activity-marquee">
           <span className={`music-activity-marquee-track ${shouldScroll ? "is-scrolling" : ""}`}>
             <span ref={textRef} className="music-activity-marquee-item">

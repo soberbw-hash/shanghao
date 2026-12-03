@@ -27,7 +27,7 @@ const RESERVED_USERNAMES = new Set([
   "official",
   "shanghao",
 ]);
-const MAX_AVATAR_BYTES = 512 * 1024;
+const AVATAR_PRESET_PREFIX = "preset:";
 
 export type AccountServerErrorCode =
   | "account_not_configured"
@@ -99,7 +99,6 @@ export interface AccountBackend {
   requestPasswordReset(email: string): Promise<void>;
   getProfile(accessToken: string): Promise<AccountProfile>;
   updateProfile(accessToken: string, displayName: string): Promise<AccountProfile>;
-  updateAvatar(accessToken: string, dataUrl: string): Promise<AccountProfile>;
   updateAvatarPreset?(
     accessToken: string,
     presetId: AccountAvatarPresetId,
@@ -145,13 +144,19 @@ export const resolveSupabaseEnvironmentKey = (
   return legacyKey || undefined;
 };
 
-const toProfile = (row: ProfileRow, email?: string): AccountProfile => ({
-  userId: row.id,
-  username: row.username,
-  displayName: row.display_name,
-  email,
-  avatarUrl: row.avatar_url ?? undefined,
-});
+const toProfile = (row: ProfileRow, email?: string): AccountProfile => {
+  const preset = row.avatar_url?.startsWith(AVATAR_PRESET_PREFIX)
+    ? row.avatar_url.slice(AVATAR_PRESET_PREFIX.length)
+    : undefined;
+  return {
+    userId: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    email,
+    avatarUrl: preset === undefined ? (row.avatar_url ?? undefined) : undefined,
+    accountAvatarPresetId: isAccountAvatarPresetId(preset) ? preset : undefined,
+  };
+};
 
 const toSession = (session: {
   access_token: string;
@@ -165,38 +170,6 @@ const toSession = (session: {
   expiresAt: session.expires_at ?? Math.floor(Date.now() / 1_000) + session.expires_in,
   tokenType: session.token_type,
 });
-
-const parseAvatar = (
-  dataUrl: string,
-): { bytes: Uint8Array; contentType: string; extension: string } => {
-  const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
-  if (!match) throw new AccountServerError("account_avatar_invalid");
-  const contentType = match[1];
-  const encoded = match[2];
-  if (!contentType || !encoded) throw new AccountServerError("account_avatar_invalid");
-  const buffer = Buffer.from(encoded, "base64");
-  if (buffer.byteLength === 0 || buffer.byteLength > MAX_AVATAR_BYTES) {
-    throw new AccountServerError("account_avatar_invalid");
-  }
-  const validSignature =
-    (contentType === "image/png" &&
-      buffer
-        .subarray(0, 8)
-        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) ||
-    (contentType === "image/jpeg" &&
-      buffer[0] === 0xff &&
-      buffer[1] === 0xd8 &&
-      buffer[2] === 0xff) ||
-    (contentType === "image/webp" &&
-      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
-      buffer.subarray(8, 12).toString("ascii") === "WEBP");
-  if (!validSignature) throw new AccountServerError("account_avatar_invalid");
-  return {
-    bytes: buffer,
-    contentType,
-    extension: contentType === "image/jpeg" ? "jpg" : contentType.slice("image/".length),
-  };
-};
 
 export class SupabaseAccountService implements AccountBackend {
   readonly configured: boolean;
@@ -380,27 +353,16 @@ export class SupabaseAccountService implements AccountBackend {
     return toProfile(data, user.email);
   }
 
-  async updateAvatar(accessToken: string, dataUrl: string): Promise<AccountProfile> {
+  async updateAvatarPreset(
+    accessToken: string,
+    presetId: AccountAvatarPresetId,
+  ): Promise<AccountProfile> {
+    if (!isAccountAvatarPresetId(presetId)) throw new AccountServerError("account_avatar_invalid");
     const admin = this.requireAdmin();
     const user = await this.readUser(accessToken);
-    const avatar = parseAvatar(dataUrl);
-    const objectPath = `${user.id}/avatar.${avatar.extension}`;
-    const { error: uploadError } = await admin.storage
-      .from("avatars")
-      .upload(objectPath, avatar.bytes, {
-        upsert: true,
-        cacheControl: "3600",
-        contentType: avatar.contentType,
-      });
-    if (uploadError) {
-      this.logFailure("account avatar upload failed", uploadError);
-      throw new AccountServerError("account_avatar_upload_failed", { cause: uploadError });
-    }
-    const { data: publicUrl } = admin.storage.from("avatars").getPublicUrl(objectPath);
-    const avatarUrl = `${publicUrl.publicUrl}?v=${Date.now()}`;
     const { data, error } = await admin
       .from("profiles")
-      .update({ avatar_url: avatarUrl })
+      .update({ avatar_url: AVATAR_PRESET_PREFIX + presetId })
       .eq("id", user.id)
       .select("id, username, display_name, avatar_url")
       .single<ProfileRow>();
@@ -418,6 +380,7 @@ export class SupabaseAccountService implements AccountBackend {
       username: profile.username,
       displayName: profile.displayName,
       avatarUrl: profile.avatarUrl,
+      accountAvatarPresetId: profile.accountAvatarPresetId,
     };
   }
 
@@ -666,10 +629,6 @@ export class CloudBaseAccountService implements AccountBackend {
   }
 
   async updateProfile(): Promise<AccountProfile> {
-    throw new AccountServerError("account_not_supported");
-  }
-
-  async updateAvatar(): Promise<AccountProfile> {
     throw new AccountServerError("account_not_supported");
   }
 

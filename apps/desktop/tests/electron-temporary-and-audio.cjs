@@ -1,22 +1,9 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 /* global require, __dirname, process, console, setTimeout, clearTimeout */
-const { app, BrowserWindow, nativeImage } = require("electron");
-const { Buffer } = require("node:buffer");
+const { app, BrowserWindow } = require("electron");
 const path = require("node:path"),
   fs = require("node:fs/promises");
-const profile = require("./electron-isolated-profile.cjs").configureIsolatedProfile(
-  app,
-  "temporary-audio",
-);
-const nativeFixture = path.join(profile, "temporary-identity.cjs");
-require(require.resolve("esbuild", { paths: [path.dirname(require.resolve("tsup"))] })).buildSync({
-  entryPoints: [path.join(__dirname, "../src/main/temporary-identity-store.ts")],
-  outfile: nativeFixture,
-  bundle: true,
-  platform: "node",
-  format: "cjs",
-  external: ["electron"],
-});
+require("./electron-isolated-profile.cjs").configureIsolatedProfile(app, "temporary-audio");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 const deadline = setTimeout(() => app.exit(1), 30000);
 app.whenReady().then(async () => {
@@ -27,33 +14,6 @@ app.whenReady().then(async () => {
     webPreferences: { backgroundThrottling: false },
   });
   try {
-    const normalize = require(nativeFixture).normalizeTemporaryAvatar;
-    const source = nativeImage.createFromBitmap(Buffer.alloc(256 * 128 * 4, 255), {
-      width: 256,
-      height: 128,
-    });
-    const normalized = nativeImage.createFromDataURL(normalize(source.toDataURL())).getSize();
-    if (normalized.width !== 128 || normalized.height !== 128)
-      throw Error("avatar not cropped and resized");
-    const noisy = nativeImage.createFromBitmap(require("node:crypto").randomBytes(128 * 128 * 4), {
-      width: 128,
-      height: 128,
-    });
-    if (normalize(noisy.toDataURL()).length > 32 * 1024)
-      throw Error("avatar exceeds five-member snapshot budget");
-    for (const invalid of [
-      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
-      "data:image/png;base64," + "A".repeat(180001),
-      null,
-    ]) {
-      let rejected = false;
-      try {
-        normalize(invalid);
-      } catch {
-        rejected = true;
-      }
-      if (!rejected) throw Error("invalid avatar decoded");
-    }
     const file = path.join(__dirname, "fixtures/temporary-and-audio.html").replaceAll("\\", "/");
     await view.loadURL(
       `${process.env.SHANGHAO_TEST_ORIGIN ?? "http://127.0.0.1:5173"}/@fs/${file}`,
@@ -71,14 +31,11 @@ app.whenReady().then(async () => {
       await wait(()=>document.querySelector('.temporary-entry'),'fixture render');
       document.querySelector('.temporary-entry-back').click();
       await wait(()=>document.querySelector('.temporary-entry input[autocomplete="nickname"]').value==='临时朋友','profile');
-      if(!document.querySelector('[alt="当前临时头像"]'))throw Error('saved avatar not restored');
+      if(!document.querySelector('[aria-label="选择小狗"][aria-pressed="true"]'))throw Error('saved preset not restored');
       if(window.fixtureState.joined)throw Error('profile restoration auto joined');
-      const upload=document.querySelector('[aria-label="上传临时头像"]');
-      const transfer=new DataTransfer();transfer.items.add(new File([new Uint8Array([137,80,78,71])],'synthetic.png',{type:'image/png'}));upload.files=transfer.files;upload.dispatchEvent(new Event('change',{bubbles:true}));
-      await wait(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='创建临时房间')?.disabled,'avatar preparation must block joining');
-      if(window.fixtureState.joined)throw Error('joining raced avatar normalization');
-      await wait(()=>window.fixtureState.preparedAvatars===1,'avatar Main preparation');
-      await wait(()=>document.querySelector('[alt="当前临时头像"]'),'prepared preview');
+      if(document.querySelector('.temporary-entry input[type="file"]'))throw Error('temporary avatar accepts files');
+      document.querySelector('[aria-label="选择小狐狸"]').click();
+      await wait(()=>document.querySelector('[aria-label="选择小狐狸"][aria-pressed="true"]'),'selected preset');
       [...document.querySelectorAll('button')].find(b=>b.textContent==='创建临时房间').click();
       await wait(()=>window.fixtureState.joined,'guest create');
       document.querySelector('[aria-label="关闭临时联机"]').click();
@@ -88,7 +45,7 @@ app.whenReady().then(async () => {
       const heading=document.querySelector('#temporary-management-title').getBoundingClientRect();
       if(!document.elementFromPoint(heading.x+10,heading.y+10)?.closest('dialog'))throw Error('management obscured');
       document.querySelector('[aria-label="关闭临时房间管理"]').click();
-      if(!window.fixtureState.savedAvatar.startsWith('data:image/png;base64,'))throw Error('avatar lost at join');
+      if(window.fixtureState.savedAvatar!=='ip-01')throw Error('preset lost at join');
       await wait(()=>document.querySelector('.temporary-room-network-note')?.textContent.includes('仅局域网可用'),'initial LAN-only warning');
       window.emitTemporaryState({contextId:'other-context',status:'connected'});
       await new Promise(r=>setTimeout(r,30));
@@ -118,7 +75,7 @@ app.whenReady().then(async () => {
         `${process.env.SHANGHAO_TEST_ORIGIN ?? "http://127.0.0.1:5173"}/@fs/${file}?${query}`,
       );
       await view.webContents.executeJavaScript(
-        `(async()=>{for(let i=0;i<150;i++){const trigger=document.querySelector('.temporary-entry-trigger');if(trigger){trigger.click();break;}await new Promise(r=>setTimeout(r,30));}for(let i=0;i<150;i++){if(document.querySelector('.temporary-entry input[autocomplete="nickname"]')?.value==='账号朋友'&&document.querySelector('[alt="当前临时头像"]'))return;await new Promise(r=>setTimeout(r,30));}throw Error('signed-in identity not inherited')})()`,
+        `(async()=>{for(let i=0;i<150;i++){const trigger=document.querySelector('.temporary-entry-trigger');if(trigger){trigger.click();break;}await new Promise(r=>setTimeout(r,30));}for(let i=0;i<150;i++){if(document.querySelector('.temporary-entry input[autocomplete="nickname"]')?.value==='账号朋友'&&document.querySelector('.temporary-avatar-option[aria-pressed="true"]')&&!document.querySelector('.temporary-entry input[type="file"]'))return;await new Promise(r=>setTimeout(r,30));}throw Error('signed-in identity not inherited')})()`,
       );
     }
     if (process.env.SHANGHAO_TEST_SCREENSHOT)
@@ -129,8 +86,7 @@ app.whenReady().then(async () => {
     console.log(
       JSON.stringify({
         ...result,
-        nativeAvatar128: true,
-        invalidAvatarRejected: true,
+        presetOnly: true,
         signedInProfileInherited: true,
       }),
     );

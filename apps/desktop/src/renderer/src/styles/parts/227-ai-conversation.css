@@ -1,4 +1,4 @@
-/* The initial button morph stays anchored; submitted conversations use the full card. */
+/* Submitted conversations use the full card. */
 .chat-ai-welcome:has(.room-ai-user-question) {
   display: block;
   padding: 24px 14px 12px;
@@ -9,14 +9,6 @@
 .chat-ai-welcome:has(.room-ai-user-question) .chat-ai-welcome-copy {
   display: block;
   padding: 0;
-}
-.chat-ai-welcome:has(.room-ai-user-question) .chat-ai-welcome-copy > strong {
-  display: none;
-}
-.chat-ai-welcome:has(.room-ai-user-question) .chat-ai-action-morph {
-  grid-column: 1 / -1;
-  width: 100%;
-  transition: none;
 }
 .room-ask-inline .room-ai-user-question {
   align-self: flex-end;

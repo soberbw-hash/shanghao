@@ -1,43 +1,35 @@
 .scene-league-lobby {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  color: #ebd8ab;
-  background:
-    linear-gradient(#07172585, #071725bf),
-    url("../assets/games/league-lobby-background.png") center / 100% 100%;
+  z-index: 3;
+  --league-slot-edge: #d3b272;
+  --league-slot-light: #f7e6ba;
+  pointer-events: none;
 }
 .scene-league-lobby[data-mode="大乱斗"] {
-  background:
-    linear-gradient(#051e3270, #082d42a8),
-    url("../assets/games/league-lobby-background.png") center / 100% 100%;
+  --league-slot-edge: #81d9f5;
+  --league-slot-light: #d4f6ff;
 }
-.scene-league-lobby:is([data-mode="自定义"], [data-mode="训练模式"]) {
-  background:
-    linear-gradient(#1024149c, #081712cf),
-    url("../assets/games/league-lobby-background.png") center / 100% 100%;
+.scene-league-lobby[data-mode="灵活排位"] {
+  --league-slot-edge: #89d1ad;
+  --league-slot-light: #d9f8d0;
 }
-.scene-league-lobby-heading,
-.scene-league-lobby-count {
-  position: absolute;
-  top: 8%;
-  font-size: clamp(5px, 6cqw, 11px);
-  line-height: 1;
-  text-shadow: 0 1px 2px #000;
-}
-.scene-league-lobby-heading {
-  left: 7%;
-}
-.scene-league-lobby-count {
-  right: 7%;
-  font-variant-numeric: tabular-nums;
+.scene-league-lobby[data-mode="自定义"] {
+  --league-slot-edge: #bca1ef;
+  --league-slot-light: #f1e5ff;
 }
 .scene-league-lobby-slots {
   position: absolute;
-  inset: 25% 7% 22%;
+  inset: 14% 5% max(46%, 25px);
   display: grid;
-  width: min(86%, 80cqw);
   margin-inline: auto;
   grid-auto-rows: minmax(0, 1fr);
-  gap: 3%;
+  gap: 2px;
+}
+.scene-league-lobby-slots[data-capacity="2"] {
+  width: 42%;
+  gap: 5px;
+}
+.scene-league-lobby-slots[data-capacity="1"] {
+  width: 22%;
 }

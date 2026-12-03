@@ -1,9 +1,11 @@
 import type { ChatMixSession, ChatMixSessionId } from "./chat-mix-volume-leases";
 
 const SPEECH_ONSET_THRESHOLD_MS = 220;
-const SPEECH_HANGOVER_MS = 850;
-const ATTACK_TIME_CONSTANT_MS = 300;
-const RELEASE_TIME_CONSTANT_MS = 500;
+const SPEECH_HANGOVER_MS = 500;
+const ACTIVITY_LEASE_MS = 2500;
+const SPEAKING_VOLUME_FACTOR = 0.78;
+const ATTACK_TIME_CONSTANT_MS = 240;
+const RELEASE_TIME_CONSTANT_MS = 250;
 const FACTOR_SETTLED_EPSILON = 0.001;
 
 export interface ChatMixActivity {
@@ -20,6 +22,7 @@ export interface ChatMixControllerPorts {
   ): Promise<boolean>;
   restore(): Promise<{ pending: number }>;
   ownProcesses(): ReadonlySet<number>;
+  onFault?(stage: "restore" | "adjust", error: unknown): void;
 }
 export type ChatMixPhase = "off" | "ready" | "waiting" | "balancing" | "recovering";
 
@@ -50,12 +53,11 @@ export class ChatMixController {
   update(activity: ChatMixActivity): void {
     if (this.disposed) return;
     const now = this.clock();
+    if (now >= this.activityUntil) this.speechStartedAt = undefined;
     this.activity = { ...activity };
-    this.activityUntil = now + 2500;
+    this.activityUntil = now + ACTIVITY_LEASE_MS;
     if (activity.enabled && activity.inRoom && activity.speaking) {
       this.speechStartedAt ??= now;
-      if (now - this.speechStartedAt >= SPEECH_ONSET_THRESHOLD_MS)
-        this.speechUntil = now + SPEECH_HANGOVER_MS;
     } else {
       this.speechStartedAt = undefined;
       if (!activity.enabled || !activity.inRoom) this.speechUntil = 0;
@@ -81,6 +83,7 @@ export class ChatMixController {
         this.phase = "recovering";
         const result = await this.ports.restore();
         if (result.pending) {
+          this.ports.onFault?.("restore", new Error("chat_mix_restore_pending"));
           this.retryAt = now + 1500;
           return;
         }
@@ -90,13 +93,24 @@ export class ChatMixController {
         this.retryDelay = 1000;
         this.lastDiscovery = -Infinity;
         // Startup must retain the first speech edge; a fault must settle old writes first.
-        if (this.recoveredOnce) this.speechUntil = 0;
+        if (this.recoveredOnce) {
+          this.speechUntil = 0;
+          this.speechStartedAt = this.activity.speaking ? now : undefined;
+        }
         this.recoveredOnce = true;
         this.adjusted.clear();
       }
       if (this.disposed) return;
       const enabled = this.activity.enabled && this.activity.inRoom && now < this.activityUntil;
-      const target = enabled && now < this.speechUntil ? 0.35 : 1;
+      // Confirm the onset on the Main clock, even between renderer heartbeats.
+      if (
+        enabled &&
+        this.speechStartedAt !== undefined &&
+        now - this.speechStartedAt >= SPEECH_ONSET_THRESHOLD_MS
+      ) {
+        this.speechUntil = this.activityUntil - ACTIVITY_LEASE_MS + SPEECH_HANGOVER_MS;
+      }
+      const target = enabled && now < this.speechUntil ? SPEAKING_VOLUME_FACTOR : 1;
       // Cap a delayed tick, rather than jumping straight to the target after a busy frame.
       const elapsed = Math.min(120, Math.max(0, now - (this.lastTick ?? now - 100)));
       this.lastTick = now;
@@ -104,12 +118,15 @@ export class ChatMixController {
       const timeConstant =
         target < this.factor ? ATTACK_TIME_CONSTANT_MS : RELEASE_TIME_CONSTANT_MS;
       const smoothing = 1 - Math.exp(-elapsed / timeConstant);
-      this.factor += (target - this.factor) * smoothing;
+      // Once the feature or room ends there are no more gradual volume writes.
+      // Restore directly instead of waiting for an inaudible in-memory ramp.
+      this.factor = enabled ? this.factor + (target - this.factor) * smoothing : 1;
       if (Math.abs(target - this.factor) <= FACTOR_SETTLED_EPSILON) this.factor = target;
       if (this.factor === 1) {
         if (this.touched) {
           const result = await this.ports.restore();
           if (result.pending) {
+            this.ports.onFault?.("restore", new Error("chat_mix_restore_pending"));
             this.recovery = true;
             this.phase = "recovering";
             this.retryAt = now + 1500;
@@ -150,7 +167,8 @@ export class ChatMixController {
           );
       }
       this.phase = this.adjusted.size ? "balancing" : "waiting";
-    } catch {
+    } catch (error) {
+      this.ports.onFault?.(this.recovery || this.factor === 1 ? "restore" : "adjust", error);
       this.recovery = true;
       this.phase = "recovering";
       this.factor = 1;

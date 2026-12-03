@@ -33,6 +33,14 @@ export interface GameSessionActivity {
   partyCapacity?: number;
 }
 
+export interface DetectedGameSessionActivity extends GameSessionActivity {
+  /** Local detection only. Transport it separately from the legacy public presence object. */
+  matchKey?: string;
+}
+
+export const isGameMatchKey = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+
 /** Wire data contains status only: never account names, champion data or local API credentials. */
 export function isGameSessionActivity(value: unknown): value is GameSessionActivity {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;

@@ -1,6 +1,7 @@
 import type { GameDetectionSnapshot } from "@private-voice/shared";
 import { EMULATOR_GAME_RULES } from "./emulator-game-rules";
 import type { GameRule } from "./game-rule";
+import { STEAM_GAME_RULES } from "./steam-game-rules";
 export type { GameRule } from "./game-rule";
 
 export const KK_PLATFORM_GAME_NAME: NonNullable<GameDetectionSnapshot["gameName"]> = "KK 对战平台";
@@ -62,10 +63,7 @@ export const GAME_RULES: GameRule[] = [
     processNames: ["uagame", "uagame-win64-shipping", "arenabreakoutinfinite"],
   },
   { name: "逃离塔科夫", processNames: ["escapefromtarkov"] },
-  {
-    name: "极限竞速：地平线 5",
-    processNames: ["forzahorizon5", "forza horizon 5"],
-  },
+  ...STEAM_GAME_RULES,
   { name: "赛博朋克 2077", processNames: ["cyberpunk2077"] },
   { name: "巫师 3", processNames: ["witcher3"] },
   {

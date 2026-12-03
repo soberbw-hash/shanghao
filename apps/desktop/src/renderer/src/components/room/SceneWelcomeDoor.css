@@ -5,7 +5,7 @@
 .scene-welcome-door-art {
   position: relative;
   height: 100%;
-  aspect-ratio: 1084 / 1444;
+  aspect-ratio: 3 / 4;
   margin: auto;
   perspective: 500px;
   filter: brightness(0.9) saturate(0.8);
@@ -21,7 +21,15 @@
 
 .scene-welcome-door-hall,
 .scene-welcome-door-panel {
-  clip-path: inset(14.5% 25% 9.5% 25% round 45% 45% 0 0);
+  /* Follow the inner arch and the sloping threshold of door.png. */
+  clip-path: shape(
+    from 26.4% 92.3%,
+    line to 26.4% 33%,
+    curve to 51% 14.5% with 26.4% 22.5% / 38.6% 14.5%,
+    curve to 72.6% 32.7% with 63.4% 14.5% / 72.6% 22.4%,
+    line to 72.6% 87.1%,
+    close
+  );
 }
 
 .scene-welcome-door-hall {
@@ -31,7 +39,7 @@
 }
 
 .scene-welcome-door-panel {
-  transform-origin: 25% 55%;
+  transform-origin: 26.4% 55%;
   transition: transform 280ms ease;
 }
 

@@ -39,11 +39,7 @@ export const SettingsNavigation = ({
   activeSection: SettingsSectionId;
   onSelect: (id: SettingsSectionId) => void;
 }) => (
-  <nav
-    data-gsap-settings="nav"
-    aria-label="设置栏目"
-    className="settings-nav glass-panel h-fit rounded-[22px] p-2"
-  >
+  <nav aria-label="设置栏目" className="settings-nav glass-panel h-fit rounded-[22px] p-2">
     <LayoutGroup id="settings-section-navigation">
       {sectionGroups.map((group) => (
         <div className="settings-nav-group" role="group" aria-label={group.label} key={group.label}>

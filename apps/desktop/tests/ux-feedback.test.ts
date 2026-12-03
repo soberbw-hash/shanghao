@@ -94,23 +94,20 @@ test("reconnect and detached viewer waits become actionable instead of blocking 
   assert.match(viewer, /重新连接/);
 });
 
-test("optional updates, long AI waits, and toasts all have a clear escape route", () => {
+test("downloaded updates have one action and AI waits and toasts remain actionable", () => {
   const update = readRenderer("components/status/UpdateModal.tsx");
   const sharedOverlays = readRenderer("pages/SharedOverlays.tsx");
   const ask = readRenderer("components/room/RoomAskDialog.tsx");
   const toast = readRenderer("components/layout/ToastRegion.tsx");
   const appStore = readRenderer("store/appStore.ts");
 
-  assert.match(update, /isForced/);
-  assert.match(update, /DialogCloseButton label="稍后提醒"/);
-  assert.match(update, /shanghao:dismissed-update-version/);
+  assert.match(update, /isDownloaded/);
+  assert.match(update, /重启并安装/);
+  assert.doesNotMatch(update, /DialogCloseButton|稍后提醒|dismissed-update-version/);
   assert.match(update, /update-modal-backdrop pointer-events-none fixed inset-0/);
   assert.match(update, /dragControls\.start\(event\)/);
-  assert.match(update, /shanghao:update-dismissed/);
   assert.match(sharedOverlays, /!updatePending \? <ReleaseNotesModal \/>/);
-  assert.match(update, /mt-6 flex min-w-0 flex-wrap gap-3/);
-  assert.match(update, /min-w-\[180px\] flex-\[1_1_180px\]/);
-  assert.match(update, /shrink-0 whitespace-nowrap/);
+  assert.equal(update.match(/<Button\b/g)?.length, 1);
   assert.match(ask, /正在回答/);
   assert.match(ask, /重新提问/);
   assert.match(toast, /toast.actionLabel && toast.onAction/);

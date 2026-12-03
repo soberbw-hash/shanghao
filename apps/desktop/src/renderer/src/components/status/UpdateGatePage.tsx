@@ -56,12 +56,12 @@ export const UpdateGatePage = () => {
           {isInstalling
             ? "安装完成后会自动重新打开。"
             : isDownloading
-              ? "正在后台下载，完成后需要你确认安装。"
+              ? "正在后台下载新版。"
               : isReady
-                ? "新版已下载完成，确认后会安装并重新打开。"
+                ? updateStatus.message
                 : isForced
                   ? "更新后才能继续进入频道。"
-                  : "新版会在后台下载，完成后由你决定何时安装。"}
+                  : "新版会在后台自动下载。"}
         </p>
         {requiredUpdate ? (
           <div className="mt-4 rounded-2xl border border-[rgba(174,199,226,0.64)] bg-white/65 px-4 py-3 text-sm leading-6 text-[#44546A]">
@@ -116,12 +116,14 @@ export const UpdateGatePage = () => {
               onClick={() => void (isReady ? installUpdate() : downloadUpdate())}
             >
               {isReady ? <RefreshCcw className="h-4 w-4" /> : <Download className="h-4 w-4" />}
-              {isReady ? "安装并重新打开" : isDownloading ? "正在下载…" : "开始下载"}
+              {isReady ? "重启并安装" : isDownloading ? "正在下载…" : "开始下载"}
             </Button>
-            <Button isFullWidth variant="secondary" onClick={() => setIsReleaseNotesOpen(true)}>
-              <FileText className="h-4 w-4" />
-              查看更新内容
-            </Button>
+            {!isReady ? (
+              <Button isFullWidth variant="secondary" onClick={() => setIsReleaseNotesOpen(true)}>
+                <FileText className="h-4 w-4" />
+                查看更新内容
+              </Button>
+            ) : null}
           </div>
         )}
       </div>
