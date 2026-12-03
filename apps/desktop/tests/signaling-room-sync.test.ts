@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
 import test from "node:test";
 
 import {
@@ -701,7 +700,8 @@ test("fixed channel acknowledges join before sending the channel snapshot", asyn
   }
 });
 
-test("join acknowledgement provides short-lived TURN credentials when configured", async () => {
+test("join acknowledgement provides short-lived TURN credentials when configured", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-03T09:00:00Z") });
   const previousUrls = process.env.TURN_URLS;
   const previousSecret = process.env.TURN_SHARED_SECRET;
   const previousTtl = process.env.TURN_CREDENTIAL_TTL_SECONDS;
@@ -732,12 +732,9 @@ test("join acknowledgement provides short-lived TURN credentials when configured
       "turn:127.0.0.1:3478?transport=udp",
       "turn:127.0.0.1:3478?transport=tcp",
     ]);
-    const username = message.iceServers[0]?.username;
-    assert.match(username, /^\d+:turn-peer$/);
-    assert.equal(
-      message.iceServers[0]?.credential,
-      createHmac("sha1", "test-turn-secret").update(username).digest("base64"),
-    );
+    assert.equal(message.iceServers[0]?.username, "1796292000:turn-peer");
+    // TURN REST authentication uses HMAC-SHA1. This known vector uses synthetic inputs.
+    assert.equal(message.iceServers[0]?.credential, "mVCxfk+ylRtLl637LCoh2Tyg76k=");
 
     const health = (await fetch(`http://127.0.0.1:${port}/health`).then((response) =>
       response.json(),

@@ -394,8 +394,10 @@ export class DailyRoomReportStore {
     const days = this.reports.leagueMatches?.[roomId];
     if (!days) return false;
     const oldest = shiftShanghaiDate(today, 1 - ROOM_CHRONICLE_RETENTION_DAYS);
-    const expired = Object.keys(days).filter((date) => date < oldest);
-    for (const date of expired) delete days[date];
+    const expired = Object.keys(days).filter(
+      (date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && date < oldest,
+    );
+    for (const date of expired) Reflect.deleteProperty(days, date);
     return expired.length > 0;
   }
 
@@ -1002,11 +1004,12 @@ export class DailyRoomReportStore {
   }
 
   private prune(roomId: DailyRoomId, today: string): void {
-    const roomReports = this.reports.rooms[roomId];
-    if (!roomReports) return;
+    if (!Object.hasOwn(this.reports.rooms, roomId)) return;
+    const roomReports = this.reports.rooms[roomId]!;
     const oldest = shiftShanghaiDate(today, -RETAIN_DAYS);
     for (const date of Object.keys(roomReports)) {
-      if (date < oldest) delete roomReports[date];
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date) && date < oldest)
+        Reflect.deleteProperty(roomReports, date);
     }
   }
 

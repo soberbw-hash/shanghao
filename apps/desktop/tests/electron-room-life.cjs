@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-/* global require, __dirname, console, process */
+/* global require, __dirname, console, process, document, window, innerWidth, innerHeight, CSS, HTMLInputElement, Event, requestAnimationFrame, getComputedStyle, setTimeout */
 const { app, BrowserWindow } = require("electron");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -51,6 +51,8 @@ app.whenReady().then(async () => {
         : process.argv.includes("--seated-restroom") ? { restroom: "1" } : {},
     });
     await view.webContents.capturePage();
+    const runInRoom = (run, ...args) =>
+      view.webContents.executeJavaScript(`(${run.toString()})(...${JSON.stringify(args)})`);
     const capturePath = process.env.SHANGHAO_ROOM_LIFE_CAPTURE;
     const capture = async (suffix, rect) => {
       if (!capturePath) return;
@@ -1390,28 +1392,27 @@ app.whenReady().then(async () => {
     }
     const festivalWidthsOnly = process.argv.includes("--festival-widths");
     if (process.argv.includes("--festival-audit") || festivalWidthsOnly) {
-      const audit = (source) => view.webContents.executeJavaScript(`(async () => {${source}})()`);
-      const festivals = await audit(`
+      const festivals = await runInRoom(async () => {
         const trigger = document.querySelector('.room-festival-preview-trigger');
         trigger.click();
         const panel = document.querySelector('.room-festival-preview:popover-open');
         return Array.from(panel.querySelector('select').options).flatMap(option => option.value ? [option.value] : []);
-      `);
+});
       if (festivals.length !== 35) throw Error('the preview must expose all 35 festivals');
       await delay(500);
-      const calendarBounds = await audit(`
+      const calendarBounds = await runInRoom(async () => {
         const { x, y, width, height } = document.querySelector('.room-date-calendar').getBoundingClientRect();
         return [x, y, width, height];
-      `);
+});
       const profiles = { dawn: "morning", day: "day", dusk: "twilight", night: "night" };
       for (const festival of festivalWidthsOnly ? [] : festivals) {
         const backgrounds = [];
         for (const [phase, profile] of Object.entries(profiles)) {
-          backgrounds.push(await audit(`
+          backgrounds.push(await runInRoom(async (festival, phase, profile, calendarBounds) => {
             const panel = document.querySelector('.room-festival-preview');
             const select = panel.querySelector('select');
-            if (select.value !== '${festival}') {
-              select.value = '${festival}';
+            if (select.value !== festival) {
+              select.value = festival;
               select.dispatchEvent(new Event('change', { bubbles: true }));
               await new Promise(requestAnimationFrame);
             }
@@ -1424,25 +1425,25 @@ app.whenReady().then(async () => {
               await new Promise(requestAnimationFrame);
             };
             await change('scene', 'clear');
-            await change('phase', '${phase}');
-            const selector = '[data-festival-window="${festival}"][data-phase="${phase}"]';
+            await change('phase', phase);
+            const selector = `[data-festival-window="${CSS.escape(festival)}"][data-phase="${phase}"]`;
             const windowElement = document.querySelector('.dynamic-weather-window');
             for (let i = 0; i < 110 &&
                 (!document.querySelector(selector) || windowElement.querySelector('[data-incoming]')); i++)
               await new Promise(resolve => setTimeout(resolve, 25));
-            if (!document.querySelector(selector)) throw Error('${festival} did not switch to ${phase}');
+            if (!document.querySelector(selector)) throw Error(`${festival} did not switch to ${phase}`);
             const lighting = document.querySelector('.room-environment');
-            if (lighting.dataset.light !== '${profile}' || lighting.dataset.weather !== 'clear')
+            if (lighting.dataset.light !== profile || lighting.dataset.weather !== 'clear')
               throw Error('festival preview changed the normal indoor lighting profile');
             const spill = document.querySelector('.room-festival-window-spill');
             const spillStyle = getComputedStyle(spill);
-            const light = lighting.querySelector('${phase}' === 'night'
+            const light = lighting.querySelector(phase === 'night'
               ? '.room-floor-moonlight' : '.room-floor-sunlight');
             const reflections = getComputedStyle(light, '::after').backgroundImage;
             if (spillStyle.maskImage.split('linear-gradient(').length !== 3 ||
                 !spillStyle.maskComposite.includes('intersect') ||
                 reflections.split('radial-gradient(').length !== 3)
-              throw Error('window light is missing the soft edges in ${festival} / ${phase}: ' +
+              throw Error(`window light is missing the soft edges in ${festival} / ${phase}: ` +
                 JSON.stringify({ mask: spillStyle.maskImage, composite: spillStyle.maskComposite, reflections }));
             const roomElement = document.querySelector('[data-testid=team-island]');
             const landscape = windowElement.querySelector('.weather-landscape');
@@ -1456,11 +1457,11 @@ app.whenReady().then(async () => {
               const bounds = prop.getBoundingClientRect();
               if (bounds.width < 6 || bounds.height < 4 || bounds.bottom < room.top ||
                   bounds.top > room.bottom || bounds.right < room.left || bounds.left > room.right)
-                throw Error('off-screen festival prop in ${festival} ' + prop.dataset.prop);
+                throw Error(`off-screen festival prop in ${festival} ` + prop.dataset.prop);
               if (prop.hasAttribute('data-suspended')) continue;
               const shadow = prop.querySelector('.room-festival-contact');
               if (!shadow)
-                throw Error('missing contact shadow in ${festival} ' + prop.dataset.prop);
+                throw Error(`missing contact shadow in ${festival} ` + prop.dataset.prop);
               const img = prop.querySelector('img');
               canvas.width = img.naturalWidth;
               canvas.height = img.naturalHeight;
@@ -1477,22 +1478,22 @@ app.whenReady().then(async () => {
               const base = imageBounds.top + imageBounds.height * solidBottom / canvas.height;
               const tolerance = prop.dataset.prop === 'little-new-year' ? 6 : 2.5;
               if (Math.abs(shadow.getBoundingClientRect().top - base) > tolerance)
-                throw Error('visible base and shadow separate in ${festival} ' + prop.dataset.prop);
+                throw Error(`visible base and shadow separate in ${festival} ` + prop.dataset.prop);
             }
-            if (['laba', 'spring-festival', 'halloween'].includes('${festival}')) {
+            if (['laba', 'spring-festival', 'halloween'].includes(festival)) {
               const bowls = document.querySelectorAll('[data-prop="laba-bowl"], [data-prop="orange-bowl"], [data-prop="halloween-candle"]');
               if (bowls.length !== 2 ||
                   new Set(Array.from(bowls, bowl => bowl.closest('[data-seat-zone]'))).size !== 2 ||
                   Array.from(bowls).some(bowl => !bowl.matches('.is-desk')))
-                throw Error('two distinct workstations must get a bowl in ${festival}');
+                throw Error(`two distinct workstations must get a bowl in ${festival}`);
             }
-            if ('${festival}' === 'spring-festival') {
+            if (festival === 'spring-festival') {
               const lanterns = document.querySelector('[data-prop="spring-lanterns"].is-wall');
               const calendar = document.querySelector('.room-date-calendar').getBoundingClientRect();
               const cord = lanterns.getBoundingClientRect();
               const images = [...lanterns.querySelectorAll('img')];
               if ([calendar.x, calendar.y, calendar.width, calendar.height].some(
-                (value, index) => Math.abs(value - ${JSON.stringify(calendarBounds)}[index]) > 0.5))
+                (value, index) => Math.abs(value - calendarBounds[index]) > 0.5))
                 throw Error('the lanterns moved or resized the calendar');
               if (cord.left >= room.left || cord.right <= room.right || images.length !== 4)
                 throw Error('lantern cord has visible ends or the garland is incomplete');
@@ -1504,7 +1505,7 @@ app.whenReady().then(async () => {
                   throw Error('a lantern is distorted or covers the calendar');
               }
             }
-            if ('${festival}' === 'halloween') {
+            if (festival === 'halloween') {
               if (!document.querySelector('[data-prop="halloween-ghost"].is-wall') ||
                   document.querySelectorAll('[data-prop="halloween-candy"].is-desk').length !== 2 ||
                   !landscape.currentSrc.includes('festival-halloween-'))
@@ -1513,7 +1514,7 @@ app.whenReady().then(async () => {
             const shelf = document.querySelector(".room-collection-shelf");
             const cabinetItems = [...shelf.querySelectorAll(".room-festival-prop.is-shelf")];
             if (Boolean(cabinetItems.length) === Boolean(shelf.querySelector(".room-accent-lamp.is-cabinet")))
-              throw Error("the cabinet candle must yield to festival props in ${festival}");
+              throw Error(`the cabinet candle must yield to festival props in ${festival}`);
             for (const prop of cabinetItems) {
               const surface = shelf.getBoundingClientRect();
               const base = prop.querySelector(".room-festival-contact").getBoundingClientRect();
@@ -1522,21 +1523,21 @@ app.whenReady().then(async () => {
                 base.right <= surface.left + surface.width * 0.58 &&
                 center <= surface.left + surface.width * 0.41 &&
                 Math.abs((base.top - surface.top) / surface.height - 0.38) <= 0.025;
-              if (!supported) throw Error("the cabinet prop is outside the left side of the surface in ${festival}");
+              if (!supported) throw Error(`the cabinet prop is outside the left side of the surface in ${festival}`);
             }
-            if ('${festival}' === "water-splashing" && !landscape.currentSrc.includes("water-splashing"))
+            if (festival === "water-splashing" && !landscape.currentSrc.includes("water-splashing"))
               throw Error("water festival requires the painted riverside landscape");
-            if ('${festival}' === "dragon-head" && !windowElement.querySelector(".room-festival-sky.is-dragon-head"))
+            if (festival === "dragon-head" && !windowElement.querySelector(".room-festival-sky.is-dragon-head"))
               throw Error("the dragon kite must be outside the window");
             const replacements = { 'major-snow': 'major-snow-coat-rack', youth: 'youth-radio-table' };
-            if (replacements['${festival}']) {
-              const prop = document.querySelector('[data-prop="${festival}"].is-floor');
-              if (!prop?.querySelector('img').currentSrc.includes(replacements['${festival}']) ||
+            if (replacements[festival]) {
+              const prop = document.querySelector(`[data-prop="${CSS.escape(festival)}"].is-floor`);
+              if (!prop?.querySelector('img').currentSrc.includes(replacements[festival]) ||
                   prop.querySelectorAll('.room-festival-contact').length !== 2)
                 throw Error('the new festival furniture is missing its artwork or second foot contact');
             }
             return landscape.currentSrc + '|' + landscape.style.filter;
-          `));
+}, festival, phase, profile, calendarBounds));
           if (phase === "day" || phase === "night") await capture(`${festival}-${phase}`);
         }
         if (new Set(backgrounds).size !== 4) throw Error(`${festival} does not render four window phases`);
@@ -1544,7 +1545,7 @@ app.whenReady().then(async () => {
       for (const [width, height] of [[1100, 800], [1920, 800], [1600, 1060]]) {
         view.setContentSize(width, height);
         await view.loadFile(path.join(outDir, "room-life.html"));
-        await audit(`
+        await runInRoom(async (width, height) => {
           document.querySelector('.room-festival-preview-trigger').click();
           const panel = document.querySelector('.room-festival-preview');
           const select = panel.querySelector('select');
@@ -1561,10 +1562,10 @@ app.whenReady().then(async () => {
           if (cord.left >= room.left || cord.right <= room.right ||
               ['x', 'y', 'width', 'height'].some(key =>
                 Math.abs(calendar.getBoundingClientRect()[key] - before[key]) > 0.5))
-            throw Error('Spring Festival decoration moved the calendar or exposed the cord ends at ${width}px');
+            throw Error(`Spring Festival decoration moved the calendar or exposed the cord ends at ${width}px`);
           const calendarBottom = calendar.getBoundingClientRect().bottom;
           if (calendarBottom > desk.top + 3)
-            throw Error('the wall calendar overlaps the middle desk at ${width}px: ' +
+            throw Error(`the wall calendar overlaps the middle desk at ${width}px: ` +
               calendarBottom.toFixed(1) + ' vs ' + desk.top.toFixed(1));
           const images = [...garland.querySelectorAll('img')];
           await Promise.all(images.map(img => img.decode()));
@@ -1586,9 +1587,9 @@ app.whenReady().then(async () => {
               bounds.left < room.left || bounds.right > room.right || bounds.top < room.top ||
               Math.abs(bounds.width / bounds.height - images[index].naturalWidth / images[index].naturalHeight) > 0.02 ||
               obstacles.some(obstacle => intersects(bounds, obstacle))))
-            throw Error('a lantern is cropped, distorted, or overlaps a wall control at ${width}×${height}: ' +
+            throw Error(`a lantern is cropped, distorted, or overlaps a wall control at ${width}×${height}: ` +
               JSON.stringify({ lanterns, obstacles }));
-        `);
+}, width, height);
         await delay(650);
         await capture(`spring-festival-${width}`);
       }
@@ -1598,8 +1599,7 @@ app.whenReady().then(async () => {
       return;
     }
     if (process.argv.includes("--festival-preview")) {
-      const check = (source) => view.webContents.executeJavaScript(`(async () => {${source}})()`);
-      await check(`
+      await runInRoom(async () => {
         const trigger = document.querySelector('.room-festival-preview-trigger');
         const lamp = document.querySelector('.room-mood-trigger');
         if (!trigger || !lamp) throw Error('room scene controls missing');
@@ -1644,7 +1644,7 @@ app.whenReady().then(async () => {
         await new Promise(requestAnimationFrame);
         if (select.value !== second || !panel.matches(':popover-open'))
           throw Error('repeated arrow presses did not advance in place');
-      `);
+});
       await delay(650);
       await capture("panel");
       for (const [festival, piece, windowArt] of [
@@ -1655,27 +1655,26 @@ app.whenReady().then(async () => {
         ["naadam", "", true],
         ["miao-new-year", ".room-festival-prop.is-shelf", true],
       ]) {
-        await check(`
+        await runInRoom(async (festival, piece, windowArt) => {
           const panel = document.querySelector('.room-festival-preview');
           if (!panel.matches(':popover-open')) panel.showPopover();
           const [select] = panel.querySelectorAll('select');
-          select.value = '${festival}';
+          select.value = festival;
           select.dispatchEvent(new Event('change', { bubbles: true }));
           await new Promise(requestAnimationFrame);
-          const piece = ${JSON.stringify(piece)};
-          if (piece && !document.querySelector(piece + '[data-festival="${festival}"]'))
-            throw Error('${festival} prop not shown');
-          if (${windowArt} && !document.querySelector('[data-festival-window="${festival}"]'))
-            throw Error('${festival} window scene not shown');
+          if (piece && !document.querySelector(piece + `[data-festival="${CSS.escape(festival)}"]`))
+            throw Error(`${festival} prop not shown`);
+          if (windowArt && !document.querySelector(`[data-festival-window="${CSS.escape(festival)}"]`))
+            throw Error(`${festival} window scene not shown`);
           await Promise.all([...document.querySelectorAll(
             '.room-festival-sky, .room-festival-prop img'
           )].map(img => img.decode()));
           panel.hidePopover();
-        `);
+}, festival, piece, windowArt);
         await delay(700);
         await capture(festival);
       }
-      await check(`
+      await runInRoom(async () => {
         const panel = document.querySelector('.room-festival-preview');
         panel.showPopover();
         const date = panel.querySelector('input[type=date]');
@@ -1723,7 +1722,7 @@ app.whenReady().then(async () => {
         await new Promise(requestAnimationFrame);
         if (document.querySelector('.room-date-calendar[data-preview]'))
           throw Error('return to today did not clear the preview');
-      `);
+});
       console.log("Six festival scenes, date preview and reset verified.");
       return;
     }
@@ -2035,9 +2034,9 @@ app.whenReady().then(async () => {
     const clearNightChrome = await chromeSample();
     const nightLamps = await lampLevels();
     await capture("lamplight");
-    const renderMoonAt = (date) => view.webContents.executeJavaScript(`(async () => {
+    const renderMoonAt = (date) => runInRoom(async (timestamp) => {
       const now = Date.now;
-      if (${JSON.stringify(date)} !== null) Date.now = () => Date.parse(${JSON.stringify(date)});
+      if (timestamp !== null) Date.now = () => timestamp;
       window.dispatchEvent(new Event('focus'));
       Date.now = now;
       const halo = document.querySelector('.weather-moon-halo');
@@ -2051,7 +2050,7 @@ app.whenReady().then(async () => {
         await new Promise((resolve) => setTimeout(resolve, 30));
       }
       throw Error('moon lighting did not settle');
-    })()`);
+    }, date === null ? null : Date.parse(date));
     const crescent = await renderMoonAt("2026-11-12T12:00Z");
     await capture("moon-crescent");
     const halfMoon = await renderMoonAt("2026-12-01T06:08Z");

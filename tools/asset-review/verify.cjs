@@ -39,6 +39,11 @@ clipboard.writeText = () => {};
 const deadline = setTimeout(() => app.exit(1), 90000);
 if (testEntry) {
   console.log("Checking packaged early entry");
+  dialog.showMessageBox = async (_windowOrOptions, maybeOptions) => {
+    const options = maybeOptions ?? _windowOrOptions;
+    assert.equal(options.message, "需要先安装上号素材");
+    return { response: 0 };
+  };
   const Module = require("node:module"),
     originalLoad = Module._load;
   const electron = require("electron");
@@ -277,7 +282,10 @@ app
     }
     await tab("角色动作");
     const avatarCount = 9;
-    assert.equal(await run("document.querySelectorAll('[data-preview-avatar]').length"), avatarCount);
+    assert.equal(
+      await run("document.querySelectorAll('[data-preview-avatar]').length"),
+      avatarCount,
+    );
     checks++;
     const actions = await run(
       "Array.from(document.querySelector('select[aria-label=\"角色动作\"]').options).map(x=>x.value)",
@@ -295,7 +303,9 @@ app
       }
       if (action === "eating" || action === "phone") {
         await waitFor(() =>
-          run(`document.querySelectorAll('.desk-animal-activity-pose[data-ready]').length === ${avatarCount}`),
+          run(
+            `document.querySelectorAll('.desk-animal-activity-pose[data-ready]').length === ${avatarCount}`,
+          ),
         );
         const poses = await run(`(async () => {
           const layers = [...document.querySelectorAll('[data-desk-action="${action}"] [data-action]')];
