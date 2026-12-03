@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -74,6 +74,28 @@ test("optional studio retains real use across restart and source update and prot
   );
   assert.equal(await readFile(path.join(profile, "reviews.json"), "utf8"), "original user reviews");
   assert.equal(await readFile(path.join(source, "manifest.json"), "utf8"), '{"version":"2"}');
+});
+
+test("asset storage resolves the trusted profile base while rejecting links within it", async (t) => {
+  const fixture = await mkdtemp(path.join(tmpdir(), "studio-storage-alias-"));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  const base = path.join(fixture, "base");
+  const alias = path.join(fixture, "alias");
+  const source = path.join(fixture, "source");
+  const root = path.join(alias, "profile", "managed-package");
+  await mkdir(base);
+  await symlink(base, alias, "junction");
+  await mkdir(path.join(source, "assets"), { recursive: true });
+  await writeFile(path.join(source, "index.html"), "<main></main>");
+  await writeFile(path.join(source, "assets", "product.css"), "");
+  await writeFile(path.join(source, "manifest.json"), '{"version":"1"}');
+  const storage = createAssetStudioStorage(root, source);
+  await storage.install();
+  assert.equal((await storage.status()).installed, true);
+  await rm(path.join(root, "installed"), { recursive: true });
+  await symlink(source, path.join(root, "installed"), "junction");
+  await assert.rejects(storage.status(), /asset_studio_invalid_directory/);
+  assert.equal(await readFile(path.join(source, "manifest.json"), "utf8"), '{"version":"1"}');
 });
 
 test("recording activity persists independently of the recording and startup", async (t) => {

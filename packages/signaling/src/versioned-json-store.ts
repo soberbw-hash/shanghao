@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { dirname } from "node:path";
+import { replacePersistedSnapshot } from "./replace-persisted-snapshot";
 
 /** One owner, serialized transactions, no mutation visible before an atomic commit. */
 export class VersionedJsonStore<T> {
@@ -46,7 +47,6 @@ export class VersionedJsonStore<T> {
     );
     return transaction;
   }
-
   async flush(): Promise<void> {
     await this.queue;
   }
@@ -63,7 +63,7 @@ export class VersionedJsonStore<T> {
       } finally {
         await file.close();
       }
-      await rename(temporary, destination);
+      await replacePersistedSnapshot(temporary, destination);
     } finally {
       await rm(temporary, { force: true }).catch(() => undefined);
     }

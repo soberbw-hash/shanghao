@@ -32,11 +32,14 @@ const alive = (pid: number) => {
   }
 };
 
-async function directoryExists(directory: string) {
+async function directoryExists(anchor: string, directory: string) {
   try {
     const info = await lstat(directory);
     if (!info.isDirectory() || info.isSymbolicLink()) throw Error("asset_studio_invalid_directory");
-    if (path.relative(path.resolve(directory), await realpath(directory))) {
+    // Windows may spell the trusted profile base with an alias or a short path.
+    const relative = path.relative(anchor, directory);
+    const expected = path.join(await realpath(anchor), relative);
+    if (path.relative(expected, await realpath(directory))) {
       throw Error("asset_studio_redirected_directory");
     }
     return true;
@@ -52,12 +55,14 @@ export function createAssetStudioStorage(
   now = Date.now,
   sharedAssetsDirectory = path.resolve(source, "../app.asar/dist/assets"),
 ) {
+  const anchor = path.dirname(path.dirname(path.resolve(root)));
+  const ownedDirectoryExists = (directory: string) => directoryExists(anchor, directory);
   const installed = path.join(root, "installed");
   const replaced = path.join(root, "previous");
   const discarded = path.join(root, "discarded");
   const leases = path.join(root, "leases");
   const readState = async (): Promise<InstallState | undefined> => {
-    if (!(await directoryExists(installed))) return;
+    if (!(await ownedDirectoryExists(installed))) return;
     const file = path.join(installed, stateFile);
     const info = await lstat(file);
     if (!info.isFile() || info.isSymbolicLink() || info.size > 2048)
@@ -76,7 +81,7 @@ export function createAssetStudioStorage(
   };
   const readManifest = () => readFile(path.join(source, "manifest.json"));
   const activeLeases = async () => {
-    if (!(await directoryExists(leases))) return [];
+    if (!(await ownedDirectoryExists(leases))) return [];
     return (await readdir(leases)).filter((entry) => {
       const pid = /^(\d{1,10})-[a-f0-9-]{36}$/u.exec(entry)?.[1];
       return pid && Number(pid) > 0 && alive(Number(pid));
@@ -84,7 +89,7 @@ export function createAssetStudioStorage(
   };
   const lock = async () => {
     await mkdir(leases, { recursive: true });
-    await directoryExists(leases);
+    await ownedDirectoryExists(leases);
     const name = `${process.pid}-${randomUUID()}`;
     const file = path.join(leases, name);
     const release = async () => {
@@ -156,9 +161,9 @@ export function createAssetStudioStorage(
     }
   };
   const recover = async () => {
-    if (await directoryExists(discarded)) await rm(discarded, { recursive: true });
-    if (!(await directoryExists(replaced))) return;
-    if (await directoryExists(installed)) {
+    if (await ownedDirectoryExists(discarded)) await rm(discarded, { recursive: true });
+    if (!(await ownedDirectoryExists(replaced))) return;
+    if (await ownedDirectoryExists(installed)) {
       await readState();
       await rm(replaced, { recursive: true });
     } else {
