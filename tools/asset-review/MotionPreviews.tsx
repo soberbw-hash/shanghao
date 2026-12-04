@@ -4,13 +4,16 @@ import { DynamicWeatherWindow } from "../../apps/desktop/src/renderer/src/compon
 import {
   DeskAnimalSprite,
   WalkingAnimalSprite,
-  type SeatFrame,
 } from "../../apps/desktop/src/renderer/src/components/room/DeskAnimalSprite";
 import { getAvatarSrc } from "../../apps/desktop/src/renderer/src/utils/profile";
 import { usePrefersReducedMotion } from "../../apps/desktop/src/renderer/src/hooks/usePrefersReducedMotion";
 import { useMoonPhase } from "../../apps/desktop/src/renderer/src/hooks/useMoonPhase";
 import { useVisualVisibility } from "../../apps/desktop/src/renderer/src/hooks/useVisualVisibility";
-import { getCharacterPersonality, type CharacterIdleAction } from "../../apps/desktop/src/renderer/src/features/voice-scene/characterPersonality";
+import {
+  getCharacterPersonality,
+  type CharacterIdleAction,
+} from "../../apps/desktop/src/renderer/src/features/voice-scene/characterPersonality";
+import { characterMotionTiming } from "../../apps/desktop/src/renderer/src/features/voice-scene/characterMotionRuntime";
 import { resolveWeatherVisualTheme } from "../../apps/desktop/src/renderer/src/features/weather/weatherTheme";
 
 export const weatherScenes: Array<[WeatherSceneKind, string]> = [
@@ -96,9 +99,7 @@ export function CharacterPreview({
   const reduced = usePrefersReducedMotion();
   const stopped = paused || !visible || reduced;
   const walk = action.startsWith("walk-");
-  const idleAction = ["blink", "ear", "look", "stretch", "yawn", "sip", "type"].includes(
-    action,
-  )
+  const idleAction = ["blink", "ear", "look", "stretch", "yawn", "sip", "type"].includes(action)
     ? (action as CharacterIdleAction)
     : "none";
   return (
@@ -139,30 +140,53 @@ export function CharacterPreview({
   );
 }
 
-const seatingFrames: readonly (SeatFrame | undefined)[] = [undefined, 0, 1, 2, 3];
-
 function SeatingPreview({ avatarId, paused }: { avatarId: BuiltInAvatarId; paused: boolean }) {
-  const [step, setStep] = useState(0);
+  const [pose, setPose] = useState<"walking" | "sit" | "seated" | "stand">("walking");
   const { seating } = getCharacterPersonality(avatarId);
-  const seated = step >= (seating ? seatingFrames.length : 1);
+  const motion = pose === "sit" || pose === "stand" ? pose : undefined;
+  const seated = pose === "seated" || pose === "stand";
+  const sitDuration = seating
+    ? Math.min(360, seating.plantMs + seating.turnMs + seating.sitMs)
+    : characterMotionTiming.sitMs;
+  const standDuration = Math.max(175, seating?.standMs ?? characterMotionTiming.standMs);
   useEffect(() => {
-    if (paused) return;
-    const durations = seating
-      ? [800, seating.brakeMs, seating.plantMs, seating.turnMs, seating.sitMs, 900]
-      : [800, 900];
-    const timer = window.setTimeout(() => setStep((step + 1) % durations.length), durations[step]);
+    if (paused || motion) return;
+    const timer = window.setTimeout(() => setPose(seated ? "stand" : "sit"), seated ? 900 : 800);
     return () => window.clearTimeout(timer);
-  }, [paused, seating, step]);
+  }, [motion, paused, seated]);
 
-  return seated ? (
-    <DeskAnimalSprite
-      avatarId={avatarId}
-      activity="idle"
-      isSpeaking={false}
-      isMoving={false}
-      isMuted={false}
-    />
-  ) : (
-    <WalkingAnimalSprite avatarId={avatarId} seatFrame={seatingFrames[step]} paused={paused} />
+  return (
+    <div className={paused ? "is-visual-motion-paused" : undefined}>
+      <div
+        className="room-character-pose-stack"
+        data-seat-motion={motion}
+        style={
+          {
+            "--seat-motion-duration": `${motion === "stand" ? standDuration : sitDuration}ms`,
+          } as React.CSSProperties
+        }
+        onAnimationEnd={(event) => {
+          if (event.target === event.currentTarget && event.animationName === "seat-body-settle")
+            setPose(motion === "stand" ? "walking" : "seated");
+        }}
+      >
+        <span
+          className={`room-character-visual-layer room-character-walking-layer ${seated ? "" : "is-active"}`}
+        >
+          <WalkingAnimalSprite avatarId={avatarId} paused={paused || Boolean(motion)} />
+        </span>
+        <span
+          className={`room-character-visual-layer room-character-seated-layer ${seated ? "is-active" : ""}`}
+        >
+          <DeskAnimalSprite
+            avatarId={avatarId}
+            activity="idle"
+            isSpeaking={false}
+            isMoving={false}
+            isMuted={false}
+          />
+        </span>
+      </div>
+    </div>
   );
 }
