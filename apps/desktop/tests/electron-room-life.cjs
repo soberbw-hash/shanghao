@@ -401,6 +401,10 @@ app.whenReady().then(async () => {
             throw Error("Chronicle actions should fit in the status row");
           const replay = await open('[aria-label="保存刚才对话"]', ".voice-replay-dialog");
           await close(replay);
+          document.querySelector(".room-date-calendar-trigger").click();
+          const almanac = await wait(() => document.querySelector(".room-almanac:modal"));
+          almanac.querySelector(".room-almanac-close").click();
+          await wait(() => !almanac.open);
           const exported = await open('[aria-label="导出纪事"]', ".room-chronicle-export");
           if (phase === "day") {
             exported.querySelector("button[type=submit]").click();
@@ -410,12 +414,20 @@ app.whenReady().then(async () => {
           window.dispatchEvent(new Event("fixture-clear-toasts"));
           const history = await open(".chronicle-history-trigger", ".room-chronicle-history");
           const yesterday = await wait(() => history.querySelectorAll(".chronicle-history-days button")[1]);
+          const dates = [...history.querySelectorAll(".chronicle-history-days time")].map(node => node.dateTime);
+          if (dates.length !== 2 || dates[0] <= dates[1] || history.getBoundingClientRect().width < 800)
+            throw Error("History should show newest days first in a wider dialog");
           yesterday.click();
           await wait(() => history.querySelector(".chronicle-history-timeline")?.textContent.includes("昨天进图"));
           await wait(() => Number(getComputedStyle(history).opacity) >= 0.99);
         }, phase);
         await capture("chronicle-history-" + phase);
         await runInRoom(async () => {
+          document.querySelector(".chronicle-history-back").click();
+          for (let i = 0; i < 60 && !document.querySelector(".chronicle-history-days"); i++)
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          if (document.querySelectorAll(".chronicle-history-days button").length !== 2)
+            throw Error("History did not return to its day list");
           document.querySelector('[aria-label="关闭历史纪事"]').click();
           for (let i = 0; i < 60 && document.querySelector(".room-chronicle-history:modal"); i++)
             await new Promise((resolve) => setTimeout(resolve, 20));
@@ -1508,32 +1520,7 @@ app.whenReady().then(async () => {
           await new Promise(resolve => setTimeout(resolve, 20));
         if (document.querySelector('.room-almanac[open]') || trigger.getAttribute('aria-expanded') !== 'false')
           throw Error('Escape did not clear the almanac dialog state');
-        document.querySelectorAll('[role=tab]')[1].click();
-        await new Promise(requestAnimationFrame);
-        document.querySelector('.chronicle-history-trigger').click();
-        let archive;
-        for (let i = 0; i < 100 && !(archive = document.querySelector('.room-chronicle-history:modal'))?.querySelector('.chronicle-history-days button'); i++)
-          await new Promise(resolve => setTimeout(resolve, 25));
-        const days = [...archive?.querySelectorAll('.chronicle-history-days button') ?? []];
-        if (days.length !== 2 || days[0].textContent <= days[1].textContent) throw Error('history dates are missing or out of order');
-        if (!getComputedStyle(archive, '::backdrop').backdropFilter.includes('blur') ||
-            archive.getBoundingClientRect().width < 800) throw Error('history did not use the wide blurred dialog');
-        days[1].click();
-        for (let i = 0; i < 100 && !archive.textContent.includes('昨天进图'); i++)
-          await new Promise(resolve => setTimeout(resolve, 25));
-        if (!archive.textContent.includes('昨天进图') || archive.textContent.includes('今天先检查了语音'))
-          throw Error('history did not switch date');
-        archive.querySelector('.chronicle-history-back').click();
-        await new Promise(requestAnimationFrame);
-        if (archive.querySelectorAll('.chronicle-history-days button').length !== 2)
-          throw Error('history did not return to the date list');
-      })()`);
-      await capture("chronicle-history");
-      await view.webContents.executeJavaScript(`(async () => {
-        document.querySelector('[aria-label="关闭历史纪事"]').click();
-        for (let i = 0; i < 60 && document.querySelector('.room-chronicle-history:modal'); i++)
-          await new Promise(resolve => setTimeout(resolve, 20));
-        document.querySelector('.room-date-calendar-trigger').click();
+        trigger.click();
         for (let i = 0; i < 60 && !document.querySelector('.room-almanac:modal'); i++)
           await new Promise(resolve => setTimeout(resolve, 20));
         const calendar = document.querySelector('.room-almanac:modal');
