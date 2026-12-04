@@ -7,7 +7,7 @@ import { KNOCK_COOLDOWN_MS } from "../src/renderer/src/features/voice-scene/room
 import { resolveMemberSceneZones } from "../src/renderer/src/features/voice-scene/sceneZones";
 import { readRendererCss } from "./helpers/read-renderer-css";
 
-test("music provider marks render without outer frames or persistent pulse rings", () => {
+test("music activity uses shared badge dimensions with provider marks", () => {
   const styles = readFileSync(
     path.resolve(process.cwd(), "src/renderer/src/styles/parts/20-activity-shell.css"),
     "utf8",
@@ -16,11 +16,13 @@ test("music provider marks render without outer frames or persistent pulse rings
     path.resolve(process.cwd(), "src/renderer/src/components/room/MusicActivityBadge.tsx"),
     "utf8",
   );
-  const iconRule = styles.match(/\.music-activity-icon\s*\{([^}]+)\}/)?.[1] ?? "";
-  const appleRule = styles.match(/\.music-activity-icon\.is-apple-music\s*\{([^}]+)\}/)?.[1] ?? "";
-
-  assert.doesNotMatch(iconRule, /border\s*:|background\s*:|box-shadow\s*:/);
-  assert.doesNotMatch(appleRule, /border\s*:|background\s*:|box-shadow\s*:/);
+  assert.match(
+    styles,
+    /\.scene-character-cue > svg,\s*\.overlay-quick-music-button > svg\s*\{[^}]*width: var\(--character-cue-glyph-size\)/,
+  );
+  assert.match(badge, /<MusicProviderIcon provider=\{activity\.provider\} \/>/);
+  assert.match(badge, /data-music-provider=\{source\}/);
+  assert.doesNotMatch(badge, /<img/);
   assert.equal(badge.includes('<i aria-hidden="true" />'), false);
 });
 
@@ -434,10 +436,7 @@ test("music activity stays attached to a member while seats change", () => {
   assert.equal(cuesSource.includes("<MusicActivityBadge"), true);
   assert.equal(badgeSource.includes("is-tooltip-open"), true);
   assert.equal(badgeSource.includes("scheduleTooltipClose"), true);
-  assert.equal(badgeSource.includes('activity.provider === "applemusic"'), true);
-  assert.equal(badgeSource.includes("<Headphones"), false);
-  assert.equal(badgeSource.includes("providerPath[activity.provider]"), true);
-  assert.equal(badgeSource.includes("apple-music.png"), true);
+  assert.match(badgeSource, /activity\.providerName/);
   assert.equal(stylesSource.includes("pointer-events: none"), true);
   assert.equal(roomSource.includes("detectedMusicRef.current ?? localMember?.musicActivity"), true);
   assert.equal(roomSource.includes("useRoomActivityDetection({"), true);

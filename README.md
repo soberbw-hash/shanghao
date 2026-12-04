@@ -8,11 +8,11 @@
 
 进房先看见人。谁在打游戏、听歌、接电话，谁暂时离开；聊天、分享的画面和昨晚的录音，也都在这间房里。
 
-[上号官网](https://soberbw-hash.github.io/shanghao/) · [下载最新版](https://soberbw-hash.github.io/shanghao/download/) · [最近版本更新](#最近版本更新) · [v3.5.0 完整说明](./docs/release-notes/v3.5.0.md)
+[上号官网](https://soberbw-hash.github.io/shanghao/) · [下载最新版](https://soberbw-hash.github.io/shanghao/download/) · [最近版本更新](#最近版本更新) · [v3.5.1 完整说明](./docs/release-notes/v3.5.1.md)
 
-![私人房间中的人物、聊天和语音控制](./docs/assets/releases/v3.5.0/release-room.png)
+![私人房间中的消息气泡和音乐状态](./docs/assets/releases/v3.5.1/release-room.png)
 
-<sub>3.5.0 的私人房间演示，使用隔离环境中的模拟成员和消息。</sub>
+<sub>3.5.1 的私人房间演示，使用隔离环境中的模拟成员和消息。</sub>
 
 ## 如果一群朋友整晚都挂在语音里
 
@@ -233,6 +233,10 @@ React/Zustand 管房间界面与状态，Electron 主进程管窗口、设备和
 
 更早版本的功能按主题收录在上方的功能介绍。完整历史见 [GitHub Releases](https://github.com/soberbw-hash/shanghao/releases)。
 
+### 3.5.1
+
+快捷消息移到角色身侧，小箭头指向发送者。音频状态移到工位显示器旁，音乐平台统一图标尺寸并保留各自标志。[完整说明](./docs/release-notes/v3.5.1.md)
+
 ### 3.5.0
 
 房间、弹窗和设置过渡更稳定。四种临时状态即时关麦并保持同步，九个角色更新了厕所坐姿。房间支持自动纪事，并调整了语音恢复、背景音量和英雄联盟大厅显示。[完整说明](./docs/release-notes/v3.5.0.md)
@@ -241,13 +245,9 @@ React/Zustand 管房间界面与状态，Electron 主进程管窗口、设备和
 
 聊天与纪事的边缘过渡更柔和。放歌、屏幕分享和音频配置的弹窗交互更顺手，语音转文字默认用云端加均衡识别。[完整说明](./docs/release-notes/v3.4.25.md)
 
-### 3.4.24
-
-重新梳理进出房间的语音边界，改善聊天、纪事和放歌面板的切换。Windows 桌面通知可以直达房间、消息和录音。录音库、AI 设置和维护工具也做了整理。[完整说明](./docs/release-notes/v3.4.24.md)
-
 ## 下载与使用
 
-当前仓库版本为 **3.5.0**，正式支持 **Windows 10 / 11 x64**。安装后可通过 CloudBase 手机号验证注册并登录账号，创建私人房间或通过频道号找到朋友，再明确加入同一房间。可从[官网下载](https://soberbw-hash.github.io/shanghao/download/)。安装包、便携 ZIP、自动更新文件和 SHA-256 校验见 [GitHub Releases](https://github.com/soberbw-hash/shanghao/releases/latest) · [v3.5.0 更新公告](./docs/release-notes/v3.5.0.md)。
+当前仓库版本为 **3.5.1**，正式支持 **Windows 10 / 11 x64**。安装后可通过 CloudBase 手机号验证注册并登录账号，创建私人房间或通过频道号找到朋友，再明确加入同一房间。可从[官网下载](https://soberbw-hash.github.io/shanghao/download/)。安装包、便携 ZIP、自动更新文件和 SHA-256 校验见 [GitHub Releases](https://github.com/soberbw-hash/shanghao/releases/latest) · [v3.5.1 更新公告](./docs/release-notes/v3.5.1.md)。
 
 录音、模型和已下载资源主要保存在本机。更新可在后台下载，安装并重启必须由用户点击。自行部署可参照 [Relay](./docs/deploy-relay-server.md)、[TURN](./docs/deploy-turn.md) 与[网络修复](./docs/network-repair.md)。
 

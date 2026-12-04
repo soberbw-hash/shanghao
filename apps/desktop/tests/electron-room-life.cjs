@@ -94,7 +94,7 @@ app.whenReady().then(async () => {
           const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
           const inside = (box, outer) => box.left >= outer.left && box.right <= outer.right && box.top >= outer.top && box.bottom <= outer.bottom;
           const roomBounds = rect(room());
-          const surfaces = [...room().querySelectorAll('.scene-workstation-screen, .scene-workstation [data-prop], .room-date-calendar')].map(rect);
+          const surfaces = [...room().querySelectorAll('.scene-workstation-screen, .scene-workstation [data-prop], .room-date-calendar, .scene-zone-hotspot > span, .scene-seat-marker, .room-character-label')].map(rect);
           const boxes = [];
           const labels = ['暂时离开', '通话中', '吃饭中', '去厕所', '英雄联盟 · 排位赛'];
           const errors = [];
@@ -111,6 +111,17 @@ app.whenReady().then(async () => {
             const cues = [...actor.querySelectorAll('.scene-character-cue')];
             if (index === 2 && (cues.length !== 3 || chat?.textContent !== '得吃小曲'))
               errors.push({ zone, cues: cues.length, text: chat?.textContent });
+            const sprite = rect(actor.querySelector('.room-character-sprite'));
+            const avatarCenter = (sprite.left + sprite.right) / 2;
+            const chatBox = rect(chat);
+            const tail = getComputedStyle(chat, '::before');
+            const chatCenterY = (chatBox.top + chatBox.bottom) / 2;
+            const tailFacesAvatar = chatBox.right < avatarCenter
+              ? Number.parseFloat(tail.right) < 0
+              : Number.parseFloat(tail.left) < 0;
+            if (!tailFacesAvatar || chatCenterY <= sprite.top || chatCenterY >= sprite.bottom ||
+                tail.backgroundColor !== getComputedStyle(chat).backgroundColor)
+              errors.push({ zone, issue: 'chat tail is out of line with the speaker or bubble fill' });
             for (const item of [chat, ...cues].filter(Boolean)) {
               const box = rect(item);
               const surface = surfaces.find(surface => intersects(box, surface));
@@ -121,6 +132,26 @@ app.whenReady().then(async () => {
             }
           }
           const music = room().querySelector('.quick-message-music-badge');
+          const musicCues = [...room().querySelectorAll(
+            '.quick-message-music-badge, .music-activity-badge, .room-character-sharing-music'
+          )];
+          const speakerCue = room().querySelector('.room-character-deafened-badge');
+          const sizeKey = element => {
+            const { width, height } = getComputedStyle(element);
+            return [width, height].join('×');
+          };
+          if (musicCues.length !== 6 || musicCues.some(cue =>
+              sizeKey(cue) !== sizeKey(speakerCue) ||
+              sizeKey(cue.querySelector(':scope > svg')) !== sizeKey(speakerCue.querySelector('svg'))))
+            errors.push('music badges do not share the seat badge and glyph dimensions');
+          const providerMarks = [...room().querySelectorAll('.music-activity-badge > svg')];
+          const markPaths = new Set(providerMarks.map(mark => mark.querySelector('path')?.getAttribute('d')));
+          const providers = providerMarks.map(mark => mark.dataset.musicProvider).sort().join(',');
+          const sharingProvider = room().querySelector('.room-character-sharing-music > svg')?.dataset.musicProvider;
+          if (providers !== 'applemusic,netease,qqmusic,spotify' || markPaths.size !== 4 ||
+              markPaths.has(undefined) || sharingProvider !== 'netease' ||
+              !music.querySelector('.lucide-music-2'))
+            errors.push({ issue: 'music glyphs do not identify their sources', providers, sharingProvider });
           const box = rect(music);
           if (document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') !== music)
             errors.push('quick music action is covered');
@@ -130,6 +161,12 @@ app.whenReady().then(async () => {
         await capture(`seat-cues-${width}-${phase}`);
         if (result.errors.length) throw Error(`${width}×${height} ${phase}: ${JSON.stringify(result.errors)}`);
         await view.webContents.executeJavaScript(`(async () => {
+          const activity = document.querySelector('.music-activity-badge:has([data-music-provider="applemusic"])');
+          activity.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+          await new Promise(resolve => setTimeout(resolve, 250));
+          if (activity.getAttribute('aria-expanded') !== 'true' ||
+              !activity.querySelector('[role=tooltip]')?.textContent.includes('一起听歌'))
+            throw Error('music activity no longer exposes the track on hover');
           document.querySelector('.quick-message-music-badge').click();
           await new Promise(requestAnimationFrame);
           if (document.querySelector('.quick-message-music-badge')) throw Error('quick music could not be stopped');

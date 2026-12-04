@@ -1,24 +1,68 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { Music2 } from "lucide-react";
+
 import type { MusicActivity, MusicProviderId } from "@private-voice/shared";
-import { cn } from "@private-voice/ui";
 
-import appleMusicIcon from "../../assets/apple-music.png";
+const musicProviderByAppName: ReadonlyMap<string, MusicProviderId> = new Map([
+  ["apple music", "applemusic"],
+  ["qq音乐", "qqmusic"],
+  ["qq 音乐", "qqmusic"],
+  ["spotify", "spotify"],
+  ["网易云音乐", "netease"],
+]);
 
-const providerPath: Record<Exclude<MusicProviderId, "applemusic">, string> = {
-  spotify:
-    "M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.52 17.34c-.24.36-.66.48-1.02.24-2.82-1.74-6.36-2.1-10.56-1.14-.42.12-.78-.18-.9-.54-.12-.42.18-.78.54-.9 4.56-1.02 8.52-.6 11.64 1.32.42.18.48.66.3 1.02zm1.44-3.3c-.3.42-.84.6-1.26.3-3.24-1.98-8.16-2.58-11.94-1.38-.48.12-1.02-.12-1.14-.6-.12-.48.12-1.02.6-1.14C9.6 9.9 15 10.56 18.72 12.84c.36.18.54.78.24 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.3c-.6.18-1.2-.18-1.38-.72-.18-.6.18-1.2.72-1.38 4.26-1.26 11.28-1.02 15.72 1.62.54.3.72 1.02.42 1.56-.3.42-1.02.6-1.56.3z",
-  netease:
-    "M13.05 9.39c-.23.05-.45.11-.66.19-.81.31-1.45.99-1.67 1.77-.08.28-.1.55-.07.81.05.55.33 1.05.76 1.35.65.45 1.53.33 2.01-.29.41-.53.36-1.18.24-1.63-.1-.39-.22-.82-.35-1.25l-.26-.95zm-.82 10.07A7.23 7.23 0 0 1 5 12.24c0-.98.23-3.02 1.88-4.82A7.2 7.2 0 0 1 9.5 5.6a.79.79 0 1 1 .59 1.47 5.64 5.64 0 0 0-3.5 5.16 5.64 5.64 0 0 0 10.18 3.21c1.04-1.68.77-3.93-.63-5.24a3.3 3.3 0 0 0-1.44-.77c.17.59.34 1.18.5 1.77.28 1.12.1 2.18-.52 2.99a3.03 3.03 0 0 1-4.17.62 3.45 3.45 0 0 1-1.44-2.51c-.04-.47 0-.93.13-1.38.35-1.25 1.35-2.34 2.62-2.82.27-.11.55-.19.82-.25l-.13-.51c-.37-1.37.25-2.58 1.55-3.01.33-.11.68-.15 1.02-.11.79.09 1.48.59 1.71 1.02.26.51-.1 1.16-.71 1.16a.79.79 0 0 1-.54-.22c-.25-.24-.56-.38-.89-.38-.35.01-.66.23-.76.56-.06.19-.03.4.02.59l.22.82c1.11.1 2.16.54 2.97 1.3 1.97 1.84 2.35 4.88.89 7.23-1.2 1.93-3.51 3.18-5.89 3.18zM0 12a12 12 0 1 0 24 0 12 12 0 0 0-24 0z",
-  qqmusic:
-    "M15.8 2.2a1.2 1.2 0 0 1 1.7 1.09v10.76a3.66 3.66 0 1 1-1.72-3.1V6.29l-6.9 1.64v8.15a3.66 3.66 0 1 1-1.72-3.1V7.02c0-.56.39-1.05.94-1.18l7.7-1.83V2.2z",
-};
+// Optical bounds are matched for the 15 px seat glyph. The badge supplies the only frame.
+const musicProviderMarks = {
+  applemusic: (
+    <path d="M8.5 6.4 21 3.5v13c0 2.5-2 4-4.1 4-1.7 0-2.9-1-2.9-2.5 0-1.9 1.8-3.2 3.8-3.2.5 0 .9.1 1.2.2V8.6l-8.5 2v7.9c0 2.5-1.9 4-4.1 4-1.7 0-2.9-1-2.9-2.5 0-1.9 1.8-3.2 3.8-3.2.5 0 .9.1 1.2.2Z" />
+  ),
+  netease: (
+    <path
+      d="M9 6.2C5.7 7.6 3.8 10.4 3.8 13.3a8.2 8.2 0 0 0 16.4 0c0-3-2.4-5.2-5.2-5.2-2.8 0-5.1 2-5.1 4.7 0 1.8 1.3 3 2.9 3 1.7 0 2.8-1.4 2.3-3.3L13.2 6c-.5-1.7.5-3.4 2.3-3.6.9-.1 1.7.2 2.4.8"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+    />
+  ),
+  qqmusic: (
+    <path d="M10.7 14.2 14 3.4c.2-.7 1.2-.7 1.5 0 1.2 2.7 3.3 4.1 6.3 4.2-1.5 3.1-4.2 4.2-7.4 3.3l-2 6.7C11.7 20 9.1 21.4 6.5 21c-2.7-.4-4.1-2.2-3.4-4.2.8-2 3.6-3.3 6.1-3 .5.1 1 .2 1.5.4Z" />
+  ),
+  spotify: (
+    <path
+      d="M3.2 7.2c6-2 12.7-1.3 17.6 1.7M4.8 12.5c4.7-1.5 10.2-1 14 1.5M6.4 17.6c3.6-1 7.3-.7 10.6 1.2"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.3}
+      strokeLinecap="round"
+    />
+  ),
+} satisfies Record<MusicProviderId, React.JSX.Element>;
 
-const providerColor: Record<MusicProviderId, string> = {
-  spotify: "#1ed760",
-  netease: "#d43c33",
-  qqmusic: "#1ebafc",
-  applemusic: "#fa243c",
+export const MusicProviderIcon = ({
+  provider,
+  appName,
+}: {
+  provider?: MusicProviderId;
+  appName?: string;
+}) => {
+  const source = provider ?? musicProviderByAppName.get(appName?.trim().toLowerCase() ?? "");
+  if (!source || !Object.hasOwn(musicProviderMarks, source)) {
+    return <Music2 aria-hidden="true" />;
+  }
+
+  return (
+    <svg
+      className="music-provider-mark"
+      data-music-provider={source}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      {musicProviderMarks[source]}
+    </svg>
+  );
 };
 
 export const MusicActivityBadge = ({
@@ -88,22 +132,7 @@ export const MusicActivityBadge = ({
         if (event.key === "Escape") setIsTooltipOpen(false);
       }}
     >
-      <span
-        className={cn(
-          "music-activity-icon",
-          activity.provider === "applemusic" && "is-apple-music",
-          activity.provider === "spotify" && "is-spotify",
-        )}
-        style={{ color: providerColor[activity.provider] }}
-      >
-        {activity.provider === "applemusic" ? (
-          <img src={appleMusicIcon} alt="" aria-hidden="true" draggable={false} />
-        ) : (
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="currentColor" d={providerPath[activity.provider]} />
-          </svg>
-        )}
-      </span>
+      <MusicProviderIcon provider={activity.provider} />
       <span id={tooltipId} className="music-activity-tooltip" role="tooltip">
         <strong>{sourceLabel}</strong>
         <span ref={marqueeRef} className="music-activity-marquee">

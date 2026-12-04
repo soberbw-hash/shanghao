@@ -179,7 +179,7 @@
   color: color-mix(in srgb, #34699e, #173c62 var(--room-ui-tint));
 }
 
-.room-page :is(.chronicle-source-status, .chronicle-source-tooltip, .scene-character-chat-bubble) {
+.room-page :is(.chronicle-source-status, .chronicle-source-tooltip) {
   background: var(--room-ui-raised);
   border-color: var(--room-ui-border);
   color: var(--room-ui-ink);
@@ -201,12 +201,6 @@
 .room-page .chat-content-unread {
   background: color-mix(in srgb, #ef626b, #b93650 var(--room-ui-tint));
   box-shadow: 0 0 0 2px var(--room-ui-panel);
-}
-
-.room-page .scene-character-chat-bubble {
-  box-shadow:
-    0 8px 22px #344f7526,
-    inset 0 1px var(--room-ui-highlight);
 }
 
 .room-page .chat-ai-welcome {

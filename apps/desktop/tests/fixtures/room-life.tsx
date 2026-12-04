@@ -14,6 +14,7 @@ import {
   type AccountAvatarUpdateRequest,
   type AppSettings,
   type MemberAvailability,
+  type MusicActivity,
   type RoomMember,
   type SceneReaction,
   type WeatherDayPhase,
@@ -119,6 +120,13 @@ const fixturePlayers = (
       connectionQuality: "good",
     }) satisfies RoomMember,
 );
+const cueMusicActivities: (MusicActivity | undefined)[] = [
+  { provider: "spotify", providerName: "Spotify", trackTitle: "Night Drive" },
+  undefined,
+  { provider: "applemusic", providerName: "Apple Music", trackTitle: "一起听歌" },
+  { provider: "qqmusic", providerName: "QQ 音乐", trackTitle: "晚风" },
+  { provider: "netease", providerName: "网易云音乐", trackTitle: "城市漫步" },
+];
 const cuePlayers: RoomMember[] = seatCueFixture
   ? (["away", "phone", "eating", "restroom", "game"] as const).map((state, index) => ({
       ...fixturePlayers[index === 2 ? 0 : 1]!,
@@ -133,11 +141,8 @@ const cuePlayers: RoomMember[] = seatCueFixture
       volume: state === "phone" ? 0 : 1,
       gameName: "英雄联盟",
       gameSession: { phase: "in-game", source: "league", mode: "排位赛" },
-      applicationAudioName: state === "eating" || state === "phone" ? "Apple Music" : undefined,
-      musicActivity:
-        state === "eating"
-          ? { provider: "applemusic", providerName: "Apple Music", trackTitle: "一起听歌" }
-          : undefined,
+      applicationAudioName: state === "phone" ? "网易云音乐" : undefined,
+      musicActivity: cueMusicActivities[index],
     }))
   : [];
 const cueQuickMusic: ActiveQuickMusic = {

@@ -684,7 +684,11 @@ const SceneCharacterView = ({
         zIndex: isAudioControlsOpen ? 80 : position.zIndex,
       }}
     >
-      <div className="relative -translate-x-1/2" data-gsap-character>
+      <div
+        className="relative -translate-x-1/2"
+        data-gsap-character
+        style={{ "--character-scale": renderedCharacterScale } as CSSProperties}
+      >
         <div
           ref={memberControlsRef}
           className={`scene-character-anchor relative ${
@@ -693,7 +697,6 @@ const SceneCharacterView = ({
           data-scene-zone={displayZone}
           style={
             {
-              "--character-scale": renderedCharacterScale,
               "--label-offset-y": `${position.labelOffsetY ?? 0}px`,
               "--character-motion-delay": `${stableMotionPhase(member.id)}s`,
             } as CSSProperties & Record<string, string | number>

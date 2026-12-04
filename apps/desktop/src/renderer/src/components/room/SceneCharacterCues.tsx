@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { HeadphoneOff, Music2, Radio, VolumeX } from "lucide-react";
+import { HeadphoneOff, Music2, VolumeX } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import type {
@@ -10,7 +10,7 @@ import type {
 } from "@private-voice/shared";
 import { motionCurve } from "../../features/motion/motionSystem";
 import { characterMotionTiming } from "../../features/voice-scene/characterMotionRuntime";
-import { MusicActivityBadge } from "./MusicActivityBadge";
+import { MusicActivityBadge, MusicProviderIcon } from "./MusicActivityBadge";
 import { SceneReaction } from "./SceneReaction";
 
 export interface SceneCharacterQuickMessage {
@@ -68,7 +68,7 @@ const CharacterChatBubble = ({
               ease: motionCurve.enter,
             }}
           >
-            {visibleMessage.content}
+            <span className="scene-character-chat-bubble-text">{visibleMessage.content}</span>
           </motion.div>
         ) : null}
       </AnimatePresence>
@@ -99,9 +99,15 @@ export const SceneCharacterCues = ({
 }) => {
   const musicActivity = atDesk ? member.musicActivity : undefined;
   const sharingMusic = atDesk ? member.applicationAudioName : undefined;
+  const messageSide = zone === "gameDesk3" ? "right" : "left";
 
   return (
-    <div className="scene-character-cues" data-seated={atDesk || undefined} data-seat={zone}>
+    <div
+      className="scene-character-cues"
+      data-seated={atDesk || undefined}
+      data-seat={zone}
+      data-message-side={atDesk ? messageSide : undefined}
+    >
       <div className="scene-character-messages">
         <SceneReaction reactions={reactions} shouldReduceMotion={shouldReduceMotion} />
         <CharacterChatBubble message={chatBubble} shouldReduceMotion={shouldReduceMotion} />
@@ -148,7 +154,7 @@ export const SceneCharacterCues = ({
             aria-label={`正在放歌：${sharingMusic}`}
             title={`正在放歌：${sharingMusic}`}
           >
-            <Radio aria-hidden="true" />
+            <MusicProviderIcon appName={sharingMusic} />
           </span>
         ) : null}
       </div>
