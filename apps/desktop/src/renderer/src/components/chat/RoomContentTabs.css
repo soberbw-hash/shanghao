@@ -1,0 +1,41 @@
+.chat-content-tabs {
+  isolation: isolate;
+}
+
+.chat-content-tab-selection {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 8px;
+  background: var(--room-ui-raised, white);
+  box-shadow:
+    inset 0 1px var(--room-ui-highlight, #ffffff80),
+    0 1px 4px #316ca31f;
+  pointer-events: none;
+}
+.room-content-default-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--room-ui-border, #ccdced);
+  border-radius: 10px;
+  color: var(--room-ui-ink, #314e70);
+  background: var(--room-ui-raised, #f8fbff);
+  box-shadow: 0 8px 24px rgb(20 44 81 / 21%);
+}
+
+.room-content-default-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.room-content-default-menu > button:is(:hover, :focus-visible) {
+  background: var(--room-ui-accent, #e5f0ff);
+}

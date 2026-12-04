@@ -88,6 +88,30 @@ test("real signaling keeps League details for late joiners, preserves mute patch
     const c = await join("league-C");
     const members = c.snapshot.members as { id: string; gameSession?: unknown }[];
     assert.deepEqual(members.find((member) => member.id === "league-A")?.gameSession, session);
+    const liveSession = {
+      source: "league",
+      phase: "in-game",
+      mode: "排位赛",
+      startedAt: Date.now(),
+    };
+    const live = waitFor(
+      b.socket,
+      (value) =>
+        value.type === "member_state" &&
+        value.peerId === "league-A" &&
+        value.gameChampionName === "亚索",
+    );
+    a.socket.send(
+      JSON.stringify({
+        type: "member_state",
+        roomId: "main",
+        peerId: "league-A",
+        gameName: "英雄联盟",
+        gameSession: liveSession,
+        gameChampionName: "亚索",
+      }),
+    );
+    assert.deepEqual((await live).gameSession, liveSession);
     const cleared = waitFor(
       b.socket,
       (value) =>

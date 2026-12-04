@@ -36,7 +36,11 @@ export interface GameSessionActivity {
 export interface DetectedGameSessionActivity extends GameSessionActivity {
   /** Local detection only. Transport it separately from the legacy public presence object. */
   matchKey?: string;
+  championName?: string;
 }
+
+export const isLeagueChampionName = (value: unknown): value is string =>
+  typeof value === "string" && /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .’'·&-]{0,31}$/u.test(value);
 
 export const isGameMatchKey = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{64}$/.test(value);

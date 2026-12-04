@@ -134,10 +134,57 @@ const Fixture = () => {
     </>
   );
 };
+function LocalShareFirstFrame({ anchored }: { anchored: boolean }) {
+  const [fixture] = useState(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 360;
+    return canvas;
+  });
+  const [stream, setStream] = useState<MediaStream>();
+  useEffect(() => () => stream?.getTracks().forEach((track) => track.stop()), [stream]);
+  return (
+    <>
+      <button id="fixture-start-local" onClick={() => setStream(fixture.captureStream(0))}>
+        开始本地预览
+      </button>
+      <button
+        id="fixture-first-frame"
+        onClick={() => {
+          const context = fixture.getContext("2d")!;
+          context.fillStyle = "#304863";
+          context.fillRect(0, 0, fixture.width, fixture.height);
+          (
+            stream?.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined
+          )?.requestFrame();
+        }}
+      >
+        送出首帧
+      </button>
+      {stream ? (
+        <ScreenSharePanel
+          items={[{ id: "local", title: "你正在分享", isLocal: true, transport: "webrtc", stream }]}
+          transitionOrigin={
+            anchored ? { centerX: 240, centerY: 300, width: 160, height: 92 } : undefined
+          }
+          localViewerNames={[]}
+          onStopLocalShare={() => setStream(undefined)}
+          onOpenDetached={async () => undefined}
+        />
+      ) : null}
+    </>
+  );
+}
+
+const localFirstFrame = new URLSearchParams(location.search).get("localFirstFrame");
 const runtime = globalThis as typeof globalThis & { detachedFixtureRoot?: Root };
 runtime.detachedFixtureRoot ??= createRoot(document.getElementById("root")!);
 runtime.detachedFixtureRoot.render(
   <StrictMode>
-    <Fixture />
+    {localFirstFrame ? (
+      <LocalShareFirstFrame anchored={localFirstFrame === "anchored"} />
+    ) : (
+      <Fixture />
+    )}
   </StrictMode>,
 );

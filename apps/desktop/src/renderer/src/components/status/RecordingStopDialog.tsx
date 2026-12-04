@@ -7,6 +7,7 @@ import { AppDialog } from "../base/AppDialog";
 export const RecordingStopDialog = ({
   isOpen,
   isWorking,
+  leaving = false,
   isChoosingDirectory,
   saveDirectory,
   onChangeDirectory,
@@ -16,6 +17,7 @@ export const RecordingStopDialog = ({
 }: {
   isOpen: boolean;
   isWorking: boolean;
+  leaving?: boolean;
   isChoosingDirectory: boolean;
   saveDirectory: string;
   onChangeDirectory: () => void;
@@ -37,10 +39,11 @@ export const RecordingStopDialog = ({
     >
       <div className="flex items-start justify-between gap-4">
         <h2 id="recording-stop-title" className="text-balance text-[22px] font-bold">
-          确认要保存录音吗？
+          {leaving ? "退出房间前，要保存录音吗？" : "确认要保存录音吗？"}
         </h2>
         <DialogCloseButton label="继续录音并关闭" disabled={isWorking} onClick={onContinue} />
       </div>
+      {leaving && <p className="app-dialog-muted mt-2 text-sm">确认退出后会立即断开语音。</p>}
       <div className="app-dialog-section mt-5 flex items-center gap-3 rounded-[14px] border px-3.5 py-3">
         <FolderOpen className="app-dialog-accent size-4 shrink-0" aria-hidden="true" />
         <span id="recording-save-location" className="min-w-0 flex-1">
@@ -60,13 +63,13 @@ export const RecordingStopDialog = ({
       </div>
       <div className="mt-6 flex flex-wrap justify-end gap-2">
         <Button variant="ghost" disabled={isWorking} onClick={onDiscard}>
-          不保存
+          {leaving ? "退出不保存" : "不保存"}
         </Button>
         <Button variant="secondary" disabled={isWorking} onClick={onContinue}>
-          继续录音
+          {leaving ? "留在房间" : "继续录音"}
         </Button>
         <Button disabled={isWorking} onClick={onSave}>
-          {isWorking ? "正在保存…" : "保存"}
+          {isWorking ? "正在保存…" : leaving ? "退出并保存" : "保存"}
         </Button>
       </div>
     </AppDialog>

@@ -1,77 +1,110 @@
-.chronicle-history-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-inline-start: auto;
-  color: var(--room-ui-ink, #27415f);
+.room-chronicle-history.app-dialog {
+  --dialog-width: 900px;
+  height: min(690px, calc(100dvh - 64px));
+  padding: 0;
+  overflow: hidden;
 }
 
-.room-chronicle-history {
-  width: min(550px, calc(100vw - 28px));
-  max-height: min(610px, calc(100vh - 40px));
-  margin: auto;
-  padding: 18px;
-  overflow: auto;
-  border: 1px solid var(--room-ui-border, #c4d6ec);
-  border-radius: 16px;
-  color: var(--room-ui-ink, #263a55);
-  background: var(--room-ui-raised, #f2f7fe);
-  box-shadow: 0 18px 56px #172b4c47;
-}
-
-.room-chronicle-history > header {
+.chronicle-history-header {
   display: flex;
   align-items: start;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+  gap: 16px;
+  padding: 24px clamp(16px, 4vw, 34px) 16px;
+  border-bottom: 1px solid var(--dialog-border);
 }
 
-.room-chronicle-history h2 {
+.chronicle-history-header h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 24px;
+  font-weight: 700;
 }
-.room-chronicle-history p {
-  margin: 0;
-  line-height: 1.6;
-}
-.room-chronicle-history header p {
+
+.chronicle-history-header p {
+  margin: 4px 0 0;
   font-size: 12px;
-  margin-top: 3px;
 }
 
-.room-chronicle-history :is(button, select) {
-  border-radius: 7px;
-  border: 1px solid var(--room-ui-border, #c4d6ec);
-  padding: 5px 8px;
-  background: var(--room-ui-accent, #eef5ff);
-  color: inherit;
-}
-
-.room-chronicle-history label {
-  display: flex;
+.chronicle-history-back {
+  display: inline-flex;
+  min-height: 32px;
   align-items: center;
-  gap: 10px;
-  margin: 12px 0;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--dialog-accent);
+  cursor: pointer;
 }
-.room-chronicle-history ol {
-  list-style: none;
+
+.chronicle-history-scroll {
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  padding: 8px clamp(16px, 4vw, 34px) 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.room-chronicle-history.app-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.chronicle-history-days,
+.chronicle-history-timeline {
   margin: 0;
   padding: 0;
+  list-style: none;
 }
-.room-chronicle-history li {
+
+.chronicle-history-days button,
+.chronicle-history-timeline li {
   display: grid;
-  grid-template-columns: 4em 1fr;
-  gap: 8px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--room-ui-border, #d6e0ed);
+  align-items: start;
+  gap: 12px;
+  width: 100%;
+  border-bottom: 1px solid var(--dialog-border);
+  padding: 13px 8px;
+  text-align: left;
 }
-.room-chronicle-history li p {
+
+.chronicle-history-days button {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.chronicle-history-days button:hover,
+.chronicle-history-days button:focus-visible {
+  background: var(--dialog-selected);
+}
+
+.chronicle-history-timeline li {
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.chronicle-history-timeline p {
+  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.room-chronicle-history time {
-  font-size: 13px;
-  padding-top: 2px;
+
+.chronicle-history-days time,
+.chronicle-history-timeline time {
   font-variant-numeric: tabular-nums;
+}
+
+.chronicle-history-timeline time {
+  color: var(--dialog-muted);
+}
+
+.chronicle-history-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 16px;
+  text-align: center;
 }

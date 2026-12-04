@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { motionTransition } from "../../features/motion/motionSystem";
@@ -44,9 +36,10 @@ import { VoiceReplayLibraryButton } from "../audio/VoiceReplayLibraryButton";
 import { RecordingRecycleBinButton } from "./RecordingRecycleBinButton";
 import { DialogCloseButton } from "../base/DialogCloseButton";
 import { Switch } from "../base/Switch";
-import { VoiceMemoryDetail } from "./VoiceMemoryDetail";
+import { VoiceMemoryDetail, type VoiceMemoryTranscriptPreview } from "./VoiceMemoryDetail";
 import { ModelTestPanel } from "./ModelTestPanel";
 import { RecordingMarkerBar } from "./RecordingMarkerBar";
+import { RecordingSeekPreview } from "./RecordingSeekPreview";
 import { RecordingRangeClip, type ClipRange } from "./RecordingRangeClip";
 import { RecordingRenameDialog } from "./RecordingRenameDialog";
 import { RecordingCardMeta } from "./RecordingCardMeta";
@@ -288,6 +281,7 @@ export const RecordingLibrarySettingsCard = ({
     useState<RecordingLibraryFilters>(EMPTY_RECORDING_FILTERS);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [seekPreview, setSeekPreview] = useState<VoiceMemoryTranscriptPreview>();
   const resetClipPreview = clipPreview.reset;
   const seekTranscript = useCallback(
     (offsetMs: number) => {
@@ -448,6 +442,8 @@ export const RecordingLibrarySettingsCard = ({
     () => library?.items.find((item) => item.id === selectedId),
     [library?.items, selectedId],
   );
+  const activeSeekPreview =
+    seekPreview?.recordingId === selected?.recordingId ? seekPreview : undefined;
 
   useEffect(() => {
     setIsModelComparisonOpen(false);
@@ -1277,25 +1273,14 @@ export const RecordingLibrarySettingsCard = ({
                     已播 {formatTime(currentTime)} / 总时长 {formatTime(duration)}
                   </span>
                   <div className="recording-timeline-wrap">
-                    <input
-                      className="recording-timeline"
-                      type="range"
-                      min={0}
-                      max={Math.max(1, duration)}
-                      step={0.1}
-                      value={Math.min(currentTime, Math.max(1, duration))}
-                      aria-label="录音播放进度"
-                      style={
-                        {
-                          "--recording-progress": `${duration ? Math.min(100, (currentTime / duration) * 100) : 0}%`,
-                        } as CSSProperties
-                      }
-                      onChange={(event) => {
-                        const next = Number(event.target.value);
-                        resetClipPreview();
-                        if (audioRef.current) audioRef.current.currentTime = next;
-                        setCurrentTime(next);
-                      }}
+                    <RecordingSeekPreview
+                      currentTime={currentTime}
+                      duration={duration}
+                      markers={selected.markers}
+                      transcript={activeSeekPreview?.transcript}
+                      speakerNames={activeSeekPreview?.speakerNames}
+                      onSeek={seekTranscript}
+                      formatTime={formatTime}
                     />
                     {clipRange && duration > 0 && (
                       <>
@@ -1452,6 +1437,7 @@ export const RecordingLibrarySettingsCard = ({
                     onSeek={seekTranscript}
                     toolbarTarget={transcriptionToolbar}
                     onContentReady={setReadyTranscriptId}
+                    onTranscriptPreview={setSeekPreview}
                   />
                 )}
               </motion.div>

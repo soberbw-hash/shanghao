@@ -124,6 +124,17 @@ export const TemporaryChatPanel = ({
   const [previewMessageId, setPreviewMessageId] = useState<string | null>(null);
   const [previewDirection, setPreviewDirection] = useState<-1 | 0 | 1>(0);
   const previewOriginElements = useRef(new Map<string, HTMLButtonElement>());
+  const [avatarPreview, setAvatarPreview] = useState<{
+    dataUrl: string;
+    fileName: string;
+    origin: HTMLButtonElement;
+  }>();
+  const openAvatarPreview = useCallback(
+    (dataUrl: string, name: string, origin: HTMLButtonElement) => {
+      setAvatarPreview({ dataUrl, fileName: `${name} 的头像`, origin });
+    },
+    [],
+  );
   const [isQuickSendCoolingDown, setIsQuickSendCoolingDown] = useState(false);
   const shouldReduceMotion = usePrefersReducedMotion(reduceMotion);
   const shortcutsEnabled = quickMessageSettings?.shortcutsEnabled === true;
@@ -431,12 +442,19 @@ export const TemporaryChatPanel = ({
       previewIndex,
     );
   }, [previewIndex, previewItems]);
-  const showPreviewImage = (offset: number) => {
-    if (previewIndex < 0 || previewItems.length < 2) return;
-    const nextIndex = (previewIndex + offset + previewItems.length) % previewItems.length;
-    setPreviewDirection(offset < 0 ? -1 : 1);
-    setPreviewMessageId(previewItems[nextIndex]?.messageId ?? null);
-  };
+  const showPreviewImage = useCallback(
+    (offset: -1 | 1) => {
+      if (previewItems.length < 2) return;
+      setPreviewDirection(offset);
+      setPreviewMessageId((current) => {
+        const currentIndex = previewItems.findIndex((item) => item.messageId === current);
+        if (currentIndex < 0) return current;
+        const nextIndex = (currentIndex + offset + previewItems.length) % previewItems.length;
+        return previewItems[nextIndex]?.messageId ?? current;
+      });
+    },
+    [previewItems],
+  );
 
   return (
     <>
@@ -531,6 +549,7 @@ export const TemporaryChatPanel = ({
                   latestMessageElementRef={latestMessageElementRef}
                   previewOriginElements={previewOriginElements}
                   openPreview={openPreview}
+                  openAvatarPreview={openAvatarPreview}
                   copyLink={copyLink}
                   copyText={copyText}
                   copyImage={copyImage}
@@ -598,12 +617,20 @@ export const TemporaryChatPanel = ({
           direction={previewDirection}
           originElement={previewOriginElements.current.get(previewItem.messageId) ?? null}
           reduceMotion={shouldReduceMotion}
-          onPrevious={() => showPreviewImage(-1)}
-          onNext={() => showPreviewImage(1)}
+          onNavigate={showPreviewImage}
           onCopy={copyImage}
           onClosed={() => {
             setPreviewMessageId(null);
           }}
+        />
+      ) : null}
+      {avatarPreview ? (
+        <ChatImageLightbox
+          image={avatarPreview}
+          kind="avatar"
+          originElement={avatarPreview.origin}
+          reduceMotion={shouldReduceMotion}
+          onClosed={() => setAvatarPreview(undefined)}
         />
       ) : null}
     </>

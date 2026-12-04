@@ -166,8 +166,8 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
     sceneCharacterSource.includes('setMotionPhase(isFirstRoute ? "entering" : "walking")'),
     true,
   );
-  assert.equal(sceneCharacterSource.includes("seatFrame={seatFrame}"), true);
-  assert.equal(deskAnimalSource.includes("data-seat-frame"), true);
+  assert.equal(sceneCharacterSource.includes("waitForSeatMotion(element"), true);
+  assert.equal(deskAnimalSource.includes('import "./DeskAnimalSeating.css"'), true);
   assert.equal(sceneCharacterSource.includes('setMotionPhase("sitting")'), true);
   assert.equal(sceneCharacterSource.includes('setMotionPhase("leaving")'), true);
   assert.equal(sceneCharacterSource.includes("WalkingAnimalSprite"), true);
@@ -255,8 +255,12 @@ test("gsap motion is scoped to intentional surfaces with the full visual present
     stylesSource,
     /\.room-character-state\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*center;[^}]*gap:\s*4px;/s,
   );
-  assert.equal(stylesSource.includes(".room-character-visual-layer.is-active"), true);
-  assert.equal(stylesSource.includes(".room-character-visual-layer:not(.is-active)"), true);
+  const seatingStyles = readFileSync(
+    path.resolve(process.cwd(), "src/renderer/src/components/room/DeskAnimalSeating.css"),
+    "utf8",
+  );
+  assert.equal(seatingStyles.includes(".room-character-visual-layer.is-active"), true);
+  assert.equal(seatingStyles.includes(".room-character-visual-layer:not(.is-active)"), true);
   assert.equal(stylesSource.includes('data-zone-transitioning="true"'), false);
   assert.equal(sceneCharacterLabelSource.includes("if (isAway)"), false);
   assert.equal(sceneCharacterLabelSource.includes("room-character-nickname"), true);

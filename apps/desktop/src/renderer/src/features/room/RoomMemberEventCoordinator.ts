@@ -50,6 +50,10 @@ interface RoomMemberEventCoordinatorOptions {
 export class RoomMemberEventCoordinator {
   private members: RoomMember[] = [];
   private localScene?: Pick<RoomMember, "sceneZone" | "activity">;
+  private localGame?: Pick<
+    RoomMember,
+    "gameName" | "gameSession" | "gameChampionName" | "gameIconDataUrl"
+  >;
   private readonly avatars = new Map<string, { avatarHash?: string; avatarDataUrl?: string }>();
   private readonly availability = new Map<string, MemberAvailability>();
   private readonly lastKnockByPeer = new Map<string, number>();
@@ -85,7 +89,7 @@ export class RoomMemberEventCoordinator {
     }));
     this.members = members.map((member) =>
       member.id === this.options.localPeerId && this.localScene
-        ? { ...member, ...this.localScene }
+        ? { ...member, ...this.localScene, ...this.localGame }
         : member,
     );
   }
@@ -99,20 +103,25 @@ export class RoomMemberEventCoordinator {
     gameIconDataUrl?: string,
     callModeActive?: boolean,
     gameSession?: RoomMember["gameSession"],
+    gameChampionName?: string,
   ): void {
     this.localScene = { sceneZone, activity };
+    const normalizedGameName = normalizePresenceGameName(gameName);
+    this.localGame = {
+      gameName: normalizedGameName,
+      gameSession: normalizedGameName === "英雄联盟" ? gameSession : undefined,
+      gameChampionName: normalizedGameName === "英雄联盟" ? gameChampionName : undefined,
+      gameIconDataUrl: normalizePresenceGameIconDataUrl(normalizedGameName, gameIconDataUrl),
+    };
     this.members = this.members.map((member) => {
       if (member.id !== this.options.localPeerId) return member;
-      const normalizedGameName = normalizePresenceGameName(gameName);
       return {
         ...member,
         isDeafened,
         callModeActive: callModeActive ?? member.callModeActive,
         activity,
         sceneZone,
-        gameName: normalizedGameName,
-        gameSession: normalizedGameName === "英雄联盟" ? gameSession : undefined,
-        gameIconDataUrl: normalizePresenceGameIconDataUrl(normalizedGameName, gameIconDataUrl),
+        ...this.localGame,
         musicActivity,
       };
     });
@@ -335,7 +344,15 @@ export class RoomMemberEventCoordinator {
               ? member.gameSession
               : (payload.gameSession ?? undefined)
             : undefined,
+        gameChampionName:
+          gameName === "英雄联盟" &&
+          (payload.gameSession === undefined || payload.gameSession?.phase === "in-game")
+            ? payload.gameChampionName === undefined
+              ? member.gameChampionName
+              : (payload.gameChampionName ?? undefined)
+            : undefined,
         gameIconDataUrl: normalizePresenceGameIconDataUrl(gameName, incomingGameIconDataUrl),
+        ...(member.id === this.options.localPeerId ? this.localGame : undefined),
         musicActivity:
           payload.musicActivity === null
             ? undefined

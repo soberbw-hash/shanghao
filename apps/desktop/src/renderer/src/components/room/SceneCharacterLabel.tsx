@@ -25,7 +25,9 @@ export const SceneCharacterLabel = ({
   const gamePhase =
     session &&
     gameSessionLabel({ phase: session.phase, mode: session.mode, source: session.source });
-  const gameLabel = gamePhase ? `${gameName} · ${gamePhase}` : gameName;
+  const gameLabel = gamePhase
+    ? `${(session?.phase === "in-game" && member.gameChampionName) || gameName} · ${gamePhase}`
+    : gameName;
   const detail = showConnectionState ? status.label : (availability?.label ?? gameLabel);
   const DetailIcon = showConnectionState
     ? status.icon

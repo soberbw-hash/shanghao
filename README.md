@@ -10,9 +10,9 @@
 
 [上号官网](https://soberbw-hash.github.io/shanghao/) · [下载最新版](https://soberbw-hash.github.io/shanghao/download/) · [最近版本更新](#最近版本更新) · [v3.5.1 完整说明](./docs/release-notes/v3.5.1.md)
 
-![私人房间中的消息气泡和音乐状态](./docs/assets/releases/v3.5.1/release-room.png)
+![上号房间和聊天侧栏](./docs/assets/releases/v3.5.1/release-room.png)
 
-<sub>3.5.1 的私人房间演示，使用隔离环境中的模拟成员和消息。</sub>
+<sub>3.5.1 的房间演示，使用隔离环境。</sub>
 
 ## 如果一群朋友整晚都挂在语音里
 
@@ -235,7 +235,9 @@ React/Zustand 管房间界面与状态，Electron 主进程管窗口、设备和
 
 ### 3.5.1
 
-快捷消息移到角色身侧，小箭头指向发送者。音频状态移到工位显示器旁，音乐平台统一图标尺寸并保留各自标志。[完整说明](./docs/release-notes/v3.5.1.md)
+退出房间时先断开语音，再在后台保存录音。历史纪事按日浏览，聊天与纪事可设为默认页签。房间弹窗统一日夜效果，英雄联盟补充对局计时和英雄信息。[完整说明](./docs/release-notes/v3.5.1.md)
+
+![夜间房间的历史纪事](./docs/assets/releases/v3.5.1/release-chronicle.png)
 
 ### 3.5.0
 

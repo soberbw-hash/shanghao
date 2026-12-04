@@ -376,7 +376,6 @@
     .chat-message-bubble.is-remote,
     .chat-quick-reply,
     .chat-settings-button,
-    .chat-content-tabs button[aria-selected="true"],
     .chat-system-message,
     .room-chronicle-entries article,
     .room-chronicle-toolbar > button

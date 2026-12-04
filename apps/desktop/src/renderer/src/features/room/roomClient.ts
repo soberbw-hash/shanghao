@@ -314,22 +314,8 @@ export class RoomClient {
     this.stopPeerStats();
     this.reconnectCoordinator.dispose();
 
-    if (this.isSignalingConnected) {
-      await this.safeSend({
-        type: "leave_channel",
-        roomId: this.options.roomId,
-        peerId: this.options.peerId,
-      });
-    }
-
+    // Close local media before waiting for any signaling round trip.
     this.clearPeers();
-    try {
-      await this.restorePrimaryInputTrack();
-    } catch (error) {
-      void writeRendererLog("audio", "warn", "Screen audio restore failed during room exit", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
     this.screenAudioMixer.dispose();
     this.screenShareCoordinator.stopTracks();
     this.clearMemberRuntimeEvidence();
@@ -338,7 +324,13 @@ export class RoomClient {
     this.screenShareCoordinator.clear();
     this.peerStatsMonitor.stop();
     this.chatTransport.rejectPending("room_client_disconnected");
+    const leaving = this.safeSend({
+      type: "leave_channel",
+      roomId: this.options.roomId,
+      peerId: this.options.peerId,
+    });
     this.isSignalingConnected = false;
+    await leaving;
     await this.signalingBridge.close();
     this.options.onConnectionState(RoomConnectionState.Disconnected);
   }
@@ -537,6 +529,7 @@ export class RoomClient {
   }
 
   private async handleBridgeEvent(payload: SignalingEventPayload): Promise<void> {
+    if (this.isDisconnecting) return;
     if (payload.generation !== undefined) this.connectionGeneration = payload.generation;
     if (payload.type === "open") {
       this.isSignalingConnected = true;
@@ -560,6 +553,7 @@ export class RoomClient {
         buildNumber: this.options.buildNumber,
         sessionToken: this.reconnectSessionToken,
       });
+      if (this.isDisconnecting) return;
       this.joinChannelSent = true;
       this.startHeartbeat();
       return;
@@ -762,6 +756,7 @@ export class RoomClient {
     gameIconDataUrl?: string,
     callModeActive?: boolean,
     gameSession?: RoomMember["gameSession"],
+    gameChampionName?: string,
   ): void {
     // Keep optimistic seats in the coordinator so unrelated events cannot replay the old seat.
     this.memberEvents.updateLocalPresence(
@@ -773,6 +768,7 @@ export class RoomClient {
       gameIconDataUrl,
       callModeActive,
       gameSession,
+      gameChampionName,
     );
     this.presenceCoordinator.update(
       isDeafened,
@@ -783,6 +779,7 @@ export class RoomClient {
       gameIconDataUrl,
       callModeActive,
       gameSession,
+      gameChampionName,
     );
   }
   /** Kept as a narrow compatibility seam for reconnect replay and focused tests. */

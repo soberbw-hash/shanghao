@@ -1,301 +1,231 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { gsap } from "gsap";
-
-import type { ChatMessage } from "@private-voice/shared";
-
 import { motionDuration, motionEase } from "../../features/motion/motionSystem";
 import { preloadChatImage } from "../../features/chat/chatImagePreload";
-
-type ChatImage = NonNullable<ChatMessage["image"]>;
+import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
+import { AppDialog, DialogPending } from "../base/AppDialog";
+import { Button } from "../base/Button";
+import { DialogCloseButton } from "../base/DialogCloseButton";
+import "./ChatImageLightbox.css";
 
 interface ChatImageLightboxProps {
-  image: ChatImage;
-  index: number;
-  total: number;
-  direction: -1 | 0 | 1;
+  image: { dataUrl: string; fileName?: string; width?: number; height?: number };
+  kind?: "image" | "avatar";
+  index?: number;
+  total?: number;
+  direction?: -1 | 0 | 1;
   originElement: HTMLButtonElement | null;
-  reduceMotion: boolean;
-  onPrevious: () => void;
-  onNext: () => void;
-  onCopy: (dataUrl: string) => void;
+  reduceMotion?: boolean;
+  onNavigate?: (offset: -1 | 1) => void;
+  onCopy?: (dataUrl: string) => void;
   onClosed: () => void;
 }
 
-const getSpatialTransform = (source: DOMRect, target: DOMRect) => {
-  const sourceCenterX = source.left + source.width / 2;
-  const sourceCenterY = source.top + source.height / 2;
-  const targetCenterX = target.left + target.width / 2;
-  const targetCenterY = target.top + target.height / 2;
-  const scale = Math.max(
-    0.04,
-    Math.min(source.width / Math.max(target.width, 1), source.height / Math.max(target.height, 1)),
-  );
-
+const getSpatialTransform = (source: DOMRect, image: HTMLImageElement) => {
+  const target = image.getBoundingClientRect();
+  const aspect = image.naturalWidth / image.naturalHeight;
+  const width = Math.min(target.width, target.height * aspect);
+  const height = width / aspect;
   return {
-    x: sourceCenterX - targetCenterX,
-    y: sourceCenterY - targetCenterY,
-    scale,
+    x: source.left + source.width / 2 - target.left - target.width / 2,
+    y: source.top + source.height / 2 - target.top - target.height / 2,
+    scale: Math.max(
+      0.04,
+      Math.min(source.width / Math.max(width, 1), source.height / Math.max(height, 1)),
+    ),
   };
 };
 
-export const ChatImageLightbox = ({
+export function ChatImageLightbox({
   image,
-  index,
-  total,
-  direction,
+  kind = "image",
+  index = 0,
+  total = 1,
+  direction = 0,
   originElement,
   reduceMotion,
-  onPrevious,
-  onNext,
+  onNavigate,
   onCopy,
   onClosed,
-}: ChatImageLightboxProps) => {
-  const backdropRef = useRef<HTMLDivElement>(null);
-  const surfaceRef = useRef<HTMLDivElement>(null);
+}: ChatImageLightboxProps) {
+  const [open, setOpen] = useState(true);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
-  const controlsRef = useRef<HTMLDivElement>(null);
-  const closingRef = useRef(false);
   const initialOriginRef = useRef(originElement);
   const didRevealImageRef = useRef(false);
-  const closingTimelineRef = useRef<gsap.core.Timeline | null>(null);
   const [readyImageUrl, setReadyImageUrl] = useState<string>();
   const [failedImageUrl, setFailedImageUrl] = useState<string>();
+  const reduced = usePrefersReducedMotion(reduceMotion);
   const isImageReady = readyImageUrl === image.dataUrl;
   const isImageFailed = failedImageUrl === image.dataUrl;
-
-  useLayoutEffect(() => {
-    const backdrop = backdropRef.current;
-    const controls = controlsRef.current;
-    if (!backdrop || !controls) return;
-
-    const context = gsap.context(() => {
-      gsap.set(backdrop, { opacity: 0 });
-      gsap.set(controls, { opacity: 0, y: 6, willChange: "transform, opacity" });
-      gsap
-        .timeline({
-          defaults: { overwrite: "auto" },
-          onComplete: () => gsap.set(controls, { clearProps: "willChange" }),
-        })
-        .to(backdrop, {
-          opacity: 1,
-          duration: reduceMotion ? motionDuration.instant : motionDuration.compact,
-          ease: motionEase.standard,
-        })
-        .to(
-          controls,
-          {
-            opacity: 1,
-            y: 0,
-            duration: reduceMotion ? motionDuration.instant : motionDuration.compact,
-            ease: motionEase.standard,
-          },
-          reduceMotion ? 0 : 0.08,
-        );
-    }, surfaceRef);
-
-    return () => {
-      closingTimelineRef.current?.kill();
-      context.revert();
-    };
-  }, [reduceMotion]);
-
-  useLayoutEffect(() => {
-    const imageElement = imageRef.current;
-    if (!imageElement || !isImageReady || closingRef.current) return;
-
-    if (reduceMotion) {
-      gsap.set(imageElement, { opacity: 1, x: 0, y: 0, scale: 1 });
-      didRevealImageRef.current = true;
-      return;
-    }
-
-    gsap.killTweensOf(imageElement);
-    const isInitialReveal = !didRevealImageRef.current;
-    const targetRect = imageElement.getBoundingClientRect();
-    const sourceRect = isInitialReveal
-      ? initialOriginRef.current?.getBoundingClientRect()
-      : undefined;
-    const initialTransform = sourceRect
-      ? { ...getSpatialTransform(sourceRect, targetRect), opacity: 0.72 }
-      : { x: isInitialReveal ? 0 : direction * 26, y: 0, opacity: 0, scale: 0.985 };
-    didRevealImageRef.current = true;
-    gsap.fromTo(
-      imageElement,
-      { ...initialTransform, transformOrigin: "50% 50%", willChange: "transform, opacity" },
-      {
-        x: 0,
-        y: 0,
-        opacity: 1,
-        scale: 1,
-        duration: isInitialReveal ? motionDuration.relaxed : motionDuration.normal,
-        ease: motionEase.spatial,
-        overwrite: "auto",
-        onComplete: () => gsap.set(imageElement, { clearProps: "willChange" }),
-      },
-    );
-    return () => {
-      gsap.killTweensOf(imageElement);
-    };
-  }, [direction, image.dataUrl, isImageReady, reduceMotion]);
+  const label = kind === "avatar" ? "头像预览" : "图片预览";
+  const hasNavigation = total > 1 && Boolean(onNavigate);
+  const aspect =
+    image.width && image.width > 0 && image.height && image.height > 0
+      ? image.width / image.height
+      : kind === "avatar"
+        ? 1
+        : 1.5;
 
   useEffect(() => {
     void preloadChatImage(image.dataUrl);
   }, [image.dataUrl]);
 
-  const markImageReady = useCallback((element: HTMLImageElement) => {
-    const source = element.currentSrc || element.src;
-    const finish = () => {
-      if (imageRef.current === element) setReadyImageUrl(source);
-    };
-    if (typeof element.decode !== "function") {
-      finish();
-      return;
-    }
-    void element
-      .decode()
-      .catch(() => undefined)
-      .then(finish);
-  }, []);
-
-  const close = useCallback(() => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-
-    const backdrop = backdropRef.current;
-    const imageElement = imageRef.current;
-    const controls = controlsRef.current;
-    if (!backdrop || !imageElement || !controls || reduceMotion || !isImageReady) {
-      onClosed();
-      return;
-    }
-
-    gsap.killTweensOf([backdrop, imageElement, controls]);
-    const targetRect = imageElement.getBoundingClientRect();
-    const sourceRect = originElement?.isConnected ? originElement.getBoundingClientRect() : null;
-    const destination = sourceRect
-      ? getSpatialTransform(sourceRect, targetRect)
-      : { x: 0, y: 4, scale: 0.975 };
-
-    const timeline = gsap.timeline({ onComplete: onClosed, defaults: { overwrite: "auto" } });
-    closingTimelineRef.current = timeline;
-    timeline
-      .to(controls, {
-        opacity: 0,
-        y: 4,
-        duration: motionDuration.fast,
-        ease: motionEase.inOut,
-      })
-      .to(
-        imageElement,
-        {
-          ...destination,
-          opacity: sourceRect ? 0.68 : 0,
-          duration: motionDuration.normal,
-          ease: motionEase.inOut,
-          willChange: "transform, opacity",
-        },
-        0,
-      )
-      .to(
-        backdrop,
-        {
-          opacity: 0,
-          duration: motionDuration.compact,
-          ease: motionEase.inOut,
-        },
-        0.04,
-      );
-  }, [isImageReady, onClosed, originElement, reduceMotion]);
-
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-      if (event.key === "ArrowLeft") onPrevious();
-      if (event.key === "ArrowRight") onNext();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [close, onNext, onPrevious]);
+    const dialog = dialogRef.current;
+    if (!open || !dialog || !hasNavigation || !onNavigate) return;
 
-  return createPortal(
-    <div
-      ref={backdropRef}
-      className="chat-image-preview-backdrop"
-      style={{ opacity: 0 }}
-      role="dialog"
-      aria-modal="true"
-      aria-label="图片预览"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
+    let distance = 0;
+    let previousWheelAt = -Infinity;
+    let previousFlipAt = -Infinity;
+    let previousDirection: -1 | 1 | undefined;
+    const handleWheel = (event: WheelEvent) => {
+      const mode = event.deltaMode;
+      if (event.ctrlKey || event.metaKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX))
+        return;
+      event.preventDefault();
+      const now = performance.now();
+      const direction = event.deltaY < 0 ? -1 : 1;
+      if (now - previousWheelAt > 180 || Math.sign(distance) !== direction) distance = 0;
+      previousWheelAt = now;
+      if (direction === previousDirection && now - previousFlipAt < 120) return;
+      const unit =
+        mode === WheelEvent.DOM_DELTA_LINE
+          ? 40
+          : mode === WheelEvent.DOM_DELTA_PAGE
+            ? dialog.clientHeight
+            : 1;
+      distance += event.deltaY * unit;
+      if (Math.abs(distance) < 40) return;
+      distance = 0;
+      previousFlipAt = now;
+      previousDirection = direction;
+      onNavigate(direction);
+    };
+    dialog.addEventListener("wheel", handleWheel, { passive: false });
+    return () => dialog.removeEventListener("wheel", handleWheel);
+  }, [open, hasNavigation, onNavigate]);
+
+  useLayoutEffect(() => {
+    const element = imageRef.current;
+    if (!open || !element || !isImageReady) return;
+    const initialReveal = !didRevealImageRef.current;
+    const origin = initialOriginRef.current;
+    didRevealImageRef.current = true;
+    if (reduced) {
+      gsap.set(element, { opacity: 1, x: 0, y: 0, scale: 1 });
+      return;
+    }
+    const source = initialReveal && origin?.isConnected ? origin.getBoundingClientRect() : null;
+    const from = source
+      ? { ...getSpatialTransform(source, element), opacity: 0.72 }
+      : { x: direction * 20, y: 0, scale: 1, opacity: 0 };
+    const reveal = gsap.fromTo(element, from, {
+      x: 0,
+      y: 0,
+      scale: 1,
+      opacity: 1,
+      duration: initialReveal ? motionDuration.relaxed : motionDuration.normal,
+      ease: motionEase.spatial,
+    });
+    return () => {
+      reveal.kill();
+    };
+  }, [open, isImageReady, image.dataUrl, direction, reduced]);
+
+  const markImageReady = (element: HTMLImageElement) => {
+    const finish = () => {
+      if (imageRef.current === element) setReadyImageUrl(image.dataUrl);
+    };
+    if (typeof element.decode !== "function") finish();
+    else void element.decode().then(finish, finish);
+  };
+
+  const close = () => {
+    setOpen(false);
+  };
+
+  return (
+    <AppDialog
+      open={open}
+      dialogRef={dialogRef}
+      onDismiss={close}
+      onAfterDismiss={onClosed}
+      dismissOnEmptySurface
+      returnFocus={() => initialOriginRef.current?.focus({ preventScroll: true })}
+      reduceMotion={reduced}
+      className="chat-image-dialog"
+      data-preview-kind={kind}
+      style={{ "--preview-aspect": aspect } as CSSProperties}
+      aria-label={label}
+      onKeyDown={(event) => {
+        if (!hasNavigation) return;
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          onNavigate?.(event.key === "ArrowLeft" ? -1 : 1);
+        }
       }}
     >
-      <div ref={surfaceRef} className="chat-image-preview-surface">
+      {hasNavigation ? (
+        <span className="sr-only" aria-live="polite">
+          第 {index + 1} 张，共 {total} 张
+        </span>
+      ) : null}
+      <div className="chat-image-preview-surface">
+        <DialogCloseButton
+          className="chat-image-preview-close"
+          label={`关闭${label}`}
+          onClick={close}
+        />
         {isImageFailed ? (
           <div className="chat-image-preview-loading" role="alert">
-            <strong>图片无法打开</strong>
-            <small>文件可能已损坏，请关闭后重新发送。</small>
+            <strong>{kind === "avatar" ? "头像无法打开" : "图片无法打开"}</strong>
           </div>
         ) : !isImageReady ? (
-          <div className="chat-image-preview-loading" role="status" aria-label="正在打开图片">
-            <span aria-hidden="true" />
-            <small>正在打开图片…</small>
+          <div className="chat-image-preview-loading">
+            <DialogPending label={kind === "avatar" ? "正在打开头像…" : "正在打开图片…"} />
           </div>
         ) : null}
         <img
           ref={imageRef}
           key={image.dataUrl}
           src={image.dataUrl}
-          alt={image.fileName || "聊天图片"}
+          alt={image.fileName || label}
           width={image.width}
           height={image.height}
           decoding="async"
-          loading="eager"
           style={{ opacity: 0 }}
           draggable={false}
           onLoad={(event) => markImageReady(event.currentTarget)}
           onError={() => setFailedImageUrl(image.dataUrl)}
           onContextMenu={(event) => {
+            if (!onCopy) return;
             event.preventDefault();
             onCopy(image.dataUrl);
           }}
         />
       </div>
-      <div ref={controlsRef} className="chat-image-preview-controls" style={{ opacity: 0 }}>
-        <button
-          type="button"
-          className="chat-image-preview-close"
-          onClick={close}
-          aria-label="关闭图片预览"
-        >
-          <X className="h-5 w-5" />
-        </button>
-        {total > 1 ? (
-          <>
-            <button
-              type="button"
-              className="chat-image-preview-nav is-previous"
-              onClick={onPrevious}
-              aria-label="查看上一张图片"
-            >
-              <ChevronLeft className="size-8" strokeWidth={2.4} aria-hidden="true" />
-            </button>
-            <span className="chat-image-preview-count">
-              {index + 1} / {total}
-            </span>
-            <button
-              type="button"
-              className="chat-image-preview-nav is-next"
-              onClick={onNext}
-              aria-label="查看下一张图片"
-            >
-              <ChevronRight className="size-8" strokeWidth={2.4} aria-hidden="true" />
-            </button>
-          </>
-        ) : null}
-      </div>
-    </div>,
-    document.body,
+      {hasNavigation ? (
+        <>
+          <Button
+            variant="secondary"
+            className="chat-image-preview-nav is-previous"
+            onClick={() => onNavigate?.(-1)}
+            aria-label="查看上一张图片"
+          >
+            <ChevronLeft size={24} aria-hidden="true" />
+          </Button>
+          <Button
+            variant="secondary"
+            className="chat-image-preview-nav is-next"
+            onClick={() => onNavigate?.(1)}
+            aria-label="查看下一张图片"
+          >
+            <ChevronRight size={24} aria-hidden="true" />
+          </Button>
+        </>
+      ) : null}
+    </AppDialog>
   );
-};
+}

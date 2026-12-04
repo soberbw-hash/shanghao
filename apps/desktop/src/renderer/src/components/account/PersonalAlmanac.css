@@ -1,22 +1,19 @@
 .personal-almanac-dialog {
-  width: min(420px, calc(100vw - 32px));
-  max-height: calc(100dvh - 28px);
-  margin: auto;
+  --dialog-width: 420px;
   padding: 22px;
-  border: 1px solid #d1ad87;
-  border-radius: 19px;
-  background: linear-gradient(145deg, #fff7e9, #f3e2cb);
-  box-shadow: 0 18px 48px #27223455;
-  color: #5c4032;
 }
 
-.personal-almanac-dialog::backdrop {
-  background: #1c243456;
-  backdrop-filter: blur(4px);
+.personal-almanac-dialog:not(.account-profile-dialog) {
+  --dialog-card-fill: linear-gradient(145deg, #fff7e9, #f3e2cb);
+  --dialog-border: #d1ad87;
+  --dialog-text: #5c4032;
+  --dialog-muted: #795c49;
+  --dialog-raised: #fff6e9;
+  --dialog-selected: #f2dfc9;
 }
 
 .personal-almanac-dialog h2 {
-  margin: 0 28px 8px 0;
+  margin: 0 48px 8px 0;
   color: #754230;
   font:
     700 23px/1.3 "Noto Serif SC",
@@ -36,7 +33,6 @@
   margin-top: 9px;
 }
 
-.personal-almanac-close,
 .personal-almanac-copy {
   display: grid;
   place-items: center;
@@ -58,7 +54,6 @@
   color: #785745;
 }
 
-.personal-almanac-close:hover,
 .personal-almanac-copy:hover {
   background: #9b61431a;
 }
@@ -215,4 +210,55 @@
 
 .room-almanac-body > .personal-almanac-ticket {
   margin-top: 9px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .personal-almanac-ticket[data-first-reveal] {
+    position: relative;
+  }
+
+  .personal-almanac-ticket[data-first-reveal]::after {
+    position: absolute;
+    right: -1px;
+    top: -1px;
+    width: 30px;
+    height: 30px;
+    border-top-right-radius: 7px;
+    background: linear-gradient(45deg, #c99d74 46%, #fff7e9 54%, #ebcb9f);
+    clip-path: polygon(0 0, 100% 0, 100% 100%);
+    transform-origin: top right;
+    pointer-events: none;
+    opacity: 0;
+    content: "";
+    animation: almanac-paper-corner 440ms 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .personal-almanac-ticket[data-first-reveal] .personal-almanac-ticket-reading {
+    animation: almanac-ink-reveal 360ms 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  @keyframes almanac-paper-corner {
+    from {
+      opacity: 0;
+      transform: perspective(96px) rotate3d(1, 1, 0, 76deg) scale(0.35);
+    }
+    32% {
+      opacity: 0.95;
+    }
+    to {
+      opacity: 0;
+      transform: perspective(96px) rotate3d(1, 1, 0, 0deg) scale(1);
+    }
+  }
+
+  @keyframes almanac-ink-reveal {
+    from {
+      opacity: 0.25;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 }

@@ -15,11 +15,12 @@ import {
   roomAutomaticMemoryText,
   roomMemoryNames,
 } from "@private-voice/shared";
-import { BookOpen, Download, Info, Mic, MicOff } from "lucide-react";
+import { BookOpen, Info, Mic, MicOff } from "lucide-react";
 import { useRoomStore } from "../../store/roomStore";
 import type { RoomChronicleClient } from "../../features/room/RoomChronicleClient";
 import { useChronicleArchive } from "../../features/room/useChronicleArchive";
 import { RoomChronicleHistory } from "./RoomChronicleHistory";
+import { RoomChronicleExport } from "./RoomChronicleExport";
 
 const EMPTY_ENTRIES: [] = [];
 const EMPTY_NAMES = new Map<string, string>();
@@ -124,30 +125,6 @@ export function RoomChroniclePanel({
   const available = message?.available === true;
   return (
     <section className="room-chronicle" aria-label="房间转录纪事">
-      <div className="room-chronicle-toolbar">
-        {replayControl}
-        <button
-          type="button"
-          disabled={!archive.stored || !archive.entries.length}
-          title={message?.day ? "导出当天纪事，不包含逐字转录稿" : "导出本机纪事，不包含逐字转录稿"}
-          onClick={() => void archive.exportStories()}
-        >
-          <Download size={14} />
-          导出聊天纪事
-        </button>
-        {available && state && (participating || paused) ? (
-          <button
-            type="button"
-            className="chronicle-transcription-control"
-            disabled={pending}
-            title="仅控制自己的语音"
-            onClick={() => void act()}
-          >
-            {paused ? <Mic size={14} /> : <MicOff size={14} />}
-            {paused ? "恢复我的转录" : "暂停我的转录"}
-          </button>
-        ) : null}
-      </div>
       <div className="chronicle-source-status">
         <span>{state ? "房间转录中" : available ? "等待自动转录" : "转录未开启"}</span>
         <span
@@ -191,13 +168,39 @@ export function RoomChroniclePanel({
           </span>
         </span>
         {state ? (
-          <span className="chronicle-source-count">
-            {heard.length}/{members.length} 人参与转录
+          <span className="chronicle-source-count" title="参与转录的人数">
+            {heard.length}/{members.length}
+            <span className="sr-only"> 人参与转录</span>
           </span>
         ) : null}
-        {transport && message?.archiveAvailable ? (
-          <RoomChronicleHistory key={room.roomId} transport={transport} />
-        ) : null}
+        <div className="room-chronicle-toolbar" aria-label="纪事操作">
+          {replayControl}
+          {transport && message?.archiveAvailable ? (
+            <RoomChronicleHistory key={room.roomId} transport={transport} names={names} />
+          ) : null}
+          <RoomChronicleExport
+            key={room.roomId}
+            date={message?.day?.date}
+            enabled={archive.stored && archive.entries.length > 0}
+            exportStories={archive.exportStories}
+          />
+          {available && state && (participating || paused) ? (
+            <button
+              type="button"
+              className="chronicle-transcription-control"
+              disabled={pending}
+              title={paused ? "恢复我的转录" : "暂停我的转录"}
+              aria-label={paused ? "恢复我的转录" : "暂停我的转录"}
+              onClick={() => void act()}
+            >
+              {paused ? (
+                <Mic size={16} aria-hidden="true" />
+              ) : (
+                <MicOff size={16} aria-hidden="true" />
+              )}
+            </button>
+          ) : null}
+        </div>
       </div>
       {archive.error ? (
         <p className="room-chronicle-hint" role="status">

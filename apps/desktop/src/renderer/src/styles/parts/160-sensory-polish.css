@@ -81,12 +81,12 @@
 
 .settings-nav-item {
   min-height: 42px;
-  overflow: hidden;
 }
 
 .settings-nav-active-pill {
   position: absolute;
   z-index: 0;
+  pointer-events: none;
   inset: 2px;
   border: 1px solid rgba(119, 167, 230, 0.34);
   border-radius: 12px;

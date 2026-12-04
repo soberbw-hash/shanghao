@@ -20,7 +20,7 @@
 }
 .voice-replay-local-buffer {
   padding: 4px 8px;
-  color: #71879d;
+  color: var(--dialog-muted, #71879d);
 }
 .voice-replay-local-buffer summary {
   cursor: pointer;
@@ -42,9 +42,9 @@
 .voice-replay-dialog input,
 .voice-replay-dialog select {
   min-width: 0;
-  border: 1px solid #d2e0ee;
+  border: 1px solid var(--dialog-border, #d2e0ee);
   border-radius: 10px;
-  background: #fff;
+  background: var(--dialog-raised, #fff);
   padding: 8px 10px;
   color: inherit;
 }

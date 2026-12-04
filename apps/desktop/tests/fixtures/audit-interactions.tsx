@@ -51,7 +51,6 @@ function Fixture() {
                 ? "data:image/png;base64,broken"
                 : new URL("../../src/renderer/src/assets/avatars/panda-scene.png", import.meta.url)
                     .href,
-            mimeType: "image/png",
             fileName: "隔离测试.png",
             width: 512,
             height: 512,
@@ -61,8 +60,7 @@ function Fixture() {
           direction={0}
           originElement={null}
           reduceMotion={false}
-          onPrevious={() => setImage("broken")}
-          onNext={() => setImage("valid")}
+          onNavigate={(offset) => setImage(offset < 0 ? "broken" : "valid")}
           onCopy={() => undefined}
           onClosed={() => setImage(undefined)}
         />

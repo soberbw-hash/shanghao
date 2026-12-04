@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { Play } from "lucide-react";
 import foregroundLeaves from "../../assets/scenes/shanghao-room/foreground-leaves-v2.png";
 
 import {
@@ -75,6 +76,7 @@ const TeamIslandScene = ({
   onReact,
   onVolumeChange,
   screenSharingPeerIds = [],
+  onWatchScreenShare,
   networkQuality = "pending",
   reactions = [],
   knockPulse = 0,
@@ -98,6 +100,7 @@ const TeamIslandScene = ({
   onReact?: (targetPeerId: string, emoji: SceneReaction["emoji"]) => void | boolean;
   onVolumeChange?: (memberId: string, volume: number) => void;
   screenSharingPeerIds?: string[];
+  onWatchScreenShare?: (peerId: string) => void;
   networkQuality?: ConnectionQualityLevel;
   reactions?: SceneReaction[];
   knockPulse?: number;
@@ -421,6 +424,8 @@ const TeamIslandScene = ({
             const settledOccupant = settledMemberBySeat.get(slot.id);
             const occupantTone = occupant ? memberStatus(occupant).tone : undefined;
             const isScreenSharing = screenSharingSet.has(settledOccupant?.id ?? "");
+            const watchable =
+              isScreenSharing && settledOccupant && !settledOccupant.isLocal && onWatchScreenShare;
             const sharedGame = Boolean(
               settledOccupant?.gameName && (gameCounts.get(settledOccupant.gameName) ?? 0) > 1,
             );
@@ -455,6 +460,11 @@ const TeamIslandScene = ({
                     />
                   ) : null}
                   <span
+                    data-screen-share-origin={
+                      occupant && !occupant.isLocal && screenSharingSet.has(occupant.id)
+                        ? occupant.id
+                        : undefined
+                    }
                     className={`scene-workstation-screen ${settledOccupant ? "online" : ""} ${
                       settledOccupant?.gameName ? "gaming" : ""
                     } ${isScreenSharing ? "sharing" : ""} ${
@@ -474,11 +484,15 @@ const TeamIslandScene = ({
                           transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
                         >
                           {isScreenSharing ? (
-                            <span className="scene-workstation-sharing-mark">共享中</span>
+                            <span className="scene-workstation-sharing-mark">
+                              {watchable ? <Play fill="currentColor" aria-hidden="true" /> : null}
+                              共享中
+                            </span>
                           ) : settledOccupant.gameName ? (
                             <GameMonitorContent
                               gameName={settledOccupant.gameName}
                               gameSession={settledOccupant.gameSession}
+                              gameChampionName={settledOccupant.gameChampionName}
                             />
                           ) : (
                             <IdleMonitorContent
@@ -489,6 +503,16 @@ const TeamIslandScene = ({
                         </motion.span>
                       ) : null}
                     </AnimatePresence>
+                    {watchable ? (
+                      <button
+                        className="scene-workstation-share-trigger"
+                        type="button"
+                        data-screen-share-peer={settledOccupant.id}
+                        aria-label={`观看 ${settledOccupant.nickname} 的屏幕分享`}
+                        title={`观看 ${settledOccupant.nickname} 的屏幕分享`}
+                        onClick={() => onWatchScreenShare(settledOccupant.id)}
+                      />
+                    ) : null}
                   </span>
                 </div>
               </div>

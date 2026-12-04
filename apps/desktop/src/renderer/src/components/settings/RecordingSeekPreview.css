@@ -1,0 +1,83 @@
+.recording-timeline {
+  touch-action: none;
+}
+
+.recording-timeline:disabled {
+  cursor: default;
+}
+
+.recording-seek-target {
+  position: absolute;
+  top: 5px;
+  width: 2px;
+  height: 10px;
+  border-radius: 2px;
+  background: #287dd7;
+  box-shadow: 0 0 0 1px #f4faff;
+  pointer-events: none;
+}
+
+.recording-seek-preview {
+  --seek-half-width: min(122px, 50%);
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 6px);
+  left: clamp(var(--seek-half-width), var(--seek-position), 100% - var(--seek-half-width));
+  width: min(244px, 100%);
+  padding: 8px 11px;
+  border: 1px solid #a4c3e7;
+  border-radius: 12px;
+  color: #223f61;
+  background: #f7fbff;
+  box-shadow:
+    0 8px 24px #23497025,
+    inset 0 1px white;
+  translate: -50% 0;
+  pointer-events: none;
+  animation: recording-seek-preview-in 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.recording-seek-preview-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: #2767a9;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-seek-preview-header span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recording-seek-preview p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+@keyframes recording-seek-preview-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recording-seek-preview {
+    animation: none;
+  }
+}

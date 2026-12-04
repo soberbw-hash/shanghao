@@ -19,6 +19,8 @@ export const characterMotionTiming = {
   exitOpacitySeconds: 0.28,
   landingPhysicalMs: 132,
   landingSoftMs: 108,
+  standMs: 190,
+  sitMs: 260,
 } as const;
 
 const sceneXFor = (left: number): string => `${left}cqw`;
@@ -117,3 +119,50 @@ export const readSceneUnit = (value: unknown, fallback: number): number => {
 
 export const waitForMotionPhase = (durationMs: number): Promise<void> =>
   new Promise((resolve) => window.setTimeout(resolve, durationMs));
+
+const seatPoseAnimations = (element: HTMLElement): CSSAnimation[] =>
+  element
+    .getAnimations({ subtree: true })
+    .filter(
+      (animation): animation is CSSAnimation =>
+        animation instanceof CSSAnimation && animation.animationName.startsWith("seat-"),
+    );
+
+export const readSeatMotionProgress = (element: HTMLElement): number | undefined =>
+  seatPoseAnimations(element)
+    .find((animation) => animation.animationName === "seat-body-settle")
+    ?.effect?.getComputedTiming().progress ?? undefined;
+
+export const seekReversedSeatMotion = (
+  element: HTMLElement,
+  progress: number,
+  durationMs: number,
+): void => {
+  const time = (1 - progress) * durationMs;
+  for (const animation of seatPoseAnimations(element)) animation.currentTime = time;
+};
+
+export const waitForSeatMotion = (
+  element: HTMLElement,
+  durationMs: number,
+  signal: AbortSignal,
+): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const finish = () => {
+      window.clearTimeout(deadline);
+      element.removeEventListener("animationend", onEnd);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const onEnd = (event: AnimationEvent) => {
+      if (event.animationName === "seat-body-settle") finish();
+    };
+    // Backgrounded or unsupported renderers can drop animationend.
+    const deadline = window.setTimeout(finish, durationMs + 100);
+    element.addEventListener("animationend", onEnd);
+    signal.addEventListener("abort", finish, { once: true });
+  });

@@ -1,31 +1,30 @@
+export type RoomRecordingDisposition = "save" | "discard";
+
 /** The recording owner seals its current room before another session can publish audio. */
-let owner: { roomId: string; finish: () => Promise<void> } | undefined;
+let owner: ((disposition: RoomRecordingDisposition) => Promise<void>) | undefined;
 let finishing: Promise<void> | undefined;
 
 export const registerRoomRecordingFinalizer = (
-  roomId: string,
-  finish: () => Promise<void>,
+  finish: (disposition: RoomRecordingDisposition) => Promise<void>,
 ): (() => void) => {
-  const registration = { roomId, finish };
-  owner = registration;
+  owner = finish;
   return () => {
-    if (owner === registration) owner = undefined;
+    if (owner === finish) owner = undefined;
   };
 };
 
-export const finishRoomRecordingBeforeRelease = (): Promise<void> => {
+export const finishRoomRecording = (
+  disposition: RoomRecordingDisposition = "save",
+): Promise<void> => {
   if (finishing) return finishing;
   if (!owner) return Promise.resolve();
   const captured = owner;
-  const operation = Promise.resolve().then(() => captured.finish());
+  const operation = Promise.resolve().then(() => captured(disposition));
   finishing = operation;
-  void operation.then(
-    () => {
+  void operation
+    .finally(() => {
       if (finishing === operation) finishing = undefined;
-    },
-    () => {
-      if (finishing === operation) finishing = undefined;
-    },
-  );
+    })
+    .catch(() => undefined);
   return operation;
 };

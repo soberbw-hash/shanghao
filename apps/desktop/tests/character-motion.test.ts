@@ -213,18 +213,21 @@ test("only the visible walking pose reserves a compositor layer", () => {
     /\.room-character-walking-layer\.is-active \.walking-animal-run-cycle-strip\s*\{[^}]*will-change:\s*transform;/s,
   );
   assert.match(
-    styles,
+    readFileSync(
+      path.resolve(process.cwd(), "src/renderer/src/components/room/DeskAnimalSeating.css"),
+      "utf8",
+    ),
     /\.room-character-visual-layer:not\(\.is-active\)[\s\S]*animation-play-state:\s*paused !important;/,
   );
 });
 
-test("character pose handoff always selects one visible layer with a short safety overlap", () => {
+test("character pose handoff swaps silhouettes once inside a continuous body motion", () => {
   const source = readFileSync(
     path.resolve(process.cwd(), "src/renderer/src/components/room/SceneCharacter.tsx"),
     "utf8",
   );
   const styles = readFileSync(
-    path.resolve(process.cwd(), "src/renderer/src/styles/parts/50-character.css"),
+    path.resolve(process.cwd(), "src/renderer/src/components/room/DeskAnimalSeating.css"),
     "utf8",
   );
 
@@ -232,7 +235,24 @@ test("character pose handoff always selects one visible layer with a short safet
   assert.equal((source.match(/activeCharacterPose === "walking"/g) ?? []).length, 1);
   assert.equal((source.match(/activeCharacterPose === "seated"/g) ?? []).length, 1);
   assert.equal((source.match(/activeCharacterPose === "away"/g) ?? []).length, 1);
-  assert.match(styles, /transition: opacity 90ms ease-out;/);
+  assert.match(styles, /\.room-character-pose-stack\s*\{[^}]*isolation: isolate;/);
+  assert.match(styles, /\[data-seat-motion\]\s*\{[^}]*animation-name: seat-body-settle;/);
+  assert.match(
+    styles,
+    /@keyframes seat-walk-pose\s*\{\s*0%\s*\{\s*opacity: 1;\s*\}\s*50%,\s*100%\s*\{\s*opacity: 0;/,
+  );
+  assert.match(
+    styles,
+    /@keyframes seat-rest-pose\s*\{\s*0%\s*\{\s*opacity: 0;\s*\}\s*50%,\s*100%\s*\{\s*opacity: 1;/,
+  );
+  assert.doesNotMatch(source, /SeatTurnArt|data-authored-turn/);
+  assert.doesNotMatch(
+    readFileSync(
+      path.resolve(process.cwd(), "src/renderer/src/styles/parts/50-character.css"),
+      "utf8",
+    ),
+    /desk-character-arrive/,
+  );
 });
 
 test("idle characters share one room scheduler capped at two simultaneous actions", () => {

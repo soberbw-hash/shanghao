@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   ChevronDown,
   ExternalLink,
@@ -19,7 +20,6 @@ import { reducedFadeVariants, toastItemVariants } from "../../features/motion/mo
 import { usePrefersReducedMotion as useReducedMotion } from "../../hooks/usePrefersReducedMotion";
 import { RecordingClipToastActions } from "./RecordingClipToastActions";
 import { RecordingNoticeCard } from "./RecordingNoticeCard";
-import gamepadIcon from "../../assets/room-icons/fluent/gamepad.png";
 
 const isRecordingNotice = (toast: ToastMessage) =>
   toast.cardKind === "voice-replay" || toast.cardKind === "transcription";
@@ -131,12 +131,12 @@ const ToastStack = ({
                   </motion.div>
                 );
               const tone = toast.tone ?? "neutral";
+              const isKnock = toast.cardKind === "knock";
               const link = toast.chatPreview?.link;
-              const ToneIcon = toast.chatPreview
-                ? MessageCircle
-                : toast.cardKind === "chronicle"
-                  ? Sparkles
-                  : toneIcons[tone];
+              let ToneIcon = toneIcons[tone];
+              if (toast.chatPreview) ToneIcon = MessageCircle;
+              if (toast.cardKind === "chronicle") ToneIcon = Sparkles;
+              if (isKnock) ToneIcon = Bell;
               const classes = toneClasses[tone];
               return (
                 <motion.div
@@ -149,7 +149,8 @@ const ToastStack = ({
                   className={cn(
                     "toast-card toast-stack-front pointer-events-auto flex min-h-14 items-center gap-3 rounded-[18px] px-3.5 py-2.5 text-left",
                     toast.cardKind && "toast-content-card",
-                    toast.cardKind === "knock" && "toast-knock",
+                    isKnock && "toast-knock",
+                    isKnock && toasts.length <= 1 && "toast-knock-standalone",
                     classes.card,
                   )}
                   style={
@@ -169,11 +170,7 @@ const ToastStack = ({
                   <span
                     className={`toast-icon grid h-7 w-7 shrink-0 place-items-center rounded-full ${classes.icon}`}
                   >
-                    {toast.cardKind === "knock" ? (
-                      <img src={gamepadIcon} alt="" />
-                    ) : (
-                      <ToneIcon className="h-4 w-4" />
-                    )}
+                    <ToneIcon className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <span className="toast-copy min-w-0 flex-1">
                     <span
@@ -223,7 +220,7 @@ const ToastStack = ({
                   {toast.actionLabel && toast.onAction ? (
                     <button
                       type="button"
-                      className="shrink-0 rounded-[10px] border border-current/15 bg-white/55 px-2.5 py-1.5 text-xs font-bold"
+                      className="toast-action shrink-0 rounded-[10px] border border-current/15 bg-white/55 px-2.5 py-1.5 text-xs font-bold"
                       onClick={() => {
                         dismissToast(toast.id);
                         toast.onAction?.();
@@ -236,7 +233,7 @@ const ToastStack = ({
                     type="button"
                     aria-label="关闭提示"
                     title="关闭"
-                    className="grid size-9 shrink-0 place-items-center rounded-[10px] text-current/70 transition-colors hover:bg-white/55 hover:text-current"
+                    className="toast-dismiss grid size-9 shrink-0 place-items-center rounded-[10px] text-current/70 transition-colors hover:bg-white/55 hover:text-current"
                     onClick={() => dismissToast(toast.id)}
                   >
                     <X className="size-4" aria-hidden="true" />

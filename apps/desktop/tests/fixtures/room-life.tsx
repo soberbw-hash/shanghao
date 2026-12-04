@@ -32,10 +32,15 @@ import { RecordingButton } from "../../src/renderer/src/components/audio/Recordi
 import { ApplicationAudioPicker } from "../../src/renderer/src/components/audio/ApplicationAudioPicker";
 import { RecordingStopDialog } from "../../src/renderer/src/components/status/RecordingStopDialog";
 import { ScreenSourcePicker } from "../../src/renderer/src/components/room/ScreenSourcePicker";
+import { ScreenSharePanel } from "../../src/renderer/src/components/room/ScreenSharePanel";
 import { RoomSwitchDialog } from "../../src/renderer/src/components/room/RoomSwitchDialog";
 import { Button } from "../../src/renderer/src/components/base/Button";
 import { TemporaryChatPanel } from "../../src/renderer/src/components/chat/TemporaryChatPanel";
-import { RoomContentTabs } from "../../src/renderer/src/components/chat/RoomContentTabs";
+import {
+  readDefaultRoomContentTab,
+  RoomContentTabs,
+} from "../../src/renderer/src/components/chat/RoomContentTabs";
+import { VoiceReplayControl } from "../../src/renderer/src/components/audio/VoiceReplayControl";
 import { RoomChroniclePanel } from "../../src/renderer/src/components/chat/RoomChroniclePanel";
 import { RoomChronicleClient } from "../../src/renderer/src/features/room/RoomChronicleClient";
 import { RoomAskDialog } from "../../src/renderer/src/components/room/RoomAskDialog";
@@ -53,6 +58,7 @@ import {
   describeChatNotification,
   presentRoomGreeting,
   sendSystemNotification,
+  showRoomKnockNotice,
 } from "../../src/renderer/src/features/room/roomNotifications";
 import { useRoomStore } from "../../src/renderer/src/store/roomStore";
 import { useAudioStore } from "../../src/renderer/src/store/audioStore";
@@ -64,7 +70,11 @@ import { RegistrationAlmanacIntro } from "../../src/renderer/src/components/acco
 import { AccountSettingsCard } from "../../src/renderer/src/components/settings/AccountSettingsCard";
 import "../../src/renderer/src/styles/index.css";
 
-const restroomFixture = new URLSearchParams(location.search).has("restroom");
+const restroomFixture = new URLSearchParams(location.search).get("restroom");
+const workstationShareFixture = new URLSearchParams(location.search).has("workstationShare");
+const sharedFrame = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#1b3554"/><circle cx="462" cy="108" r="70" fill="#83c5fb"/><path d="M0 277l170-126 104 82 98-103 268 161v69H0z" fill="#537fa8"/><path d="M0 300l176-68 223 46 241-29v111H0z" fill="#274963"/></svg>',
+)}`;
 const expandedAvatarAction = new URLSearchParams(location.search).get("expandedAvatars");
 const pandaStatus = new URLSearchParams(location.search).get("pandaStatus");
 const availabilitySwitchFixture = new URLSearchParams(location.search).has("availabilitySwitch");
@@ -97,7 +107,8 @@ const fixturePlayers = (
             : "panda"
           : expandedAvatarAction
             ? expandedAvatars[index]
-            : undefined) ?? (index ? "panda" : restroomFixture ? "cat" : "fox"),
+            : undefined) ??
+        (index ? "panda" : restroomFixture === "duck" ? "duck" : restroomFixture ? "cat" : "fox"),
       availabilityStatus:
         expandedAvatarAction === "eating" || (!index && pandaStatus === "eating")
           ? "eating"
@@ -279,6 +290,28 @@ const messages: ChatMessage[] = [
 ];
 const personalAlmanacFixture = new URLSearchParams(location.search).has("personalAlmanac");
 const dialogFixture = new URLSearchParams(location.search).has("dialogs");
+const portraitFrame = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 640"><rect width="320" height="640" fill="#192c49"/><circle cx="218" cy="164" r="66" fill="#8dc8ff"/><path d="M0 470l102-132 53 72 71-99 94 132v197H0z" fill="#517ba3"/></svg>',
+)}`;
+const dialogImages: ChatMessage[] = dialogFixture
+  ? ["fixture-image-a", "fixture-image-b", "fixture-image-broken"].map((id, index) => ({
+      id,
+      peerId: "friend",
+      nickname: "朋友",
+      kind: "chat",
+      avatarUrl: sharedFrame,
+      content: "",
+      createdAt: `2026-11-29T12:00:0${index}Z`,
+      image: {
+        dataUrl:
+          index === 2 ? "data:image/png;base64,broken" : index === 1 ? portraitFrame : sharedFrame,
+        mimeType: "image/png",
+        fileName: `${id}.png`,
+        width: index === 1 ? 320 : 640,
+        height: index === 1 ? 640 : 360,
+      },
+    }))
+  : [];
 const personalStates = new Map<string, PersonalAlmanacState>();
 let personalAlmanacOffline = false;
 let fixtureAvatarSaveFails = true;
@@ -293,7 +326,7 @@ const setPersonalFixtureAccount = (userId: string, registered = false) => {
     signIntroUserId: registered ? userId : undefined,
   });
 };
-if (personalAlmanacFixture) {
+if (personalAlmanacFixture || dialogFixture) {
   setPersonalFixtureAccount("existing-account");
   useSettingsStore.setState({
     saveSettings: async (partial) => {
@@ -359,6 +392,15 @@ Object.defineProperty(window, "desktopApi", {
     clipboard: {
       writeText: async (text: string) => {
         document.documentElement.dataset.fixtureCopiedSign = text;
+      },
+    },
+    chronicleArchive: {
+      read: async () => [],
+      append: async () => [],
+      react: async () => [],
+      export: async (_roomId: string, destination: { fileName: string; folder: string }) => {
+        document.documentElement.dataset.fixtureChronicleExport = JSON.stringify(destination);
+        return { saved: true, filePath: destination.fileName };
       },
     },
     rooms: {
@@ -427,13 +469,25 @@ const chronicle: RoomChronicleClient | undefined = new URLSearchParams(location.
                           ? "昨天进图时队友报点听不清。"
                           : "今天先检查了语音。",
                     },
+                    ...(dialogFixture
+                      ? [
+                          "队友重新进房后，大家先确认了麦克风和扬声器。",
+                          "两人聊了上一局的阵容，约好下一局继续打大乱斗。",
+                          "朋友把精彩片段保存到了本机，准备之后再回听。",
+                          "房间里聊到周末联机的时间，约好晚上再碰面。",
+                        ].map((text, index) => ({
+                          id: "archive-fixture-" + index,
+                          at: Date.parse(message.date + "T20:30:00+08:00") + (index + 1) * 600_000,
+                          text,
+                        }))
+                      : []),
                   ],
                 },
               }
             : {
                 dates: [
-                  { date: archiveToday, count: 1 },
-                  { date: archiveYesterday, count: 1 },
+                  { date: archiveToday, count: dialogFixture ? 5 : 1 },
+                  { date: archiveYesterday, count: dialogFixture ? 5 : 1 },
                 ],
                 advice: {
                   good: "开打前对一遍麦，「左边有人」四个字都得听全",
@@ -447,6 +501,18 @@ const chronicle: RoomChronicleClient | undefined = new URLSearchParams(location.
     )
   : undefined;
 chronicle?.capability(true, archiveToday, true);
+if (dialogFixture)
+  useRoomStore.getState().setChronicle({
+    type: "chronicle_state",
+    roomId: "main",
+    available: true,
+    archiveAvailable: true,
+    state: { sessionId: "room-life", participants: ["local", "friend"], entries: [] },
+    day: {
+      date: archiveToday,
+      entries: [{ id: "today", at: Date.now(), text: "今天先检查了语音。" }],
+    },
+  });
 useAppStore.setState({ currentPage: "room" });
 
 useWeatherStore.setState({
@@ -474,6 +540,14 @@ window.addEventListener("fixture-mic-warning", () =>
 window.addEventListener("fixture-clear-toasts", () => {
   const { toasts, dismissToast } = useAppStore.getState();
   for (const toast of toasts) dismissToast(toast.id);
+});
+window.addEventListener("fixture-knock-notice", (event) => {
+  const fromSettings = (event as CustomEvent<boolean>).detail;
+  useAppStore.setState({
+    currentPage: fromSettings ? "settings" : "room",
+    settingsReturnTo: "room",
+  });
+  showRoomKnockNotice("小熊 敲了敲你", "main", "朋友的房间");
 });
 window.addEventListener("fixture-day-weather", (event) => {
   const detail = (
@@ -624,7 +698,8 @@ function Fixture() {
     };
   }, []);
   useEffect(() => {
-    const openSettings = () => setFixtureAccountSettings(true);
+    const openSettings = (event: Event) =>
+      setFixtureAccountSettings((event as CustomEvent<boolean>).detail !== false);
     window.addEventListener("fixture-account-settings", openSettings);
     return () => window.removeEventListener("fixture-account-settings", openSettings);
   }, []);
@@ -661,9 +736,10 @@ function Fixture() {
   const [chatInput, setChatInput] = useState("");
   const [knocks, setKnocks] = useState<ChatMessage[]>([]);
   const [incoming, setIncoming] = useState<ChatMessage[]>([]);
-  const [tab, setTab] = useState<RoomContentTab>("chat");
+  const [tab, setTab] = useState<RoomContentTab>(readDefaultRoomContentTab);
+  const [watchShare, setWatchShare] = useState<{ peerId: string }>();
   const [asking, setAsking] = useState(false);
-  const roomMessages = [...messages, ...knocks, ...incoming];
+  const roomMessages = [...messages, ...dialogImages, ...knocks, ...incoming];
   const [events] = useState(() => {
     const coordinator = new RoomMemberEventCoordinator({
       localPeerId: "local",
@@ -754,6 +830,10 @@ function Fixture() {
           <section className="room-scene-column island-panel min-h-0 overflow-hidden">
             <TeamIsland
               members={scenePlayers}
+              screenSharingPeerIds={workstationShareFixture ? ["friend"] : undefined}
+              onWatchScreenShare={
+                workstationShareFixture ? (peerId) => setWatchShare({ peerId }) : undefined
+              }
               syncLocalAvailability={availabilitySwitchFixture}
               chronicle={chronicle}
               reactions={reactions}
@@ -790,6 +870,24 @@ function Fixture() {
                 }, 180);
               }}
             />
+            {workstationShareFixture ? (
+              <ScreenSharePanel
+                items={[
+                  {
+                    id: "friend",
+                    title: "朋友 正在分享",
+                    transport: "relay",
+                    frameDataUrl: sharedFrame,
+                    frameWidth: 640,
+                    frameHeight: 360,
+                  },
+                ]}
+                watchRequest={watchShare}
+                localViewerNames={[]}
+                onStopLocalShare={() => undefined}
+                onOpenDetached={async () => undefined}
+              />
+            ) : null}
           </section>
           <div className="room-chat-column min-h-0">
             <TemporaryChatPanel
@@ -827,7 +925,27 @@ function Fixture() {
                 />
               }
               alternateContent={
-                <RoomChroniclePanel status="正在记录，稍后汇总" transport={chronicle} />
+                <RoomChroniclePanel
+                  status="正在记录，稍后汇总"
+                  transport={chronicle}
+                  replayControl={
+                    dialogFixture ? (
+                      <VoiceReplayControl
+                        controller={{
+                          save: async () => undefined,
+                          start: () => undefined,
+                          stop: () => undefined,
+                          enabled: false,
+                          revision: 0,
+                          status: "",
+                          setStatus: () => undefined,
+                          seconds: 30,
+                          setSeconds: () => undefined,
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
               }
               alternateContentActive={tab === "chronicle"}
               contentTabId="room-life"
@@ -894,7 +1012,7 @@ function Fixture() {
           onClose={() => setReportOpen(false)}
         />
       )}
-      {personalAlmanacFixture ? (
+      {personalAlmanacFixture || dialogFixture ? (
         <>
           {fixtureAccountSettings ? (
             <div

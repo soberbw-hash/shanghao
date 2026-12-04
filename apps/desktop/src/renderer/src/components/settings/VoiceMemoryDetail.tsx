@@ -20,6 +20,7 @@ import {
   type AiAsrModelId,
   type RecordingLibraryItem,
   type VoiceMemoryRecord,
+  type VoiceMemoryTranscriptSegment,
 } from "@private-voice/shared";
 
 import { voiceMemoryTranscriptionPercent } from "../../features/ai/voiceMemoryPresentation";
@@ -36,6 +37,12 @@ import {
   type TranscriptViewChoice,
 } from "../../features/ai/transcriptView";
 
+export interface VoiceMemoryTranscriptPreview {
+  recordingId: string;
+  transcript: readonly VoiceMemoryTranscriptSegment[];
+  speakerNames: ReadonlyMap<string, string>;
+}
+
 interface VoiceMemoryDetailProps {
   recording: RecordingLibraryItem;
   roomName: string;
@@ -43,6 +50,7 @@ interface VoiceMemoryDetailProps {
   onSeek: (offsetMs: number) => void;
   toolbarTarget?: HTMLDivElement | null;
   onContentReady?: (recordingId: string) => void;
+  onTranscriptPreview?: (preview: VoiceMemoryTranscriptPreview) => void;
 }
 
 const clock = (offsetMs: number): string => {
@@ -201,6 +209,7 @@ export const VoiceMemoryDetail = ({
   onSeek,
   toolbarTarget,
   onContentReady,
+  onTranscriptPreview,
 }: VoiceMemoryDetailProps) => {
   const autoOrganize = useSettingsStore((state) => state.settings?.isAiAutoOrganizeEnabled ?? true);
   const transcriptionProvider = useSettingsStore(
@@ -386,6 +395,22 @@ export const VoiceMemoryDetail = ({
       ),
     [textView?.speakers, record?.speakers],
   );
+  useEffect(() => {
+    if (!isInitialReadReady) return;
+    onTranscriptPreview?.({
+      recordingId: recording.recordingId,
+      transcript: invalidTranscript ? [] : (textView?.transcript ?? record?.transcript ?? []),
+      speakerNames: knownSpeakerNames,
+    });
+  }, [
+    isInitialReadReady,
+    onTranscriptPreview,
+    recording.recordingId,
+    invalidTranscript,
+    textView?.transcript,
+    record?.transcript,
+    knownSpeakerNames,
+  ]);
   const transcriptionSettings = (disabled: boolean, actions?: ReactNode) => {
     const menu = (
       <RecordingTranscriptionModelSelect disabled={disabled} onError={setError}>

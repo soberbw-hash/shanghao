@@ -37,6 +37,7 @@ export interface PeerSession {
   gameName?: string;
   gameIconDataUrl?: string;
   gameSession?: RoomMember["gameSession"];
+  gameChampionName?: string;
   musicActivity?: MusicActivity;
   joinedAt: string;
   lastHeartbeatAt: number;
@@ -141,6 +142,7 @@ export class PeerManager {
     > & {
       gameIconDataUrl?: string | null;
       gameSession?: RoomMember["gameSession"] | null;
+      gameChampionName?: string | null;
       musicActivity?: MusicActivity | null;
     },
   ): void {
@@ -150,6 +152,7 @@ export class PeerManager {
         if (key === "gameName" && value === "") {
           peer.gameName = undefined;
           peer.gameSession = undefined;
+          peer.gameChampionName = undefined;
           continue;
         }
         if (key === "musicActivity" && value === null) {
@@ -162,6 +165,10 @@ export class PeerManager {
         }
         if (key === "gameSession" && value === null) {
           peer.gameSession = undefined;
+          continue;
+        }
+        if (key === "gameChampionName" && value === null) {
+          peer.gameChampionName = undefined;
           continue;
         }
         if (value !== undefined) {
@@ -197,6 +204,7 @@ export class PeerManager {
       gameName: peer.gameName,
       gameIconDataUrl: peer.gameIconDataUrl,
       gameSession: peer.gameSession,
+      gameChampionName: peer.gameChampionName,
       musicActivity: peer.musicActivity,
       presenceState: peer.disconnectedAt
         ? peer.disconnectedFor === "updating"

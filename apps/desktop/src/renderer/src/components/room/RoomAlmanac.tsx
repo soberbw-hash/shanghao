@@ -98,6 +98,7 @@ export function RoomAlmanac({
   id,
   origin,
   open,
+  revealFortune,
   onClose,
   today,
   transport,
@@ -105,6 +106,7 @@ export function RoomAlmanac({
   id: string;
   origin: RefObject<HTMLButtonElement | null>;
   open: boolean;
+  revealFortune?: boolean;
   onClose: () => void;
   today: string;
   transport?: RoomChronicleClient;
@@ -317,6 +319,7 @@ export function RoomAlmanac({
                     {open ? (
                       <DailyFortune
                         date={today}
+                        reveal={revealFortune}
                         starSign={
                           personalState
                             ? getPersonalAlmanacStarSign(personalState.profile)

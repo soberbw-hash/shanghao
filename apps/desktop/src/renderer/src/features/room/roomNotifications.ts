@@ -41,6 +41,27 @@ export const openNotifiedRoom = (roomId: string, chat: boolean, messageId?: stri
   }
 };
 
+export const showRoomKnockNotice = (title: string, roomId: string, roomName: string): void => {
+  const app = useAppStore.getState();
+  const sameRoom = useRoomStore.getState().room.roomId === roomId;
+  const viewingRoom = sameRoom && app.currentPage === "room";
+  const returningToRoom =
+    sameRoom && app.currentPage === "settings" && app.settingsReturnTo === "room";
+  const actionLabel = returningToRoom
+    ? "返回房间"
+    : !viewingRoom && isPrivateRoomId(roomId)
+      ? "进入房间"
+      : undefined;
+
+  app.pushToast({
+    title,
+    description: viewingRoom ? undefined : roomName,
+    cardKind: "knock",
+    actionLabel,
+    onAction: actionLabel ? () => openNotifiedRoom(roomId, false) : undefined,
+  });
+};
+
 export const sendSystemNotification = (
   payload: Parameters<DesktopApi["app"]["notify"]>[0],
 ): void => {

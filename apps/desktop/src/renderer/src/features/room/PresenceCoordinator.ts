@@ -18,6 +18,7 @@ interface DesiredPresenceState {
   gameIconDataUrl?: string;
   gameSession?: GameSessionActivity;
   gameMatchKey?: string;
+  gameChampionName?: string;
   musicActivity?: MusicActivity;
   key: string;
 }
@@ -61,6 +62,7 @@ export class PresenceCoordinator {
     gameIconDataUrl?: string,
     callModeActive = this.desired?.callModeActive ?? false,
     gameSession?: DetectedGameSessionActivity,
+    gameChampionName?: string,
   ): void {
     const normalizedGameName = normalizePresenceGameName(gameName);
     const normalizedGameIconDataUrl = normalizePresenceGameIconDataUrl(
@@ -76,12 +78,14 @@ export class PresenceCoordinator {
       normalizedGameIconDataUrl ?? null,
       musicActivity ?? null,
       gameSession ?? null,
+      gameChampionName ?? null,
     ]);
     // Keep the nested presence payload compatible with older relays and room clients.
     const publicSession =
       normalizedGameName === "英雄联盟" && gameSession ? { ...gameSession } : undefined;
     const gameMatchKey = publicSession?.matchKey;
     delete publicSession?.matchKey;
+    delete publicSession?.championName;
     this.desired = {
       callModeActive,
       isDeafened,
@@ -91,6 +95,7 @@ export class PresenceCoordinator {
       gameIconDataUrl: normalizedGameIconDataUrl,
       gameSession: publicSession,
       gameMatchKey,
+      gameChampionName: publicSession?.phase === "in-game" ? gameChampionName : undefined,
       musicActivity,
       key,
     };
@@ -117,6 +122,10 @@ export class PresenceCoordinator {
       gameSession:
         message.gameSession === undefined ? (desired.gameSession ?? null) : message.gameSession,
       gameMatchKey: message.gameSession === undefined ? desired.gameMatchKey : message.gameMatchKey,
+      gameChampionName:
+        message.gameSession === undefined
+          ? (desired.gameChampionName ?? null)
+          : message.gameChampionName,
       musicActivity: message.musicActivity ?? desired.musicActivity ?? null,
     };
   }
@@ -147,6 +156,7 @@ export class PresenceCoordinator {
       gameIconDataUrl: desired.gameIconDataUrl ?? null,
       gameSession: desired.gameSession ?? null,
       gameMatchKey: desired.gameMatchKey,
+      gameChampionName: desired.gameChampionName ?? null,
       musicActivity: desired.musicActivity ?? null,
     });
 
