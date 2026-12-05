@@ -107,12 +107,12 @@ const fixture = () => {
   };
 };
 
-test("manual upload sends summary only to original room and original Shanghai date", async () => {
+test("manual upload keeps the original room and groups a recording before 04:30 with the previous day", async () => {
   const f = fixture();
   await publishVoiceMemoryOrganization({ ...f, recordingId: "fixture" });
   assert.ok(f.sent);
   assert.equal(f.sent.roomId, roomA);
-  assert.equal(f.sent.reportDate, "2026-10-02");
+  assert.equal(f.sent.reportDate, "2026-10-01");
   assert.equal("transcript" in f.sent.recap, false);
   assert.equal(JSON.stringify(f.sent).includes("private.m4a"), false);
   assert.equal(f.record.organizationPublication?.status, "published");

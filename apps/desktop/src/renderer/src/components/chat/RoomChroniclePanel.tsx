@@ -85,12 +85,12 @@ export function RoomChroniclePanel({
     };
   }, [room.roomId]);
   const listRef = useRef<HTMLDivElement>(null);
-  useScrollEdgeFade(listRef, archive.entries.length > 0);
   const newest = archive.entries.at(-1)?.id;
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list && newest) list.scrollTop = list.scrollHeight;
   }, [newest]);
+  useScrollEdgeFade(listRef, archive.entries.length > 0);
   const names = memoryNames?.roomId === room.roomId ? memoryNames.names : EMPTY_NAMES;
   const stories = useMemo(
     () =>
@@ -176,7 +176,12 @@ export function RoomChroniclePanel({
         <div className="room-chronicle-toolbar" aria-label="纪事操作">
           {replayControl}
           {transport && message?.archiveAvailable ? (
-            <RoomChronicleHistory key={room.roomId} transport={transport} names={names} />
+            <RoomChronicleHistory
+              roomId={room.roomId}
+              key={room.roomId}
+              transport={transport}
+              names={names}
+            />
           ) : null}
           <RoomChronicleExport
             key={room.roomId}

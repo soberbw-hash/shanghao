@@ -2,7 +2,7 @@ import { app, ipcMain } from "electron";
 import { realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
-  getRoomChronicleDate,
+  matchesRoomChronicleEntryDate,
   IPC_CHANNELS,
   isStoredRoomId,
   MAX_DAILY_CHRONICLE_ENTRIES,
@@ -56,7 +56,7 @@ export function registerChronicleArchiveIpc(
             (entry) =>
               isLocalChronicleEntry(entry) &&
               entry.at <= 8.64e15 &&
-              getRoomChronicleDate(entry.at) === day.date,
+              matchesRoomChronicleEntryDate(entry.at, day.date),
           ))
       )
         throw Error("chronicle_archive_invalid");

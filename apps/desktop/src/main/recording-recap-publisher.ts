@@ -1,4 +1,5 @@
 import {
+  getRoomChronicleDate,
   isStoredRoomId,
   type DailyRoomRecordingRecap,
   type VoiceMemoryRecord,
@@ -13,14 +14,6 @@ interface PublishVoiceMemoryOrganizationOptions {
   signalingClient: Pick<SignalingClientBridge, "publishRecordingRecap">;
   automatic?: boolean;
 }
-
-const recordingReportDate = (createdAt: string): string =>
-  new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(createdAt));
 
 export const publishVoiceMemoryOrganization = async ({
   recordingId,
@@ -71,7 +64,7 @@ export const publishVoiceMemoryOrganization = async ({
       .filter(Boolean)
       .slice(0, 24),
   };
-  const reportDate = recordingReportDate(record.recordedAt ?? record.createdAt);
+  const reportDate = getRoomChronicleDate(Date.parse(record.recordedAt ?? record.createdAt));
   try {
     const published = await signalingClient.publishRecordingRecap({
       roomId: record.roomId,

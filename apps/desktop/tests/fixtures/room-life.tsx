@@ -61,6 +61,7 @@ import {
   showRoomKnockNotice,
 } from "../../src/renderer/src/features/room/roomNotifications";
 import { useRoomStore } from "../../src/renderer/src/store/roomStore";
+import { useDailyRoomReportStore } from "../../src/renderer/src/store/dailyRoomReportStore";
 import { useAudioStore } from "../../src/renderer/src/store/audioStore";
 import { beginAvailabilitySoundTransition } from "../../src/renderer/src/features/audio/availabilitySoundTransition";
 import { useAppStore } from "../../src/renderer/src/store/appStore";
@@ -225,9 +226,10 @@ const players: RoomMember[] =
           },
         ]
       : fixturePlayers;
+const archiveYesterday = getRoomChronicleDate(Date.now() - 86_400_000);
 const report: DailyRoomReport = {
   roomId: "main",
-  date: "2026-11-01",
+  date: archiveYesterday,
   hadActivity: true,
   participantCount: 2,
   participantNicknames: ["我", "朋友"],
@@ -237,18 +239,20 @@ const report: DailyRoomReport = {
   screenShareCount: 0,
   games: [{ name: "英雄联盟", participantCount: 2 }],
   gameActivities: [],
+  commentaryVersion: 2,
+  commentary: "大家先调好语音，随后一起打了几局大乱斗。",
   gameMatches: [
     {
       gameName: "英雄联盟",
       mode: "大乱斗",
-      startedAt: Date.parse("2026-11-01T20:11:00+08:00"),
-      observedAt: Date.parse("2026-11-01T20:15:00+08:00"),
+      startedAt: Date.parse(archiveYesterday + "T20:11:00+08:00"),
+      observedAt: Date.parse(archiveYesterday + "T20:15:00+08:00"),
       participantNicknames: ["我", "朋友"],
       sameMatch: true,
     },
     {
       gameName: "英雄联盟",
-      observedAt: Date.parse("2026-11-01T21:30:00+08:00"),
+      observedAt: Date.parse(archiveYesterday + "T21:30:00+08:00"),
       participantNicknames: ["朋友"],
       sameMatch: false,
     },
@@ -290,6 +294,18 @@ const messages: ChatMessage[] = [
 ];
 const personalAlmanacFixture = new URLSearchParams(location.search).has("personalAlmanac");
 const dialogFixture = new URLSearchParams(location.search).has("dialogs");
+const scrollEdgesFixture = new URLSearchParams(location.search).has("scrollEdges");
+if (scrollEdgesFixture) {
+  for (let i = 0; i < 28; i++) {
+    messages.push({
+      id: `scroll-message-${i}`,
+      peerId: "friend",
+      nickname: "朋友",
+      content: `等人进房前先对一下语音 · ${i + 1}`,
+      createdAt: new Date(Date.UTC(2026, 10, 29, 12, i)).toISOString(),
+    });
+  }
+}
 const portraitFrame = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 640"><rect width="320" height="640" fill="#192c49"/><circle cx="218" cy="164" r="66" fill="#8dc8ff"/><path d="M0 470l102-132 53 72 71-99 94 132v197H0z" fill="#517ba3"/></svg>',
 )}`;
@@ -442,7 +458,7 @@ useRoomStore.getState().setChronicle({
   state: { sessionId: "room-life", participants: ["local", "friend"], entries: [] },
 });
 const archiveToday = getRoomChronicleDate();
-const archiveYesterday = getRoomChronicleDate(Date.now() - 86_400_000);
+useDailyRoomReportStore.setState({ reports: { main: [report] } });
 const chronicle: RoomChronicleClient | undefined = new URLSearchParams(location.search).has(
   "almanac",
 )
@@ -510,7 +526,13 @@ if (dialogFixture)
     state: { sessionId: "room-life", participants: ["local", "friend"], entries: [] },
     day: {
       date: archiveToday,
-      entries: [{ id: "today", at: Date.now(), text: "今天先检查了语音。" }],
+      entries: scrollEdgesFixture
+        ? Array.from({ length: 24 }, (_, index) => ({
+            id: `today-${index}`,
+            at: Date.now() + index,
+            text: "今天先检查了语音，队友进房后再开始下一局。",
+          }))
+        : [{ id: "today", at: Date.now(), text: "今天先检查了语音。" }],
     },
   });
 useAppStore.setState({ currentPage: "room" });

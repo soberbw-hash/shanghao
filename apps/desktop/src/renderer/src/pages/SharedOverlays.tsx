@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "framer-motion";
 import { useShallow } from "zustand/react/shallow";
 import { selectOverlaySettings } from "../features/settings/settingsProjection";
-import { RoomConnectionState, type DailyRoomReport } from "@private-voice/shared";
+import {
+  getRoomChronicleDate,
+  RoomConnectionState,
+  type DailyRoomReport,
+} from "@private-voice/shared";
 
 import { ModalHost } from "../components/layout/ModalHost";
 import { ToastRegion } from "../components/layout/ToastRegion";
@@ -20,10 +24,7 @@ import { useDailyRoomReportStore } from "../store/dailyRoomReportStore";
 import { retryActiveRoomConnection } from "../hooks/useRoomState";
 
 const EMPTY_REPORTS: DailyRoomReport[] = [];
-const getYesterdayDate = (): string =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(
-    new Date(Date.now() - 86_400_000),
-  );
+const getYesterdayDate = (): string => getRoomChronicleDate(Date.now() - 86_400_000);
 
 export const SharedOverlays = () => {
   const isOnboardingOpen = useAppStore((state) => state.isOnboardingOpen);
@@ -45,7 +46,7 @@ export const SharedOverlays = () => {
   const reportsLoaded = useDailyRoomReportStore((state) => state.loaded[roomId]);
   const [welcomeQueueReady, setWelcomeQueueReady] = useState(false);
   const roomEntryRef = useRef<string | undefined>(undefined);
-  const [roomEntryKey, setRoomEntryKey] = useState<string | undefined>(undefined);
+  const [roomEntry, setRoomEntry] = useState<{ roomId: string; yesterdayDate: string }>();
   useEffect(
     () =>
       window.desktopApi.app.onRecordingNotice?.((notice, openImmediately) => {
@@ -100,15 +101,15 @@ export const SharedOverlays = () => {
   useEffect(() => {
     if (currentPage !== "room") {
       roomEntryRef.current = undefined;
-      setRoomEntryKey(undefined);
+      setRoomEntry(undefined);
       return;
     }
     if (roomEntryRef.current === roomId) return;
     roomEntryRef.current = roomId;
-    setRoomEntryKey(roomId);
+    setRoomEntry({ roomId, yesterdayDate: getYesterdayDate() });
   }, [currentPage, roomId]);
 
-  const yesterdayDate = getYesterdayDate();
+  const yesterdayDate = roomEntry?.yesterdayDate ?? getYesterdayDate();
   const yesterdayReport = reports.find((report) => report.date === yesterdayDate);
   const showDailyReport = Boolean(
     bootstrapPhase === "ready" &&
@@ -116,7 +117,7 @@ export const SharedOverlays = () => {
     !releasePending &&
     !updatePending &&
     currentPage === "room" &&
-    roomEntryKey === roomId &&
+    roomEntry?.roomId === roomId &&
     reportsLoaded &&
     yesterdayReport?.hadActivity &&
     settings?.lastDailyRoomReportSeen?.[roomId] !== yesterdayDate &&

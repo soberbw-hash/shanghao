@@ -8,7 +8,7 @@ import type {
   SignalEnvelope,
 } from "@private-voice/signaling";
 import {
-  getRoomChronicleDate,
+  matchesRoomChronicleEntryDate,
   MAX_DAILY_CHRONICLE_ENTRIES,
   ROOM_CHRONICLE_PAGE_SIZE,
   ROOM_CHRONICLE_RETENTION_DAYS,
@@ -38,7 +38,7 @@ const validEntries = (value: LocalChronicleEntry[], date: string) =>
       Number.isSafeInteger(entry.at) &&
       entry.at > 0 &&
       entry.at <= 8.64e15 &&
-      getRoomChronicleDate(entry.at) === date,
+      matchesRoomChronicleEntryDate(entry.at, date),
   );
 const optedOutSessions = new Set<string>();
 

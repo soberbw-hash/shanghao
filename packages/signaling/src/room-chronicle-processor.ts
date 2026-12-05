@@ -58,7 +58,6 @@ export class RoomChronicleProcessor {
     if (!this.configured()) throw Error("chronicle_unavailable");
     const arrivedAt = Date.now();
     const at = Math.max(arrivedAt - 180_000, Math.min(arrivedAt, message.startedAt));
-    if (getRoomChronicleDate(at) !== getRoomChronicleDate(arrivedAt)) return;
     const key = `${sessionId}:${peerId}:${chunkId}`;
     for (const [id, time] of this.seen) if (Date.now() - time > 180_000) this.seen.delete(id);
     if (this.seen.has(key)) return;
@@ -121,18 +120,14 @@ export class RoomChronicleProcessor {
     if (!batch) return;
     this.batches.delete(roomId);
     clearTimeout(batch.timer);
-    const batchDate = getRoomChronicleDate();
-    const segments = batch.segments
-      .filter((part) => {
-        if (part.expires <= Date.now() || getRoomChronicleDate(part.at) !== batchDate) return false;
-        return this.isCurrent(roomId, part);
-      })
+    const ready = batch.segments
+      .filter((part) => part.expires > Date.now() && this.isCurrent(roomId, part))
       .sort((a, b) => a.at - b.at);
     this.backlog.set(
       roomId,
-      Math.max(0, (this.backlog.get(roomId) ?? 0) - (batch.segments.length - segments.length)),
+      Math.max(0, (this.backlog.get(roomId) ?? 0) - (batch.segments.length - ready.length)),
     );
-    const first = segments[0];
+    const first = ready[0];
     if (!first) {
       const expired = batch.segments.find((part) => part.expires <= Date.now());
       if (expired) {
@@ -142,9 +137,13 @@ export class RoomChronicleProcessor {
       return;
     }
     if (this.summaries.size >= 2 || this.summaries.has(roomId)) {
-      this.defer(roomId, segments);
+      this.defer(roomId, ready);
       return;
     }
+    const date = getRoomChronicleDate(first.at);
+    const nextDay = ready.findIndex((part) => getRoomChronicleDate(part.at) !== date);
+    const segments = nextDay === -1 ? ready : ready.slice(0, nextDay);
+    if (nextDay !== -1) this.defer(roomId, ready.slice(nextDay));
     const controller = new AbortController();
     this.summaries.set(roomId, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]);
@@ -191,7 +190,7 @@ export class RoomChronicleProcessor {
       signal.throwIfAborted();
       // Authorization may have changed while the organizer or report store was pending.
       if (!segments.every((part) => this.isCurrent(roomId, part))) return;
-      const date = getRoomChronicleDate();
+      const currentDate = getRoomChronicleDate();
       const published: ChronicleEntry[] = [];
       for (const story of stories) {
         const summary = {
@@ -199,7 +198,7 @@ export class RoomChronicleProcessor {
           at: story.at,
           text: names?.size ? applyRoomMemoryNames(story.text, names).slice(0, 800) : story.text,
         };
-        if (getRoomChronicleDate(summary.at) === date) {
+        if (getRoomChronicleDate(summary.at) === currentDate) {
           this.sessions.appendSubmission(
             roomId,
             first.sessionId,

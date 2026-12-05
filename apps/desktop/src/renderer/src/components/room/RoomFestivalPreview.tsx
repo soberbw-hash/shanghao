@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Sparkles, X } from "lucide-react";
-import { getRoomChronicleDate } from "@private-voice/shared";
+import { getShanghaiCalendarDate } from "@private-voice/shared";
 import {
   RoomFestivalPreviewContext,
   useRoomFestivalPreview,
@@ -32,8 +32,8 @@ export function RoomFestivalPreviewProvider({ children }: { children: ReactNode 
 
 export function RoomFestivalPreviewControl() {
   const id = useId();
-  const [today, setToday] = useState(() => getRoomChronicleDate());
-  useVisibleInterval(() => setToday(getRoomChronicleDate()), 30_000);
+  const [today, setToday] = useState(() => getShanghaiCalendarDate());
+  useVisibleInterval(() => setToday(getShanghaiCalendarDate()), 30_000);
   return (
     <>
       <button

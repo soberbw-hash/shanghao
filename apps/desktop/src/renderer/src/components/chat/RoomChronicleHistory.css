@@ -101,6 +101,20 @@
   color: var(--dialog-muted);
 }
 
+.chronicle-history-matches {
+  margin-top: 24px;
+}
+
+.chronicle-history-matches h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--dialog-accent);
+  font-size: 14px;
+  font-weight: 650;
+}
+
 .chronicle-history-empty {
   display: grid;
   justify-items: center;

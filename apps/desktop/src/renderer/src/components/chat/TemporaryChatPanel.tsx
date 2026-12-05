@@ -116,7 +116,6 @@ export const TemporaryChatPanel = ({
   );
   const latestMessageElementRef = useRef<HTMLDivElement>(null);
   const hasDraft = chatInput.trim().length > 0;
-  useScrollEdgeFade(listRef, !alternateContentActive && messages.length > 0);
   const dragDepthRef = useRef(0);
   const previousNewestKey = useRef<string | null | undefined>(undefined);
   const [isSendingImage, setIsSendingImage] = useState(false);
@@ -212,6 +211,8 @@ export const TemporaryChatPanel = ({
     const list = listRef.current;
     if (list && newestKey) list.scrollTop = list.scrollHeight;
   }, [newestKey, listRef]);
+  // The chat pane remains mounted and visible while fading out.
+  useScrollEdgeFade(listRef, messages.length > 0);
 
   useLayoutEffect(() => {
     const previous = previousNewestKey.current;

@@ -3,8 +3,11 @@ import { dirname, join, parse } from "node:path";
 import { isCompleteRoomCommentary } from "../../shared/src/utils/daily-room-commentary";
 
 import {
+  getNextRoomChronicleDayStart,
   getRoomChronicleDate,
+  getRoomChronicleDayStart,
   isStoredRoomId,
+  matchesRoomChronicleEntryDate,
   MAX_DAILY_CHRONICLE_ENTRIES,
   ROOM_CHRONICLE_RETENTION_DAYS,
 } from "@private-voice/shared";
@@ -84,7 +87,7 @@ const isRoomId = isStoredRoomId;
 const createEmptyReport = (roomId: DailyRoomId, date: string): DailyRoomReport => ({
   schemaVersion: 1,
   revision: 0,
-  updatedAt: new Date(Date.parse(`${date}T00:00:00+08:00`)).toISOString(),
+  updatedAt: new Date(getRoomChronicleDayStart(date)).toISOString(),
   roomId,
   date,
   hadActivity: false,
@@ -201,7 +204,7 @@ const sanitizeReport = (value: unknown, roomId: DailyRoomId, date: string): Dail
     updatedAt:
       typeof source.updatedAt === "string"
         ? source.updatedAt
-        : new Date(Date.parse(`${date}T00:00:00+08:00`)).toISOString(),
+        : new Date(getRoomChronicleDayStart(date)).toISOString(),
     hadActivity: source.hadActivity === true,
     participantCount:
       participantNicknames.length ||
@@ -375,7 +378,7 @@ export class DailyRoomReportStore {
     if (!observation) return;
     const days = ((this.reports.leagueMatches ??= {})[roomId] ??= {});
     const observedDate = getShanghaiDate(observation.startedAt ?? now);
-    // A clock close to midnight can land on either day across different clients.
+    // Slight clock differences around the room's cutoff must not split a confirmed match.
     const matchingDate =
       observation.matchKey &&
       [observedDate, shiftShanghaiDate(observedDate, -1), shiftShanghaiDate(observedDate, 1)].find(
@@ -829,9 +832,7 @@ export class DailyRoomReportStore {
     if (!active) return;
     let cursor = active.startedAt;
     while (cursor < now) {
-      const date = getShanghaiDate(cursor);
-      const nextDate = shiftShanghaiDate(date, 1);
-      const segmentEnd = Math.min(now, Date.parse(`${nextDate}T00:00:00+08:00`));
+      const segmentEnd = Math.min(now, getNextRoomChronicleDayStart(cursor));
       const report = this.getMutableReport(roomId, cursor);
       const participant = this.getParticipant(report, identityId, active.nickname, cursor);
       participant.presenceDurationMs += Math.max(0, segmentEnd - cursor);
@@ -863,9 +864,7 @@ export class DailyRoomReportStore {
     if (!active) return;
     let cursor = active.startedAt;
     while (cursor < now) {
-      const date = getShanghaiDate(cursor);
-      const nextDate = shiftShanghaiDate(date, 1);
-      const segmentEnd = Math.min(now, Date.parse(`${nextDate}T00:00:00+08:00`));
+      const segmentEnd = Math.min(now, getNextRoomChronicleDayStart(cursor));
       const durationMs = Math.max(0, segmentEnd - cursor);
       const report = this.getMutableReport(roomId, cursor);
       report.screenShareDurationMs = (report.screenShareDurationMs ?? 0) + durationMs;
@@ -890,10 +889,7 @@ export class DailyRoomReportStore {
     if (!active) return;
     let cursor = active.startedAt;
     while (cursor < now) {
-      const date = getShanghaiDate(cursor);
-      const nextDate = shiftShanghaiDate(date, 1);
-      const midnight = Date.parse(`${nextDate}T00:00:00+08:00`);
-      const segmentEnd = Math.min(now, midnight);
+      const segmentEnd = Math.min(now, getNextRoomChronicleDayStart(cursor));
       const report = this.getMutableReport(roomId, cursor);
       const existing = report.gameActivities.find(
         (activity) =>
@@ -969,10 +965,7 @@ export class DailyRoomReportStore {
     if (!active?.activeSince) return;
     let cursor = active.activeSince;
     while (cursor < now) {
-      const date = getShanghaiDate(cursor);
-      const nextDate = shiftShanghaiDate(date, 1);
-      const midnight = Date.parse(`${nextDate}T00:00:00+08:00`);
-      const segmentEnd = Math.min(now, midnight);
+      const segmentEnd = Math.min(now, getNextRoomChronicleDayStart(cursor));
       const report = this.getMutableReport(roomId, cursor);
       report.activeDurationMs += Math.max(0, segmentEnd - cursor);
       report.hadActivity = true;
@@ -1106,7 +1099,7 @@ export class DailyRoomReportStore {
                 Number.isSafeInteger(entry.at) &&
                 entry.at > 0 &&
                 entry.at <= 8.64e15 &&
-                getShanghaiDate(entry.at) === date,
+                matchesRoomChronicleEntryDate(entry.at, date),
             );
             if (entries.length)
               archive[date] = [

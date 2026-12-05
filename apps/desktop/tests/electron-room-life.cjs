@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
-/* global require, __dirname, console, process, document, window, innerWidth, innerHeight, CSS, HTMLInputElement, Event, requestAnimationFrame, getComputedStyle, setTimeout */
+/* global require, __dirname, console, process, document, window, innerWidth, innerHeight, CSS, HTMLInputElement, Event, CustomEvent, MutationObserver, requestAnimationFrame, getComputedStyle, setTimeout */
 const { app, BrowserWindow } = require("electron");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
@@ -47,7 +47,8 @@ app.whenReady().then(async () => {
     await view.loadFile(path.join(outDir, "room-life.html"), {
       query: process.argv.includes("--personal-almanac")
         ? { almanac: "1", personalAlmanac: "1" }
-        : process.argv.some((arg) => ["--shared-dialogs", "--chronicle-workspace"].includes(arg)) ? { almanac: "1", dialogs: "1" }
+        : process.argv.includes("--edge-switch") ? { almanac: "1", dialogs: "1", scrollEdges: "1" }
+        : process.argv.some((arg) => ["--shared-dialogs", "--chronicle-workspace", "--match-report"].includes(arg)) ? { almanac: "1", dialogs: "1" }
         : process.argv.includes("--almanac") ? { almanac: "1" }
         : process.argv.includes("--workstation-share") ? { workstationShare: "1" }
         : process.argv.includes("--seated-restroom") ? { restroom: restroomFixture } : {},
@@ -356,6 +357,62 @@ app.whenReady().then(async () => {
       console.log(
         "Knock notice adapts to day and night, stays compact in-room, and offers a return from settings.",
       );
+      return;
+    }
+    if (process.argv.includes("--edge-switch")) {
+      await runInRoom(async () => {
+        const next = () => new Promise(requestAnimationFrame);
+        const wait = async (check) => {
+          for (let i = 0; i < 100; i++) {
+            if (check()) return;
+            await next();
+          }
+          throw Error("Chat and Chronicle scroll fixtures did not settle");
+        };
+        const selectors = ["chat", "chronicle"];
+        const lists = [
+          document.querySelector(".chat-message-list"),
+          document.querySelector(".room-chronicle-entries"),
+        ];
+        const edges = lists.map((list) => list.parentElement);
+        const hasBoth = (edge) =>
+          edge.hasAttribute("data-content-above") && edge.hasAttribute("data-content-below");
+        await wait(() => lists.every((list) => list.scrollHeight > list.clientHeight + 64));
+        for (const list of lists) list.scrollTop = (list.scrollHeight - list.clientHeight) / 2;
+        await wait(() => edges.every(hasBoth));
+        const positions = lists.map((list) => list.scrollTop);
+        for (const phase of ["day", "night"]) {
+          window.dispatchEvent(new CustomEvent("fixture-day-weather", { detail: { scene: "clear", phase } }));
+          await wait(() => document.querySelector(".weather-room-phase-" + phase));
+          const mutations = [];
+          const recorder = new MutationObserver((changes) => mutations.push(...changes));
+          for (const edge of edges) recorder.observe(edge, {
+            attributes: true,
+            attributeFilter: ["data-content-above", "data-content-below"],
+          });
+          for (let step = 0; step < 6; step++) {
+            const page = selectors[(step + 1) % 2];
+            document.querySelector("#room-life-tab-" + page).click();
+            for (let frame = 0; frame < 4; frame++) {
+              await next();
+              if (!edges.every(hasBoth)) throw Error("Edge mask disappeared during page fade");
+              for (const edge of edges) {
+                if (!["::before", "::after"].every((side) =>
+                  getComputedStyle(edge, side).backdropFilter.includes("blur")))
+                  throw Error("Edge blur disappeared in " + phase);
+              }
+            }
+          }
+          recorder.disconnect();
+          if (mutations.length) throw Error("Switching reconfigured the edge masks");
+          if (lists.some((list, i) => Math.abs(list.scrollTop - positions[i]) > 1))
+            throw Error("Page switch changed a list scroll position");
+        }
+        lists[0].scrollTop = 0;
+        await wait(() => !edges[0].hasAttribute("data-content-above") &&
+          edges[0].hasAttribute("data-content-below"));
+      });
+      console.log("Chat and Chronicle retain both edge blurs through rapid day/night switches and still respond to scrolling.");
       return;
     }
     if (process.argv.includes("--chronicle-workspace")) {
@@ -1176,16 +1233,28 @@ app.whenReady().then(async () => {
         };
         (await waitFor('[aria-label^="打开回忆柜"]')).click();
         (await waitFor('[aria-label="最近回顾"] button')).click();
-        const matches = await waitFor('section[aria-labelledby="daily-room-matches-title"]');
+        const recap = await waitFor('.daily-report-dialog:modal');
+        if (!recap.textContent.includes('房间概况') || !recap.textContent.includes('大家先调好语音') ||
+            recap.textContent.includes('对局记录') || recap.textContent.includes('20:11'))
+          throw Error('the recap must stay focused on the overview');
+        recap.querySelector('[data-dialog-close]').click();
+        for (let i = 0; recap.open && i < 100; i++)
+          await new Promise(resolve => setTimeout(resolve, 20));
+        (await waitFor('#room-life-tab-chronicle')).click();
+        (await waitFor('.chronicle-history-trigger')).click();
+        (await waitFor('.chronicle-history-days li:nth-child(2) button')).click();
+        const matches = await waitFor('.chronicle-history-matches');
+        if (!document.querySelector('.room-chronicle-history').textContent.includes('04:30'))
+          throw Error('history shows the day boundary');
         const [one, two] = [...matches.querySelectorAll('li')].map(item => item.textContent);
-        if (!one.includes('20:11 开打') || !one.includes('我、朋友 · 同一局'))
+        if (!one.includes('20:11') || !one.includes('开打') || !one.includes('我、朋友 · 同一局'))
           throw Error('confirmed match should show start time and participants');
-        if (!two.includes('21:30 检测到对局') || /开打|同一局|可能|未确认/.test(two))
+        if (!two.includes('21:30') || !two.includes('检测到对局') || /开打|同一局|可能|未确认/.test(two))
           throw Error('an individual observation should show no guess or fake start time');
       })()`);
       await delay(450);
       await capture("room-match-report");
-      console.log("Room recap shows the actual start and marks only confirmed matches");
+      console.log("Room recap stays compact; historical Chronicle shows the cutoff and confirmed matches");
       return;
     }
     if (process.argv.includes("--personal-almanac")) {
