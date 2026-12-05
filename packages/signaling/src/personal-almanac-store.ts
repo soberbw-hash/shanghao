@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  getRoomChronicleDate,
+  getShanghaiCalendarDate,
   parsePersonalAlmanacProfile,
   type PersonalAlmanacProfile,
   type PersonalAlmanacSign,
@@ -70,7 +70,7 @@ export class PersonalAlmanacStore {
   ): Promise<PersonalAlmanacState> {
     const key = createHash("sha256").update(userId).digest("hex");
     const path = join(this.directory, `${key}.json`);
-    const date = getRoomChronicleDate(now);
+    const date = getShanghaiCalendarDate(now);
     const year = Number(date.slice(0, 4));
     const task = (this.pending.get(key) ?? Promise.resolve())
       .catch(() => undefined)

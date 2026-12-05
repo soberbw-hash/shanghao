@@ -228,11 +228,11 @@ test("real signaling chronicle controls stay within the joined room", async () =
 });
 
 test(
-  "a fresh join receives only its own persisted day and sees the midnight reset without leaving",
+  "a fresh join receives only its own persisted day and sees the 04:30 reset without leaving",
   { timeout: 8_000 },
   async (t) => {
-    const before = Date.parse("2026-11-20T23:59:58+08:00");
-    const midnight = Date.parse("2026-11-21T00:00:00+08:00");
+    const before = Date.parse("2026-11-21T04:29:58+08:00");
+    const cutoff = Date.parse("2026-11-21T04:30:00+08:00");
     t.mock.timers.enable({ apis: ["Date"], now: before });
     const directory = await mkdtemp(path.join(os.tmpdir(), "chronicle-today-"));
     t.after(() => rm(directory, { recursive: true, force: true }));
@@ -364,7 +364,7 @@ test(
       sendArchive(side.socket, "side", "side-list");
       assert.deepEqual((await other).dates, [{ date: "2026-11-20", count: 1 }]);
       const rollover = receive(main.socket, "chronicle_history");
-      t.mock.timers.setTime(midnight);
+      t.mock.timers.setTime(cutoff);
       assert.deepEqual(await rollover, {
         type: "chronicle_history",
         roomId: "main",

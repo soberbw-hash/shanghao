@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { RoomChronicleProcessor } from "../../../packages/signaling/src/room-chronicle-processor";
 import { RoomChronicleSessions } from "../../../packages/signaling/src/room-chronicle-sessions";
+import { DailyRoomReportStore } from "../../../packages/signaling/src/daily-room-report-store";
 import { selectChronicleGameHint } from "../../../packages/signaling/src/room-chronicle-game-hint";
 import {
   isSignalEnvelope,
@@ -28,6 +29,51 @@ const setup = () => {
   sessions.participate("main", id, "b", true);
   return { sessions, id };
 };
+
+test("audio arriving across 04:30 is saved to the date it started without mixing the two days", async (t) => {
+  const cutoff = Date.parse("2026-11-21T04:30:00+08:00");
+  t.mock.timers.enable({ apis: ["Date"], now: cutoff + 10_000 });
+  const { sessions, id } = setup();
+  const reports = await DailyRoomReportStore.create();
+  const prompts: string[] = [];
+  const processor = new RoomChronicleProcessor(
+    sessions,
+    {
+      isConfigured: () => true,
+      transcribe: async () => ({ text: "只是一段合成对话", modelName: "fixture" }),
+    },
+    {
+      isConfigured: () => true,
+      execute: async ({ prompt }) => {
+        prompts.push(prompt);
+        return '{"text":"队友确认了这一局的开打时间。"}';
+      },
+    },
+    () => undefined,
+    5,
+    Promise.resolve(reports),
+  );
+  try {
+    await processor.submit({ ...part(id), startedAt: cutoff - 1000 }, "旧的一天");
+    await processor.submit({ ...part(id, "b"), startedAt: cutoff }, "新的一天");
+    for (let tries = 0; prompts.length < 2 && tries < 300; tries++) await delay(10);
+    assert.equal(prompts.length, 2);
+    assert.doesNotMatch(prompts[0]!, /新的一天/);
+    assert.doesNotMatch(prompts[1]!, /旧的一天/);
+    assert.deepEqual(
+      reports
+        .getChronicleDay("main", cutoff + 10_000, "2026-11-20")
+        .entries.map((entry) => entry.at),
+      [cutoff - 1000],
+    );
+    assert.deepEqual(
+      sessions.read("main", id, "a").map((entry) => entry.at),
+      [cutoff],
+    );
+  } finally {
+    processor.dispose();
+  }
+});
 
 async function until(predicate: () => boolean, timeout = 2000) {
   const end = Date.now() + timeout;

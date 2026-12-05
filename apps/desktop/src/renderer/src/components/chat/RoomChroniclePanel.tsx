@@ -176,7 +176,12 @@ export function RoomChroniclePanel({
         <div className="room-chronicle-toolbar" aria-label="纪事操作">
           {replayControl}
           {transport && message?.archiveAvailable ? (
-            <RoomChronicleHistory key={room.roomId} transport={transport} names={names} />
+            <RoomChronicleHistory
+              roomId={room.roomId}
+              key={room.roomId}
+              transport={transport}
+              names={names}
+            />
           ) : null}
           <RoomChronicleExport
             key={room.roomId}

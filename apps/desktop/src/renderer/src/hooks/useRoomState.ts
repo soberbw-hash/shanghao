@@ -670,7 +670,11 @@ export const useRoomState = () => {
         if (isCurrentSession())
           useDailyRoomReportStore.getState().setReports(targetRoomId, reports);
       },
-      ...roomLiveStateCallbacks(isCurrentSession),
+      ...roomLiveStateCallbacks(isCurrentSession, () => {
+        const client = activeClientRef.current;
+        if (client && !temporary)
+          loadCurrentRoomReports(client, channelId, () => activeClientRef.current);
+      }),
       onRoomCollection: (items, replace) => {
         if (!isCurrentSession()) return;
         if (replace) setCollectionItems(items);

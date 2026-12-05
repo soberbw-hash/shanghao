@@ -117,7 +117,7 @@ export interface ChronicleStateMessage extends BaseMessage {
 export interface ChronicleHistoryMessage extends BaseMessage, RoomChronicleDay {
   type: "chronicle_history";
   roomId: string;
-  /** First page after joining, or a reset at the server's midnight boundary. */
+  /** First page after joining, or a reset at the server's 04:30 Shanghai cutoff. */
   replace?: true;
 }
 export interface ChronicleArchiveRequest extends BaseMessage {

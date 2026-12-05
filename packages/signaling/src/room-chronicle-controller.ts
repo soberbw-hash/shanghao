@@ -9,7 +9,9 @@ import type {
 } from "./protocol";
 import type { WebSocket } from "ws";
 import {
+  getNextRoomChronicleDayStart,
   getRoomChronicleDate,
+  getShanghaiCalendarDate,
   ROOM_CHRONICLE_PAGE_SIZE,
   ROOM_CHRONICLE_SOLO_GRACE_MS,
 } from "@private-voice/shared";
@@ -233,7 +235,7 @@ export class RoomChronicleController {
         .filter((day) => day.date >= cutoff)
         .map((day) => history.store.getChronicleDay(roomId, now, day.date));
       const advice = roomChronicleAdvice(
-        getRoomChronicleDate(now),
+        getShanghaiCalendarDate(now),
         recent,
         history.store.getRecentChronicleGames(roomId, now),
       );
@@ -267,7 +269,7 @@ export class RoomChronicleController {
     const history = this.history;
     if (!history) return;
     const now = Date.now();
-    const next = Date.parse(`${shiftShanghaiDate(getRoomChronicleDate(now), 1)}T00:00:00+08:00`);
+    const next = getNextRoomChronicleDayStart(now);
     this.chronicleRolloverTimer = setTimeout(
       () => {
         const cutoff = Date.now();

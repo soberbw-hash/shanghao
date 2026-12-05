@@ -3,7 +3,7 @@ import { Copy } from "lucide-react";
 import {
   getPersonalAlmanacLifeNumber,
   getPersonalAlmanacStarSign,
-  getRoomChronicleDate,
+  getShanghaiCalendarDate,
   parsePersonalAlmanacProfile,
   type PersonalAlmanacProfile,
   type PersonalAlmanacState,
@@ -36,7 +36,7 @@ function PersonalAlmanacForm({
   const [day, setDay] = useState(profile.birthday?.slice(3) ?? "");
   const [year, setYear] = useState(profile.birthYear?.toString() ?? "");
   const [error, setError] = useState("");
-  const currentYear = Number(getRoomChronicleDate().slice(0, 4));
+  const currentYear = Number(getShanghaiCalendarDate().slice(0, 4));
   const birthDetails = {
     birthday: month && day ? `${month}-${day}` : undefined,
     birthYear: year ? Number(year) : undefined,
@@ -377,8 +377,8 @@ export function PersonalAlmanacSettings({
   onDismiss: () => void;
   profileEditor: ReactNode;
 }) {
-  const [date, setDate] = useState(() => getRoomChronicleDate());
-  useVisibleInterval(() => setDate(getRoomChronicleDate()), 30_000);
+  const [date, setDate] = useState(() => getShanghaiCalendarDate());
+  useVisibleInterval(() => setDate(getShanghaiCalendarDate()), 30_000);
   const controls = usePersonalAlmanac(userId, true, date);
   const { state, busy } = controls;
   const profile = state?.profile;

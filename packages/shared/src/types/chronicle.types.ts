@@ -17,7 +17,23 @@ const chronicleDateFormat = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-export const getRoomChronicleDate = (at = Date.now()): string => chronicleDateFormat.format(at);
+const CHRONICLE_DAY_START_MS = (4 * 60 + 30) * 60_000;
+const DAY_MS = 86_400_000;
+
+export const getShanghaiCalendarDate = (at = Date.now()): string => chronicleDateFormat.format(at);
+
+export const getRoomChronicleDate = (at = Date.now()): string =>
+  getShanghaiCalendarDate(at - CHRONICLE_DAY_START_MS);
+
+export const getRoomChronicleDayStart = (date: string): number =>
+  Date.parse(`${date}T04:30:00+08:00`);
+
+export const getNextRoomChronicleDayStart = (at = Date.now()): number =>
+  getRoomChronicleDayStart(getRoomChronicleDate(at)) + DAY_MS;
+
+/** Accept calendar-day archives from earlier relays during the release transition. */
+export const matchesRoomChronicleEntryDate = (at: number, date: string): boolean =>
+  getRoomChronicleDate(at) === date || getShanghaiCalendarDate(at) === date;
 
 export interface RoomChronicleDay {
   date: string;

@@ -4,7 +4,7 @@ import { Play } from "lucide-react";
 import foregroundLeaves from "../../assets/scenes/shanghao-room/foreground-leaves-v2.png";
 
 import {
-  getRoomChronicleDate,
+  getShanghaiCalendarDate,
   type BuiltInAvatarId,
   type ActiveQuickMusic,
   type MemberActivity,
@@ -362,7 +362,7 @@ const TeamIslandScene = ({
     festival === "laba" || festival === "spring-festival" || festival === "halloween";
   const servedDesks = new Set<SceneZoneId>();
   if (hasPairedDeskProps) {
-    const date = festivalPreview?.preview?.date ?? getRoomChronicleDate();
+    const date = festivalPreview?.preview?.date ?? getShanghaiCalendarDate();
     const rotation = Math.floor(Date.parse(date) / 86_400_000) % seatSlots.length;
     const ordered = [...seatSlots.slice(rotation), ...seatSlots.slice(0, rotation)];
     const occupied = ordered.filter(({ id }) => settledMemberBySeat.has(id));

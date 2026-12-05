@@ -47,7 +47,7 @@ app.whenReady().then(async () => {
     await view.loadFile(path.join(outDir, "room-life.html"), {
       query: process.argv.includes("--personal-almanac")
         ? { almanac: "1", personalAlmanac: "1" }
-        : process.argv.some((arg) => ["--shared-dialogs", "--chronicle-workspace"].includes(arg)) ? { almanac: "1", dialogs: "1" }
+        : process.argv.some((arg) => ["--shared-dialogs", "--chronicle-workspace", "--match-report"].includes(arg)) ? { almanac: "1", dialogs: "1" }
         : process.argv.includes("--almanac") ? { almanac: "1" }
         : process.argv.includes("--workstation-share") ? { workstationShare: "1" }
         : process.argv.includes("--seated-restroom") ? { restroom: restroomFixture } : {},
@@ -1176,16 +1176,28 @@ app.whenReady().then(async () => {
         };
         (await waitFor('[aria-label^="打开回忆柜"]')).click();
         (await waitFor('[aria-label="最近回顾"] button')).click();
-        const matches = await waitFor('section[aria-labelledby="daily-room-matches-title"]');
+        const recap = await waitFor('.daily-report-dialog:modal');
+        if (!recap.textContent.includes('房间概况') || !recap.textContent.includes('大家先调好语音') ||
+            recap.textContent.includes('对局记录') || recap.textContent.includes('20:11'))
+          throw Error('the recap must stay focused on the overview');
+        recap.querySelector('[data-dialog-close]').click();
+        for (let i = 0; recap.open && i < 100; i++)
+          await new Promise(resolve => setTimeout(resolve, 20));
+        (await waitFor('#room-life-tab-chronicle')).click();
+        (await waitFor('.chronicle-history-trigger')).click();
+        (await waitFor('.chronicle-history-days li:nth-child(2) button')).click();
+        const matches = await waitFor('.chronicle-history-matches');
+        if (!document.querySelector('.room-chronicle-history').textContent.includes('04:30'))
+          throw Error('history shows the day boundary');
         const [one, two] = [...matches.querySelectorAll('li')].map(item => item.textContent);
-        if (!one.includes('20:11 开打') || !one.includes('我、朋友 · 同一局'))
+        if (!one.includes('20:11') || !one.includes('开打') || !one.includes('我、朋友 · 同一局'))
           throw Error('confirmed match should show start time and participants');
-        if (!two.includes('21:30 检测到对局') || /开打|同一局|可能|未确认/.test(two))
+        if (!two.includes('21:30') || !two.includes('检测到对局') || /开打|同一局|可能|未确认/.test(two))
           throw Error('an individual observation should show no guess or fake start time');
       })()`);
       await delay(450);
       await capture("room-match-report");
-      console.log("Room recap shows the actual start and marks only confirmed matches");
+      console.log("Room recap stays compact; historical Chronicle shows the cutoff and confirmed matches");
       return;
     }
     if (process.argv.includes("--personal-almanac")) {

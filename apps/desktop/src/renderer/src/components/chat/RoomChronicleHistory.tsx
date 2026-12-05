@@ -1,11 +1,15 @@
 import { useEffect, useId, useState } from "react";
-import { ArrowLeft, CalendarDays, ChevronRight, History } from "lucide-react";
+import { ArrowLeft, CalendarDays, ChevronRight, Gamepad2, History } from "lucide-react";
 import {
   applyRoomMemoryNames,
+  getRoomChronicleDate,
+  ROOM_CHRONICLE_RETENTION_DAYS,
+  type DailyRoomGameMatch,
   type RoomChronicleDateSummary,
   type RoomChronicleDay,
 } from "@private-voice/shared";
 import type { RoomChronicleClient } from "../../features/room/RoomChronicleClient";
+import { useDailyRoomReportStore } from "../../store/dailyRoomReportStore";
 import { AppDialog, DialogPending } from "../base/AppDialog";
 import { DialogCloseButton } from "../base/DialogCloseButton";
 import { Button } from "../base/Button";
@@ -15,12 +19,31 @@ const shanghaiTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
   hour: "2-digit",
   minute: "2-digit",
+  hourCycle: "h23",
 });
 
+const validTime = (value: unknown) =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value < 1e14;
+
+function validMatch(row: DailyRoomGameMatch): boolean {
+  return Boolean(
+    row &&
+    row.gameName === "英雄联盟" &&
+    validTime(row.observedAt) &&
+    (row.mode === undefined || typeof row.mode === "string") &&
+    (row.startedAt === undefined || validTime(row.startedAt)) &&
+    Array.isArray(row.participantNicknames) &&
+    row.participantNicknames.every((name) => typeof name === "string") &&
+    typeof row.sameMatch === "boolean",
+  );
+}
+
 export function RoomChronicleHistory({
+  roomId,
   transport,
   names,
 }: {
+  roomId: string;
   transport: RoomChronicleClient;
   names: ReadonlyMap<string, string>;
 }) {
@@ -31,13 +54,14 @@ export function RoomChronicleHistory({
   const [date, setDate] = useState("");
   const [day, setDay] = useState<RoomChronicleDay>();
   const [error, setError] = useState("");
+  const reports = useDailyRoomReportStore((state) => state.reports[roomId]);
   useEffect(() => {
     if (!open || index) return;
     let current = true;
     void transport
       .readArchive()
       .then(({ dates = [] }) => {
-        if (current) setIndex([...dates].sort((a, b) => b.date.localeCompare(a.date)));
+        if (current) setIndex(dates);
       })
       .catch(() => {
         if (current) setError("历史纪事暂时加载不了");
@@ -69,6 +93,19 @@ export function RoomChronicleHistory({
     setDate(next);
   };
   const entries = day?.date === date ? day.entries : undefined;
+  const today = getRoomChronicleDate();
+  const oldest = getRoomChronicleDate(
+    Date.now() - (ROOM_CHRONICLE_RETENTION_DAYS - 1) * 86_400_000,
+  );
+  const matchesByDate = new Map<string, DailyRoomGameMatch[]>();
+  for (const report of reports ?? []) {
+    if (report.date < oldest || report.date > today || !Array.isArray(report.gameMatches)) continue;
+    const matches = report.gameMatches.filter(validMatch);
+    if (matches.length > 0) matchesByDate.set(report.date, matches);
+  }
+  const entryCounts = new Map(index?.map((item) => [item.date, item.count]));
+  const dates = [...new Set([...entryCounts.keys(), ...matchesByDate.keys()])].sort().reverse();
+  const gameMatches = matchesByDate.get(date);
   return (
     <>
       <button
@@ -98,7 +135,9 @@ export function RoomChronicleHistory({
               </button>
             )}
             <h2 id={id}>{date || "历史纪事"}</h2>
-            <p className="app-dialog-muted">{date ? "北京时间" : "本房间最近 30 天 · 北京时间"}</p>
+            <p className="app-dialog-muted">
+              {date ? "北京时间 04:30 换日" : "本房间最近 30 天 · 北京时间 04:30 换日"}
+            </p>
           </div>
           <DialogCloseButton label="关闭历史纪事" onClick={() => setOpen(false)} />
         </header>
@@ -119,30 +158,66 @@ export function RoomChronicleHistory({
           ) : !index || (date && !entries) ? (
             <DialogPending label="正在加载历史纪事…" />
           ) : date ? (
-            entries?.length ? (
-              <ol className="chronicle-history-timeline">
-                {[...entries]
-                  .sort((a, b) => a.at - b.at)
-                  .map((entry) => (
-                    <li key={entry.id}>
-                      <time dateTime={new Date(entry.at).toISOString()}>
-                        {shanghaiTime.format(entry.at)}
-                      </time>
-                      <p>{applyRoomMemoryNames(entry.text, names)}</p>
-                    </li>
-                  ))}
-              </ol>
+            entries?.length || gameMatches ? (
+              <>
+                {!!entries?.length && (
+                  <ol className="chronicle-history-timeline">
+                    {[...entries]
+                      .sort((a, b) => a.at - b.at)
+                      .map((entry) => (
+                        <li key={entry.id}>
+                          <time dateTime={new Date(entry.at).toISOString()}>
+                            {shanghaiTime.format(entry.at)}
+                          </time>
+                          <p>{applyRoomMemoryNames(entry.text, names)}</p>
+                        </li>
+                      ))}
+                  </ol>
+                )}
+                {gameMatches && (
+                  <section className="chronicle-history-matches" aria-label="对局记录">
+                    <h3>
+                      <Gamepad2 size={17} aria-hidden="true" /> 对局记录
+                    </h3>
+                    <ol className="chronicle-history-timeline">
+                      {gameMatches.map((match, index) => {
+                        const at = match.startedAt ?? match.observedAt;
+                        return (
+                          <li key={`${match.observedAt}:${index}`}>
+                            <time dateTime={new Date(at).toISOString()}>
+                              {shanghaiTime.format(at)}
+                            </time>
+                            <div>
+                              <strong>
+                                {match.startedAt === undefined ? "检测到对局" : "开打"} ·{" "}
+                                {match.gameName}
+                                {match.mode ? ` · ${match.mode}` : ""}
+                              </strong>
+                              <p>
+                                {match.participantNicknames.join("、")}
+                                {match.sameMatch && " · 同一局"}
+                              </p>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </section>
+                )}
+              </>
             ) : (
               <p className="chronicle-history-empty">这一天还没有纪事。</p>
             )
-          ) : index.length ? (
+          ) : dates.length ? (
             <ul className="chronicle-history-days">
-              {index.map((item) => (
-                <li key={item.date}>
-                  <button type="button" onClick={() => select(item.date)}>
+              {dates.map((day) => (
+                <li key={day}>
+                  <button type="button" onClick={() => select(day)}>
                     <CalendarDays size={17} aria-hidden="true" />
-                    <time dateTime={item.date}>{item.date}</time>
-                    <span className="app-dialog-muted">{item.count} 条</span>
+                    <time dateTime={day}>{day}</time>
+                    <span className="app-dialog-muted">
+                      {entryCounts.has(day) ? `${entryCounts.get(day)} 条` : "对局记录"}
+                    </span>
                     <ChevronRight size={16} aria-hidden="true" />
                   </button>
                 </li>

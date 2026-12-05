@@ -70,7 +70,7 @@ test("legacy chronicle recaps remain readable after migrating and compacting the
   const file = path.join(directory, "daily.json");
   const date = "2026-11-20";
   const current = at("2026-11-21T09:00:00");
-  const createdAt = new Date(at("2026-11-20T20:00:00")).toISOString();
+  const createdAt = new Date(at("2026-11-20T03:00:00")).toISOString();
   const chronicleRecaps = Array.from({ length: 70 }, (_, i) => ({
     id: `saved-${i}`,
     createdAt,
@@ -113,7 +113,7 @@ test("the room game library survives daily pruning, midnight, and a server resta
   );
   assert.deepEqual(loaded.getGameLibrary("main", "", now).games, [
     { name: "CS2", firstPlayedDate: "2026-09-10", lastPlayedDate: "2026-09-10" },
-    { name: "英雄联盟", firstPlayedDate: "2026-08-01", lastPlayedDate: "2026-08-02" },
+    { name: "英雄联盟", firstPlayedDate: "2026-08-01", lastPlayedDate: "2026-08-01" },
   ]);
   assert.deepEqual(
     loaded.getGameLibrary("side", "", now).games.map(({ name }) => name),
@@ -284,14 +284,18 @@ test("daily report deduplicates the same visible nickname and persists one share
   }
 });
 
-test("cross-midnight sessions are split in Shanghai time without a fake leave", async () => {
+test("room presence continues through midnight and splits at 04:30 Shanghai time", async () => {
   const store = await DailyRoomReportStore.create();
   store.recordJoin("main", "profile-a", "小明", 1, at("2026-08-10T23:00:00"));
-  store.recordLeave("main", "profile-a", "小明", 0, at("2026-08-11T02:00:00"));
+  assert.equal(store.getHistory("main", at("2026-08-11T04:29:59")).length, 0);
+  const atCutoff = store.getHistory("main", at("2026-08-11T04:30:00"));
+  assert.equal(atCutoff[0]?.date, "2026-08-10");
+  assert.equal(atCutoff[0]?.activeDurationMs, 5.5 * 60 * 60 * 1_000);
+  store.recordLeave("main", "profile-a", "小明", 0, at("2026-08-11T06:30:00"));
   const history = store.getHistory("main", at("2026-08-12T12:00:00"));
   const secondDay = history.find((report) => report.date === "2026-08-11");
   const firstDay = history.find((report) => report.date === "2026-08-10");
-  assert.equal(firstDay?.activeDurationMs, 60 * 60 * 1_000);
+  assert.equal(firstDay?.activeDurationMs, 5.5 * 60 * 60 * 1_000);
   assert.equal(secondDay?.activeDurationMs, 2 * 60 * 60 * 1_000);
   assert.equal(firstDay?.participantCount, 1);
   assert.equal(secondDay?.participantCount, 1);
@@ -324,19 +328,19 @@ test("stable profile identity deduplicates nickname changes and game players acr
   }
 });
 
-test("game activity records each friend, game duration, switching, and Shanghai midnight", async () => {
+test("game activity uses the same 04:30 boundary as room presence", async () => {
   const store = await DailyRoomReportStore.create();
   store.recordJoin("main", "profile-gramps", "gramps", 1, at("2026-08-10T22:30:00"));
   store.recordGame("main", "profile-gramps", "gramps", "三角洲行动", at("2026-08-10T23:00:00"));
-  store.recordGame("main", "profile-gramps", "gramps", "英雄联盟", at("2026-08-11T01:00:00"));
-  store.recordGame("main", "profile-gramps", "gramps", undefined, at("2026-08-11T01:30:00"));
-  store.recordLeave("main", "profile-gramps", "gramps", 0, at("2026-08-11T01:31:00"));
+  store.recordGame("main", "profile-gramps", "gramps", "英雄联盟", at("2026-08-11T05:30:00"));
+  store.recordGame("main", "profile-gramps", "gramps", undefined, at("2026-08-11T06:00:00"));
+  store.recordLeave("main", "profile-gramps", "gramps", 0, at("2026-08-11T06:01:00"));
 
   const history = store.getHistory("main", at("2026-08-12T12:00:00"));
   const august10 = history.find((report) => report.date === "2026-08-10");
   const august11 = history.find((report) => report.date === "2026-08-11");
   assert.deepEqual(august10?.gameActivities, [
-    { nickname: "gramps", gameName: "三角洲行动", durationMs: 60 * 60 * 1_000 },
+    { nickname: "gramps", gameName: "三角洲行动", durationMs: 5.5 * 60 * 60 * 1_000 },
   ]);
   assert.deepEqual(august11?.gameActivities, [
     { nickname: "gramps", gameName: "三角洲行动", durationMs: 60 * 60 * 1_000 },
