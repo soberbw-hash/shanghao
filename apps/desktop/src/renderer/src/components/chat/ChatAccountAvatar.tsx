@@ -11,7 +11,15 @@ import { AccountAvatar } from "../account/AccountAvatar";
 import { AssistantBotAvatar } from "../room/AssistantBotAvatar";
 import { isGameAssistantMessage } from "../../features/chat/gameAssistantMessage";
 
-export const ChatAccountAvatar = ({ message }: { message: ChatMessage }) => {
+export type OpenChatAvatar = (source: string, name: string, origin: HTMLButtonElement) => void;
+
+export const ChatAccountAvatar = ({
+  message,
+  onPreview,
+}: {
+  message: ChatMessage;
+  onPreview: OpenChatAvatar;
+}) => {
   // A primitive selector ignores speaking/latency updates and follows account-photo changes.
   const currentAvatar = useRoomStore((state) => {
     const member = state.room.members.find(
@@ -57,23 +65,36 @@ export const ChatAccountAvatar = ({ message }: { message: ChatMessage }) => {
         <AssistantBotAvatar mood="idle" size={28} />
       </span>
     );
+  const source =
+    localPortrait ||
+    currentAvatar ||
+    accountAvatarPresetSource(
+      localPresetId ||
+        (isAccountAvatarPresetId(localSettingPresetId) ? localSettingPresetId : undefined),
+    ) ||
+    message.avatarUrl ||
+    accountAvatarPresetSource(message.accountAvatarPresetId) ||
+    message.avatarDataUrl ||
+    fallbackSrc;
+  const avatarClass = "chat-message-avatar mt-0.5 h-7 w-7 shrink-0 rounded-[10px]";
+  if (!source) return <AccountAvatar name={message.nickname} className={avatarClass} />;
   return (
-    <AccountAvatar
-      name={message.nickname}
-      src={
-        localPortrait ||
-        currentAvatar ||
-        accountAvatarPresetSource(
-          localPresetId ||
-            (isAccountAvatarPresetId(localSettingPresetId) ? localSettingPresetId : undefined),
-        ) ||
-        message.avatarUrl ||
-        accountAvatarPresetSource(message.accountAvatarPresetId) ||
-        message.avatarDataUrl ||
-        fallbackSrc
-      }
-      fallbackSrc={fallbackSrc}
-      className="chat-message-avatar mt-0.5 h-7 w-7 shrink-0 rounded-[10px]"
-    />
+    <button
+      type="button"
+      className={`${avatarClass} cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3d8ee6]`}
+      aria-haspopup="dialog"
+      aria-label={`查看 ${message.nickname} 的头像`}
+      onClick={(event) => {
+        const image = event.currentTarget.querySelector("img");
+        if (image) onPreview(image.currentSrc || image.src, message.nickname, event.currentTarget);
+      }}
+    >
+      <AccountAvatar
+        name={message.nickname}
+        src={source}
+        fallbackSrc={fallbackSrc}
+        className="size-full rounded-[inherit]"
+      />
+    </button>
   );
 };

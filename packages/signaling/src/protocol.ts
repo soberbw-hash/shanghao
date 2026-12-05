@@ -17,6 +17,7 @@ import {
   isAllowedNickname,
   isBuiltInAvatarId,
   isGameSessionActivity,
+  isLeagueChampionName,
   isGameMatchKey,
   isAsrGameLexiconEntry,
   type AsrGameLexiconEntry,
@@ -304,6 +305,7 @@ export interface MemberStateMessage extends BaseMessage {
   gameSession?: import("@private-voice/shared").GameSessionActivity | null;
   /** Optional evidence for the relay. Never broadcast as peer presence. */
   gameMatchKey?: string;
+  gameChampionName?: string | null;
   musicActivity?: MusicActivity | null;
   nickname?: string;
   avatarDataUrl?: string;
@@ -845,6 +847,9 @@ export const isSignalEnvelope = (value: unknown): value is SignalEnvelope => {
           value.gameSession === null ||
           isGameSessionActivity(value.gameSession)) &&
         (value.gameMatchKey === undefined || isGameMatchKey(value.gameMatchKey)) &&
+        (value.gameChampionName === undefined ||
+          value.gameChampionName === null ||
+          isLeagueChampionName(value.gameChampionName)) &&
         (value.gameIconDataUrl === undefined ||
           value.gameIconDataUrl === null ||
           isActivityIconDataUrl(value.gameIconDataUrl)) &&

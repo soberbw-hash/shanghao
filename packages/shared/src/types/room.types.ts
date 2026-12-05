@@ -124,6 +124,7 @@ export interface RoomMember {
   gameName?: string;
   gameIconDataUrl?: string;
   gameSession?: import("./game-session.types").GameSessionActivity;
+  gameChampionName?: string;
   musicActivity?: MusicActivity;
   latencyMs?: number;
   presenceState: MemberPresenceState;

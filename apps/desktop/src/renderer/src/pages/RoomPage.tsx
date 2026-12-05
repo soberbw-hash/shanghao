@@ -25,9 +25,11 @@ import {
 import { RoomChatPanel } from "../components/chat/RoomChatPanel";
 import { TopStatusBar } from "../components/layout/TopStatusBar";
 import { RoomSwitchDialog } from "../components/room/RoomSwitchDialog";
-import { registerRoomRecordingFinalizer } from "../features/recording/roomRecordingOwnership";
+import {
+  registerRoomRecordingFinalizer,
+  type RoomRecordingDisposition,
+} from "../features/recording/roomRecordingOwnership";
 import { RoomDock } from "../components/room/RoomDock";
-import { RoomLeaveTransition } from "../components/room/RoomLeaveTransition";
 import { RoomAskDialog } from "../components/room/RoomAskDialog";
 import { CollectionDialog, ScreenSourcePicker } from "../components/room/RoomOverlays";
 import { useScreenSourcePicker } from "../features/screen-share/useScreenSourcePicker";
@@ -81,6 +83,7 @@ import {
 } from "../features/voice-scene/roomGestures";
 export const RoomPage = () => {
   const [roomPickerOpen, setRoomPickerOpen] = useState(false);
+  const [screenShareWatchRequest, setScreenShareWatchRequest] = useState<{ peerId: string }>();
   const pendingInvite = useAppStore((state) => state.pendingRoomInvite);
   const switchAfterRecordingRef = useRef<string | undefined>(undefined);
   const {
@@ -356,8 +359,10 @@ export const RoomPage = () => {
     if (recordingSpeakingTimelineRef.current === speakingTimeline)
       recordingSpeakingTimelineRef.current = [];
   };
-  const finishOwnedRecordingRef = useRef<() => Promise<void>>(async () => {});
-  finishOwnedRecordingRef.current = async () => {
+  const finishOwnedRecordingRef = useRef<(disposition: RoomRecordingDisposition) => Promise<void>>(
+    async () => {},
+  );
+  finishOwnedRecordingRef.current = async (disposition) => {
     const status = useRecordingStore.getState().status;
     if (
       ![RecordingState.Recording, RecordingState.Stopping, RecordingState.Saving].includes(
@@ -365,13 +370,19 @@ export const RoomPage = () => {
       )
     )
       return;
-    const result = await stopRecording();
-    await finishSavedRecording(result, useRecordingStore.getState().markers);
+    if (disposition === "discard" && status.state === RecordingState.Recording) {
+      await discardRecording();
+    } else {
+      const markers = useRecordingStore.getState().markers;
+      const result = await stopRecording();
+      await finishSavedRecording(result, markers);
+    }
     clearRecordingMarkers();
     resetRecordingStatus();
   };
   useEffect(
-    () => registerRoomRecordingFinalizer(room.roomId, () => finishOwnedRecordingRef.current()),
+    () =>
+      registerRoomRecordingFinalizer((disposition) => finishOwnedRecordingRef.current(disposition)),
     [room.roomId],
   );
   const screenSharingPeerIds = useMemo(
@@ -458,7 +469,7 @@ export const RoomPage = () => {
     source: recordingSource,
     startRecording,
     clearRecordingMarkers,
-    finish: () => finishOwnedRecordingRef.current(),
+    finish: () => finishOwnedRecordingRef.current("save"),
   });
 
   useEffect(() => {
@@ -649,10 +660,10 @@ export const RoomPage = () => {
     }
   };
 
-  const performLeave = async () => {
+  const performLeave = async (recordingDisposition?: RoomRecordingDisposition) => {
     if (isLeaving) return;
     setIsLeaving(true);
-    const leaving = leaveRoom();
+    const leaving = leaveRoom(recordingDisposition);
     closeScreenSourcePicker();
 
     void Promise.allSettled([shutdownScreenShare(), window.desktopApi.overlay.close()]).then(
@@ -697,11 +708,7 @@ export const RoomPage = () => {
 
   const leave = async () => {
     if (isLeaving) return;
-    if (recordingStatus.state === RecordingState.Recording) {
-      if (recordingSource === "automatic") {
-        await performLeave();
-        return;
-      }
+    if (recordingStatus.state === RecordingState.Recording && recordingSource !== "automatic") {
       setRecordingStopIntent("leave");
       playUiSound("popup-open");
       return;
@@ -712,6 +719,11 @@ export const RoomPage = () => {
   const finalizeRecording = async (shouldSave: boolean) => {
     if (!recordingStopIntent || isFinalizingRecording) return;
     const intent = recordingStopIntent;
+    if (intent === "leave") {
+      setRecordingStopIntent(undefined);
+      await performLeave(shouldSave ? "save" : "discard");
+      return;
+    }
     if (intent === "stop") {
       automaticRecording.suppress();
     }
@@ -727,7 +739,6 @@ export const RoomPage = () => {
       clearRecordingMarkers();
       setRecordingStopIntent(undefined);
       playUiSound("record-stop");
-      if (intent === "leave") await performLeave();
       if (intent === "switch" && switchAfterRecordingRef.current) {
         const target = switchAfterRecordingRef.current;
         switchAfterRecordingRef.current = undefined;
@@ -1064,6 +1075,7 @@ export const RoomPage = () => {
             onReact={canUseRoomGestures ? handleSceneReaction : undefined}
             onVolumeChange={handleMemberVolumeChange}
             screenSharingPeerIds={screenSharingPeerIds}
+            onWatchScreenShare={(peerId) => setScreenShareWatchRequest({ peerId })}
             networkQuality={connectionQualityLevel}
             reactions={sceneReactions}
             activeQuickMusic={activeQuickMusic}
@@ -1089,6 +1101,7 @@ export const RoomPage = () => {
             localStream={localScreenShareStream}
             localQuality={screenShareQuality}
             transitionOrigin={screenShareTransitionOrigin}
+            watchRequest={screenShareWatchRequest}
             localViewerNames={localScreenShareViewerNames}
             autoStopRemainingSeconds={screenShareAutoStopSeconds}
             detachedItemId={detachedViewerId}
@@ -1210,6 +1223,7 @@ export const RoomPage = () => {
 
       <RecordingStopDialog
         isOpen={Boolean(recordingStopIntent)}
+        leaving={recordingStopIntent === "leave"}
         isWorking={isFinalizingRecording}
         isChoosingDirectory={isChoosingRecordingDirectory}
         saveDirectory={recordingSaveDirectory ?? "文档 / 上号录音"}
@@ -1339,15 +1353,6 @@ export const RoomPage = () => {
         }}
         onLeave={() => void leave()}
       />
-      {isLeaving && (
-        <RoomLeaveTransition
-          recording={[
-            RecordingState.Recording,
-            RecordingState.Stopping,
-            RecordingState.Saving,
-          ].includes(recordingStatus.state)}
-        />
-      )}
     </div>
   );
 };

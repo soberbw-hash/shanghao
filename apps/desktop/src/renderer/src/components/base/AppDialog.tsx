@@ -15,8 +15,10 @@ import "./AppDialog.css";
 type Props = Omit<ComponentProps<"dialog">, "ref" | "open" | "onClose" | "onCancel"> & {
   open: boolean;
   onDismiss: () => void;
+  onAfterDismiss?: () => void;
   dismissible?: boolean;
   dismissOnBackdrop?: boolean;
+  dismissOnEmptySurface?: boolean;
   reduceMotion?: boolean;
   returnFocus?: () => void;
   dialogRef?: RefObject<HTMLDialogElement | null>;
@@ -25,8 +27,10 @@ type Props = Omit<ComponentProps<"dialog">, "ref" | "open" | "onClose" | "onCanc
 export function AppDialog({
   open,
   onDismiss,
+  onAfterDismiss,
   dismissible = true,
   dismissOnBackdrop = true,
+  dismissOnEmptySurface = false,
   reduceMotion,
   returnFocus,
   dialogRef,
@@ -39,6 +43,7 @@ export function AppDialog({
   const presentation = { children, className, props };
   const latestPresentation = useRef(presentation);
   const latestFocus = useRef(returnFocus);
+  const latestAfterDismiss = useRef(onAfterDismiss);
   const pressedBackdrop = useRef(false);
   const [retained, setRetained] = useState(false);
   const visible = useVisualVisibility();
@@ -48,6 +53,7 @@ export function AppDialog({
   useLayoutEffect(() => {
     if (open) latestPresentation.current = presentation;
     latestFocus.current = returnFocus;
+    latestAfterDismiss.current = onAfterDismiss;
   });
 
   useLayoutEffect(() => {
@@ -64,6 +70,7 @@ export function AppDialog({
       element.close();
       setRetained(false);
       latestFocus.current?.();
+      latestAfterDismiss.current?.();
     };
     if (!visible) {
       finish();
@@ -106,6 +113,7 @@ export function AppDialog({
 
   const isBackdrop = (event: MouseEvent<HTMLDialogElement>) => {
     if (event.target !== event.currentTarget) return false;
+    if (dismissOnEmptySurface) return true;
     const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
     return (
       event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom

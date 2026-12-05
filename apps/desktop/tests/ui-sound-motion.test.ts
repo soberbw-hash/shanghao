@@ -58,7 +58,10 @@ test("major flows expose semantic motion and state feedback instead of isolated 
   assert.equal(account.includes('layoutId="account-active-tab"'), true);
   assert.equal(account.includes("account-avatar-check"), true);
   assert.equal(account.includes('playUiSound("account-success")'), true);
-  assert.equal(settings.includes('layoutId="settings-active-section"'), true);
+  assert.match(
+    settings,
+    /layoutId=(?:"settings-active-section"|\{[^}]*"settings-active-section"[^}]*\})/,
+  );
   assert.equal(settings.includes("contentRef"), false);
   assert.equal(settings.includes('playUiSound("settings-section")'), true);
   assert.equal(models.includes("data-model-phase"), true);

@@ -773,7 +773,8 @@ export class GameDetectionController {
         : undefined,
       checkedAt: new Date().toISOString(),
     };
-    this.league.watch(gameName === "英雄联盟" ? (processes ?? []) : []);
+    if (!processProbeFailed || gameName !== "英雄联盟")
+      this.league.watch(gameName === "英雄联盟" ? (processes ?? []) : []);
 
     const musicKey = JSON.stringify(musicActivity ?? null);
     if (

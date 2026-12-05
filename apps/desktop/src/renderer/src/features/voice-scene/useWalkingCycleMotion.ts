@@ -29,8 +29,12 @@ export const useWalkingCycleMotion = (
   avatarId: BuiltInAvatarId,
   enabled: boolean,
   durationMs: number,
+  paused = false,
 ): void => {
   const previousPhase = useRef<{ avatarId: BuiltInAvatarId; value: number } | undefined>(undefined);
+  const playbackRef = useRef<((visible: boolean) => void) | undefined>(undefined);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   useLayoutEffect(() => {
     const layers = root.current?.querySelectorAll<HTMLElement>(".walking-animal-pose");
     if (!enabled || !layers || layers.length !== 2) return;
@@ -62,15 +66,24 @@ export const useWalkingCycleMotion = (
       animations.forEach((animation) => animation.cancel());
       return; // CSS keeps the first decoded pose visible on unsupported engines.
     }
-    const unsubscribe = visualRuntimeController.subscribeVisibility((visible) => {
-      animations.forEach((animation) => (visible ? animation.play() : animation.pause()));
-    });
+    const syncPlayback = (visible: boolean) => {
+      animations.forEach((animation) =>
+        visible && !pausedRef.current ? animation.play() : animation.pause(),
+      );
+    };
+    playbackRef.current = syncPlayback;
+    const unsubscribe = visualRuntimeController.subscribeVisibility(syncPlayback);
     return () => {
       unsubscribe();
+      playbackRef.current = undefined;
       const currentTime = animations[0]?.currentTime;
       if (typeof currentTime === "number")
         previousPhase.current = { avatarId, value: (currentTime % durationMs) / durationMs };
       animations.forEach((animation) => animation.cancel());
     };
   }, [root, avatarId, enabled, durationMs]);
+
+  useLayoutEffect(() => {
+    playbackRef.current?.(visualRuntimeController.isVisible());
+  }, [paused]);
 };

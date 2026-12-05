@@ -1,0 +1,117 @@
+.team-island .scene-workstation-screen.sharing:has(.scene-workstation-share-trigger) {
+  background:
+    radial-gradient(ellipse at 75% 10%, #7bd5ef44, transparent 70%),
+    linear-gradient(145deg, #224e7a, #166e84);
+}
+
+.scene-workstation-sharing-mark:has(svg) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  color: #eaf9ff;
+  font-size: clamp(7px, 0.85cqw, 12px);
+}
+
+.scene-workstation-sharing-mark svg {
+  width: 0.95em;
+  height: 0.95em;
+}
+
+.scene-workstation-share-trigger {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  border: 1px solid #c9edff50;
+  border-radius: inherit;
+  color: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+
+.scene-workstation-share-trigger:is(:hover, :focus-visible) {
+  border-color: #b6e9ff;
+  background-color: #a1d9ff33;
+}
+
+.scene-workstation-share-trigger:focus-visible {
+  outline: 2px solid #d3f3ff;
+  outline-offset: -3px;
+}
+
+.screen-share-panel[data-remote-share] {
+  top: 64px;
+  border-color: var(--room-ui-border, #cbd9ec);
+  background: linear-gradient(
+    145deg,
+    var(--room-ui-raised, #f8fbff),
+    color-mix(in srgb, var(--room-ui-panel, #edf6ff) 90%, transparent)
+  );
+  box-shadow:
+    0 14px 40px #263d603d,
+    inset 0 1px var(--room-ui-highlight, #fff);
+  transform-origin: center;
+}
+
+.screen-share-panel[data-remote-share] .screen-share-panel-header {
+  color: var(--room-ui-ink, #344b63);
+}
+
+.screen-share-panel[data-remote-share] .screen-share-icon-action {
+  border-color: var(--room-ui-border, #cbd9ec);
+  background: var(--room-ui-raised, #f8fbff);
+  color: var(--room-ui-blue, #265f9e);
+}
+
+.screen-share-panel[data-remote-share] .screen-share-icon-action:is(:hover, :focus-visible) {
+  background: var(--room-ui-accent, #e6f1fc);
+}
+
+.screen-share-panel[data-remote-share] .screen-share-kicker {
+  color: var(--room-ui-blue, #265f9e);
+}
+
+.screen-share-panel[data-remote-share] .screen-share-transport {
+  color: var(--room-ui-ink, #526780);
+}
+
+.screen-share-panel[data-remote-share] .screen-share-presentation-status {
+  border-color: var(--room-ui-border, #cbd9ec);
+  background: var(--room-ui-accent, #e6f1fc);
+  color: var(--room-ui-ink, #526780);
+}
+
+.screen-share-panel[data-collapsed] {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.screen-share-desk-restore {
+  position: absolute;
+  z-index: 24;
+  right: 18px;
+  top: 63px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--room-ui-border, #b1c9e5);
+  border-radius: 999px;
+  color: var(--room-ui-blue, #265f9e);
+  background: var(--room-ui-raised, #f3f9ff);
+  box-shadow:
+    inset 0 1px var(--room-ui-highlight, #fff),
+    0 3px 12px #243e6924;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.screen-share-desk-restore:is(:hover, :focus-visible) {
+  background: var(--room-ui-hover, #e3f2ff);
+}

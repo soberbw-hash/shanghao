@@ -1,11 +1,12 @@
-import { app, dialog, ipcMain } from "electron";
-import { writeFile } from "node:fs/promises";
+import { app, ipcMain } from "electron";
+import { realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   getRoomChronicleDate,
   IPC_CHANNELS,
   isStoredRoomId,
   MAX_DAILY_CHRONICLE_ENTRIES,
+  type ChronicleExportDestination,
   type RoomChronicleDay,
 } from "@private-voice/shared";
 import type { AccountDesktopService } from "./account-service";
@@ -27,8 +28,22 @@ export function registerChronicleArchiveIpc(
   );
   ipcMain.handle(
     IPC_CHANNELS.chronicleArchive.export,
-    async (_event, roomId, day?: RoomChronicleDay) => {
+    async (_event, roomId, destination: ChronicleExportDestination, day?: RoomChronicleDay) => {
       const scope = currentScope();
+      const folder = destination?.folder;
+      const name = destination?.fileName;
+      if (
+        !isStoredRoomId(roomId) ||
+        (folder !== "documents" && folder !== "downloads" && folder !== "desktop") ||
+        typeof name !== "string" ||
+        !name.trim() ||
+        name.length > 100 ||
+        /[<>:"/\\|?*]/.test(name) ||
+        Array.from(name).some((char) => char.charCodeAt(0) < 32) ||
+        /^[.]|[. ]$|^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name)
+      )
+        throw Error("chronicle_export_destination_invalid");
+      const fileName = /\.json$/i.test(name) ? name : name + ".json";
       if (
         day !== undefined &&
         (!day ||
@@ -47,19 +62,11 @@ export function registerChronicleArchiveIpc(
         throw Error("chronicle_archive_invalid");
       const entries =
         day?.entries.map(({ id, at, text }) => ({ id, at, text })) ?? (await store.read(roomId));
-      const result = await dialog.showSaveDialog({
-        title: day ? "导出当天房间纪事" : "导出当前房间纪事与评价",
-        defaultPath: path.join(
-          app.getPath("documents"),
-          "上号纪事-" + (day?.date ?? getRoomChronicleDate()) + ".json",
-        ),
-        filters: [{ name: "纪事资料", extensions: ["json"] }],
-      });
-      if (result.canceled || !result.filePath) return { saved: false };
+      const filePath = path.join(await realpath(app.getPath(folder)), fileName);
       if (currentScope() !== scope) throw Error("chronicle_archive_scope_changed");
       // New files only: an export must never replace recordings or a previous dataset.
       await writeFile(
-        result.filePath,
+        filePath,
         JSON.stringify(
           { format: "shanghao-chronicle", version: 1, roomId, generatedStories: true, entries },
           null,
@@ -67,7 +74,7 @@ export function registerChronicleArchiveIpc(
         ),
         { flag: "wx", mode: 0o600 },
       );
-      return { saved: true };
+      return { saved: true, filePath };
     },
   );
   ipcMain.handle(IPC_CHANNELS.chronicleArchive.read, (_event, roomId) => store.read(roomId));

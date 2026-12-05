@@ -35,8 +35,18 @@ export interface RoomAlmanacAdvice {
   game?: string;
   sourceDate?: string;
 }
+
+export interface ChronicleExportDestination {
+  folder: "documents" | "downloads" | "desktop";
+  fileName: string;
+}
+
 export interface ChronicleArchiveApi {
-  export(roomId: string, day?: RoomChronicleDay): Promise<{ saved: boolean }>;
+  export(
+    roomId: string,
+    destination: ChronicleExportDestination,
+    day?: RoomChronicleDay,
+  ): Promise<{ saved: true; filePath: string }>;
   read(roomId: string): Promise<LocalChronicleEntry[]>;
   append(roomId: string, entries: LocalChronicleEntry[]): Promise<LocalChronicleEntry[]>;
   react(

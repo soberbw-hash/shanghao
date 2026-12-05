@@ -27,9 +27,12 @@ import {
   characterMotionTiming,
   characterRouteKeyframes,
   readRenderedScenePosition,
+  readSeatMotionProgress,
   sceneTransform,
+  seekReversedSeatMotion,
   type CharacterMotionPhase,
   waitForMotionPhase,
+  waitForSeatMotion,
 } from "../../features/voice-scene/characterMotionRuntime";
 import {
   applyCharacterPersonality,
@@ -38,7 +41,7 @@ import {
 } from "../../features/voice-scene/characterPersonality";
 import { characterPositions, isSeatZone, sceneZones } from "../../features/voice-scene/sceneZones";
 import { AnimalSprite } from "./AnimalSprite";
-import { DeskAnimalSprite, WalkingAnimalSprite, type SeatFrame } from "./DeskAnimalSprite";
+import { DeskAnimalSprite, WalkingAnimalSprite } from "./DeskAnimalSprite";
 import { SceneCharacterLabel } from "./SceneCharacterLabel";
 import { SceneCharacterCues, type SceneCharacterQuickMessage } from "./SceneCharacterCues";
 import { Slider } from "../base/Slider";
@@ -138,7 +141,7 @@ const SceneCharacterView = ({
   );
   const [movementDirection, setMovementDirection] = useState<"left" | "right">("right");
   const [strideDurationMs, setStrideDurationMs] = useState(480);
-  const [seatFrame, setSeatFrame] = useState<SeatFrame>();
+  const reverseSeatProgressRef = useRef<number | undefined>(undefined);
   const [displayZone, setDisplayZone] = useState<SceneZoneId>(zone);
   const didStartEntryRef = useRef(shouldReduceMotion);
   const operationIdRef = useRef(0);
@@ -237,14 +240,34 @@ const SceneCharacterView = ({
   const isWalkingVisual = ["entering", "walking", "approaching", "turning", "leaving"].includes(
     motionPhase,
   );
+  const seatMotion =
+    motionPhase === "standing-up"
+      ? "stand"
+      : motionPhase === "sitting" && isSeatZone(displayZone)
+        ? "sit"
+        : undefined;
+  const standDuration = Math.max(
+    175,
+    personality.seating?.standMs ?? characterMotionTiming.standMs,
+  );
+  const sitDuration = personality.seating
+    ? Math.min(
+        360,
+        personality.seating.plantMs + personality.seating.turnMs + personality.seating.sitMs,
+      )
+    : characterMotionTiming.sitMs;
+
+  useLayoutEffect(() => {
+    const progress = reverseSeatProgressRef.current;
+    const element = motionElementRef.current;
+    if (seatMotion !== "stand" || progress === undefined || !element) return;
+    reverseSeatProgressRef.current = undefined;
+    seekReversedSeatMotion(element, progress, standDuration);
+  }, [seatMotion, standDuration]);
   // Resolve one pose centrally so an unrecognized/transient phase can never
   // leave all three visual layers transparent.
   const activeCharacterPose =
-    isWalkingVisual || seatFrame !== undefined
-      ? "walking"
-      : isSeatZone(displayZone)
-        ? "seated"
-        : "away";
+    isWalkingVisual || seatMotion ? "walking" : isSeatZone(displayZone) ? "seated" : "away";
   const isMoving = isWalkingVisual || motionPhase === "standing-up" || motionPhase === "sitting";
   const isSeatedPose = activeCharacterPose === "seated";
   const isAwayPose = activeCharacterPose === "away";
@@ -295,7 +318,7 @@ const SceneCharacterView = ({
     element.style.opacity = renderedOpacity;
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     motionPhaseRef.current = motionPhase;
   }, [motionPhase]);
 
@@ -319,7 +342,6 @@ const SceneCharacterView = ({
     const isCurrentOperation = () => operationIdRef.current === operationId;
     const isFirstRoute = !didStartEntryRef.current;
     didStartEntryRef.current = true;
-    setSeatFrame(undefined);
 
     if (shouldReduceMotion) {
       element.style.transform = sceneTransform(targetLeft, targetTop);
@@ -333,6 +355,7 @@ const SceneCharacterView = ({
       return;
     }
 
+    const routeLifetime = new AbortController();
     const travel = async () => {
       const previousZone = lastZoneRef.current;
       const previousPosition = currentPositionRef.current;
@@ -356,6 +379,7 @@ const SceneCharacterView = ({
         "walking",
         "approaching",
         "turning",
+        "sitting",
         "leaving",
       ].includes(motionPhaseRef.current);
 
@@ -378,30 +402,38 @@ const SceneCharacterView = ({
       const seating = personality.seating;
       const playArrival = isSeatZone(zone) ? seating : undefined;
       activeTargetZoneRef.current = zone;
-      setMovementDirection(route.direction);
-      setStrideDurationMs(route.strideDurationMs);
-      if (
-        seating &&
+      const continuingStand = motionPhaseRef.current === "standing-up";
+      const reversingSit = motionPhaseRef.current === "sitting" && isSeatZone(previousZone);
+      const startStand =
         !isFirstRoute &&
         !wasAlreadyMoving &&
         motionPhaseRef.current === "idle" &&
-        isSeatZone(previousZone)
-      ) {
-        const standDirection = route.points[1]!.left - route.points[0]!.left;
-        if (Math.abs(standDirection) >= 0.05)
-          setMovementDirection(standDirection < 0 ? "left" : "right");
+        isSeatZone(previousZone);
+      if (reversingSit) {
+        // Start standing from the current point in the seating motion.
+        reverseSeatProgressRef.current = readSeatMotionProgress(element);
         setMotionPhase("standing-up");
-        setSeatFrame(3);
-        await waitForMotionPhase(Math.round(seating.standMs * 0.4));
-        if (!isCurrentOperation()) return;
-        setSeatFrame(2);
-        await waitForMotionPhase(Math.round(seating.standMs * 0.6));
+      } else if (startStand) {
+        const standDirection = route.points[1]!.left - route.points[0]!.left;
+        setMovementDirection(
+          Math.abs(standDirection) >= 0.05
+            ? standDirection < 0
+              ? "left"
+              : "right"
+            : route.direction,
+        );
+        setStrideDurationMs(route.strideDurationMs);
+        setMotionPhase("standing-up");
+      }
+      if (continuingStand || startStand || reversingSit) {
+        await waitForSeatMotion(element, standDuration, routeLifetime.signal);
         if (!isCurrentOperation()) return;
       }
       // Restore normal size during the first couple of return steps instead of
       // keeping the away-area scale for the entire walk and popping at the desk.
       if (previousZone === "restroomZone" && isSeatZone(zone)) setDisplayZone(zone);
-      setSeatFrame(undefined);
+      setMovementDirection(route.direction);
+      setStrideDurationMs(route.strideDurationMs);
       setMotionPhase(isFirstRoute ? "entering" : "walking");
       const startingOpacity = window.getComputedStyle(element).opacity;
       const routeMotion = element.animate(
@@ -436,7 +468,6 @@ const SceneCharacterView = ({
         if (Math.abs(end.left - before.left) >= 0.05)
           setMovementDirection(end.left < before.left ? "left" : "right");
         setMotionPhase("approaching");
-        setSeatFrame(0);
       }
       await finishRoute;
       if (!isCurrentOperation()) return;
@@ -455,17 +486,9 @@ const SceneCharacterView = ({
       lastZoneRef.current = zone;
       currentPositionRef.current = { left: targetLeft, top: targetTop };
       setDisplayZone(zone);
-      if (playArrival) {
-        setMotionPhase("turning");
-        setSeatFrame(1);
-        await waitForMotionPhase(playArrival.plantMs);
-        if (!isCurrentOperation()) return;
-        setSeatFrame(2);
-        await waitForMotionPhase(playArrival.turnMs);
-        if (!isCurrentOperation()) return;
+      if (isSeatZone(zone)) {
         setMotionPhase("sitting");
-        setSeatFrame(3);
-        await waitForMotionPhase(playArrival.sitMs);
+        await waitForSeatMotion(element, sitDuration, routeLifetime.signal);
       } else {
         setMotionPhase("sitting");
         await waitForMotionPhase(
@@ -475,7 +498,6 @@ const SceneCharacterView = ({
         );
       }
       if (!isCurrentOperation()) return;
-      setSeatFrame(undefined);
       setMotionPhase(zone === "restroomZone" ? "away-idle" : "idle");
       onSettledRef.current?.(member.id, zone);
     };
@@ -494,19 +516,22 @@ const SceneCharacterView = ({
       lastZoneRef.current = zone;
       activeTargetZoneRef.current = zone;
       setDisplayZone(zone);
-      setSeatFrame(undefined);
       setMotionPhase(zone === "restroomZone" ? "away-idle" : "idle");
       onSettledRef.current?.(member.id, zone);
     });
     return () => {
       if (operationIdRef.current === operationId) operationIdRef.current += 1;
+      routeLifetime.abort();
       stopActiveAnimations();
     };
   }, [
+    avatarId,
     isPresent,
     member.id,
     personality,
     shouldReduceMotion,
+    sitDuration,
+    standDuration,
     stopActiveAnimations,
     targetLeft,
     targetTop,
@@ -567,7 +592,6 @@ const SceneCharacterView = ({
       lastZoneRef.current = zone;
       activeTargetZoneRef.current = zone;
       setDisplayZone(zone);
-      setSeatFrame(undefined);
       setMotionPhase(zone === "restroomZone" ? "away-idle" : "idle");
       onSettledRef.current?.(member.id, zone);
       void writeRendererLog("app", "warn", "Character route watchdog settled an incomplete route", {
@@ -597,7 +621,6 @@ const SceneCharacterView = ({
         return;
       }
       setMovementDirection("left");
-      setSeatFrame(undefined);
       setMotionPhase("leaving");
       if (!shouldReduceMotion) {
         const route = applyCharacterPersonality(
@@ -684,7 +707,11 @@ const SceneCharacterView = ({
         zIndex: isAudioControlsOpen ? 80 : position.zIndex,
       }}
     >
-      <div className="relative -translate-x-1/2" data-gsap-character>
+      <div
+        className="relative -translate-x-1/2"
+        data-gsap-character
+        style={{ "--character-scale": renderedCharacterScale } as CSSProperties}
+      >
         <div
           ref={memberControlsRef}
           className={`scene-character-anchor relative ${
@@ -693,7 +720,6 @@ const SceneCharacterView = ({
           data-scene-zone={displayZone}
           style={
             {
-              "--character-scale": renderedCharacterScale,
               "--label-offset-y": `${position.labelOffsetY ?? 0}px`,
               "--character-motion-delay": `${stableMotionPhase(member.id)}s`,
             } as CSSProperties & Record<string, string | number>
@@ -752,55 +778,63 @@ const SceneCharacterView = ({
                   ) : null}
                 </span>
               ) : null}
-              {/* Keep every pose mounted so the decoded character texture survives a seat
-                  change. Only the active layer changes opacity; there is never a frame with
-                  no character while seated, walking and away poses hand off. */}
-              <span
-                className={`room-character-visual-layer room-character-walking-layer ${
-                  activeCharacterPose === "walking" ? "is-active" : ""
-                }`}
-                aria-hidden={activeCharacterPose !== "walking"}
+              <div
+                className="room-character-pose-stack"
+                data-seat-motion={seatMotion}
+                style={
+                  seatMotion
+                    ? ({
+                        "--seat-motion-duration": `${seatMotion === "stand" ? standDuration : sitDuration}ms`,
+                      } as CSSProperties)
+                    : undefined
+                }
               >
-                <WalkingAnimalSprite
-                  avatarId={avatarId}
-                  direction={movementDirection}
-                  paused={motionPhase === "turning"}
-                  active={isWalkingVisual && !shouldReduceMotion}
-                  strideDurationMs={strideDurationMs}
-                  seatFrame={seatFrame}
-                />
-              </span>
-              <span
-                className={`room-character-visual-layer room-character-seated-layer ${
-                  isSeatedPose ? "is-active" : ""
-                }`}
-                aria-hidden={!isSeatedPose}
-              >
-                <span className="room-character-seat-pose">
-                  <DeskAnimalSprite
+                <span
+                  className={`room-character-visual-layer room-character-walking-layer ${
+                    activeCharacterPose === "walking" ? "is-active" : ""
+                  }`}
+                  aria-hidden={activeCharacterPose !== "walking"}
+                >
+                  <WalkingAnimalSprite
                     avatarId={avatarId}
-                    activity={restroomPose ? "idle" : (displayedActivity ?? "idle")}
-                    isSpeaking={isSpeaking}
-                    isMoving={isMoving}
-                    isMuted={member.isMuted}
-                    isScreenSharing={isScreenSharing}
-                    isWelcoming={!restroomPose && isWelcoming}
-                    idleAction={hasDeskStatus ? "none" : idleAction}
-                    deskAction={deskAction}
-                    reduceMotion={shouldReduceMotion}
+                    direction={movementDirection}
+                    paused={Boolean(seatMotion)}
+                    active={(isWalkingVisual || !!seatMotion) && !shouldReduceMotion}
+                    strideDurationMs={strideDurationMs}
                   />
                 </span>
-              </span>
-              <span
-                className={`room-character-visual-layer room-character-away-layer ${
-                  isAwayPose ? "is-active" : ""
-                }`}
-                aria-hidden={!isAwayPose}
-              >
-                <span className="room-character-seat-pose">
-                  <AnimalSprite avatarId={avatarId} state="away" isMoving={isMoving} />
+                <span
+                  className={`room-character-visual-layer room-character-seated-layer ${
+                    isSeatedPose ? "is-active" : ""
+                  }`}
+                  aria-hidden={!isSeatedPose}
+                >
+                  <span className="room-character-seat-pose">
+                    <DeskAnimalSprite
+                      avatarId={avatarId}
+                      activity={restroomPose ? "idle" : (displayedActivity ?? "idle")}
+                      isSpeaking={isSpeaking}
+                      isMoving={isMoving}
+                      isMuted={member.isMuted}
+                      isScreenSharing={isScreenSharing}
+                      isWelcoming={!restroomPose && isWelcoming}
+                      idleAction={hasDeskStatus ? "none" : idleAction}
+                      deskAction={deskAction}
+                      reduceMotion={shouldReduceMotion}
+                    />
+                  </span>
                 </span>
-              </span>
+                <span
+                  className={`room-character-visual-layer room-character-away-layer ${
+                    isAwayPose ? "is-active" : ""
+                  }`}
+                  aria-hidden={!isAwayPose}
+                >
+                  <span className="room-character-seat-pose">
+                    <AnimalSprite avatarId={avatarId} state="away" isMoving={isMoving} />
+                  </span>
+                </span>
+              </div>
               {isReconnecting && !isUpdating ? (
                 <span className="room-character-reconnect-steps" aria-hidden="true">
                   <i />

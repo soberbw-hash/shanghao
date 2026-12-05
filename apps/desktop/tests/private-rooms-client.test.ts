@@ -10,7 +10,7 @@ import { PrivateRoomsDesktopService } from "../src/main/private-rooms-service";
 import { decideSignalingError } from "../src/renderer/src/features/room/signalingErrorPolicy";
 import {
   registerRoomRecordingFinalizer,
-  finishRoomRecordingBeforeRelease,
+  finishRoomRecording,
 } from "../src/renderer/src/features/recording/roomRecordingOwnership";
 
 const room = (id = "a".repeat(32), code = "000001"): PrivateRoomInfo => ({
@@ -168,29 +168,30 @@ test("owner removal, deletion, bans and a full reconnect all stop repeated room 
 test("recording room release is single flight and an old owner cannot unregister its replacement", async () => {
   let release!: () => void;
   let calls = 0;
-  const old = registerRoomRecordingFinalizer("old", async () => {
+  const old = registerRoomRecordingFinalizer(async () => {
     throw new Error("old_owner");
   });
-  const remove = registerRoomRecordingFinalizer("new", () => {
+  const remove = registerRoomRecordingFinalizer((disposition) => {
+    assert.equal(disposition, "discard");
     calls++;
     return new Promise<void>((resolve) => {
       release = resolve;
     });
   });
   old();
-  const one = finishRoomRecordingBeforeRelease();
-  const two = finishRoomRecordingBeforeRelease();
+  const one = finishRoomRecording("discard");
+  const two = finishRoomRecording();
   assert.strictEqual(one, two);
+  remove();
   await Promise.resolve();
   assert.equal(calls, 1);
   release();
   await one;
-  remove();
-  await finishRoomRecordingBeforeRelease();
-  const failing = registerRoomRecordingFinalizer("failed", async () => {
+  await finishRoomRecording();
+  const failing = registerRoomRecordingFinalizer(async () => {
     throw new Error("seal_failed");
   });
-  await assert.rejects(finishRoomRecordingBeforeRelease(), /seal_failed/);
+  await assert.rejects(finishRoomRecording(), /seal_failed/);
   failing();
-  await finishRoomRecordingBeforeRelease();
+  await finishRoomRecording();
 });

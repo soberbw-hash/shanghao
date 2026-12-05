@@ -84,16 +84,13 @@
 }
 
 .personal-almanac-dialog.account-profile-dialog {
-  width: min(480px, calc(100vw - 32px));
+  --dialog-width: 480px;
   padding: 24px;
-  border-color: #bdcfe4;
-  background: #f8fbff;
-  color: #263a56;
 }
 
 .account-profile-dialog h2 {
   margin-bottom: 18px;
-  color: #253c59;
+  color: var(--dialog-text);
   font-family: inherit;
   font-size: 21px;
   font-weight: 700;
@@ -102,9 +99,9 @@
 .account-profile-avatar-editor {
   margin-bottom: 15px;
   padding: 10px;
-  border: 1px solid #d5e3f3;
+  border: 1px solid var(--dialog-border);
   border-radius: 12px;
-  background: #edf4fc;
+  background: var(--dialog-section);
 }
 
 .account-profile-avatar-row {
@@ -114,7 +111,7 @@
   gap: 10px;
   padding: 4px 8px 4px 4px;
   border-radius: 9px;
-  color: #2c5587;
+  color: var(--dialog-accent);
   font-size: 13px;
   font-weight: 650;
   text-align: start;
@@ -122,7 +119,7 @@
 }
 
 .account-profile-avatar-row:hover:not(:disabled) {
-  background: #e2eefc;
+  background: var(--dialog-selected);
 }
 
 .account-profile-avatar-row > svg {
@@ -140,10 +137,10 @@
   flex: 0 0 auto;
   place-items: center;
   overflow: hidden;
-  border: 1px solid #bed1ea;
+  border: 1px solid var(--dialog-border);
   border-radius: 12px;
-  background: #f8fbff;
-  color: #466c9b;
+  background: var(--dialog-raised);
+  color: var(--dialog-muted);
 }
 
 .account-profile-avatar-preview img {
@@ -182,12 +179,12 @@
 
 .account-profile-avatar-editor p {
   margin: 6px 2px 0;
-  color: #416084;
+  color: var(--dialog-muted);
   font-size: 12px;
 }
 
 .account-profile-avatar-editor p[role="alert"] {
-  color: #874848;
+  color: var(--dialog-error);
 }
 
 .account-nickname-form {
@@ -205,7 +202,7 @@
 .account-nickname-form p {
   grid-column: 1 / -1;
   margin: 0;
-  color: #526983;
+  color: var(--dialog-muted);
   font-size: 12px;
 }
 
@@ -219,16 +216,16 @@
   min-width: 0;
   min-height: 38px;
   padding: 5px 9px;
-  border: 1px solid #b7cce4;
+  border: 1px solid var(--dialog-border);
   border-radius: 8px;
-  background: #fff;
-  color: #263a56;
+  background: var(--dialog-raised);
+  color: var(--dialog-text);
 }
 
 .account-profile-dialog .personal-almanac-settings-body {
   margin-top: 18px;
   padding-top: 15px;
-  border-top: 1px solid #d5e3f3;
+  border-top: 1px solid var(--dialog-border);
 }
 
 .account-profile-dialog .personal-almanac-form {
@@ -240,16 +237,12 @@
 }
 
 .account-profile-dialog .personal-almanac-settings-body .personal-almanac-button {
-  border-color: #b7cce4;
-  background: #fff;
+  border-color: var(--dialog-border);
+  background: var(--dialog-raised);
 }
 
 .account-profile-dialog .personal-almanac-settings-body .personal-almanac-button.is-primary {
-  border-color: #2c619e;
-  background: #2c619e;
+  border-color: var(--dialog-primary);
+  background: var(--dialog-primary);
   color: white;
-}
-
-.account-profile-dialog .personal-almanac-close:hover {
-  background: #e5effe;
 }

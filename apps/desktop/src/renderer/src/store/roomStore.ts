@@ -46,6 +46,7 @@ type LocalPresencePatch = {
   gameName?: string;
   gameIconDataUrl?: string;
   gameSession?: RoomMember["gameSession"];
+  gameChampionName?: string;
   musicActivity?: MusicActivity;
 };
 

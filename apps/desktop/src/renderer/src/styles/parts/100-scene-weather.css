@@ -1816,7 +1816,7 @@ body::before {
     transform 340ms var(--ease-out-soft);
 }
 
-.scene-character-motion.phase-turning .walking-animal:not([data-seat-frame]) {
+.scene-character-motion.phase-turning .walking-animal {
   transform: translateY(1px) scale(0.98);
   transition: transform 150ms var(--ease-out-soft);
 }

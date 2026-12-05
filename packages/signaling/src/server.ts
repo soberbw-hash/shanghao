@@ -1133,6 +1133,7 @@ export class SignalingServer extends EventEmitter {
       gameName: existingPeer?.gameName,
       gameIconDataUrl: existingPeer?.gameIconDataUrl,
       gameSession: existingPeer?.gameSession,
+      gameChampionName: existingPeer?.gameChampionName,
       musicActivity: existingPeer?.musicActivity,
       applicationAudioName: existingPeer?.applicationAudioName,
       memberSessionId: randomUUID(),
@@ -1275,12 +1276,12 @@ export class SignalingServer extends EventEmitter {
           message.sceneZone,
         )
       : undefined;
-    const normalizedActivity =
-      normalizedSceneZone === "restroomZone" ? "restroom" : message.activity;
+    const activity = normalizedSceneZone === "restroomZone" ? "restroom" : message.activity;
     const {
       gameName: normalizedGameName,
       gameIconDataUrl: normalizedGameIconDataUrl,
       gameSession,
+      gameChampionName,
       musicActivity: normalizedMusicActivity,
     } = normalizeMemberActivity(message, room.peers.getPeer(message.peerId)?.gameName);
     const author = room.peers.getPeer(message.peerId);
@@ -1291,11 +1292,12 @@ export class SignalingServer extends EventEmitter {
       isSpeaking: message.isSpeaking,
       isDeafened: message.isDeafened,
       callModeActive: message.callModeActive,
-      activity: normalizedActivity,
+      activity,
       sceneZone: normalizedSceneZone,
       gameName: message.gameName === undefined ? undefined : (normalizedGameName ?? ""),
       gameIconDataUrl: normalizedGameIconDataUrl,
       gameSession,
+      gameChampionName,
       musicActivity: normalizedMusicActivity,
       nickname: authoritativeNickname,
       avatarId: message.avatarId,
@@ -1336,11 +1338,12 @@ export class SignalingServer extends EventEmitter {
       isSpeaking: message.isSpeaking,
       isDeafened: message.isDeafened,
       callModeActive: message.callModeActive,
-      activity: normalizedActivity,
+      activity,
       sceneZone: normalizedSceneZone,
       gameName: message.gameName === undefined ? undefined : (normalizedGameName ?? ""),
       gameIconDataUrl: normalizedGameIconDataUrl,
       gameSession,
+      gameChampionName,
       musicActivity: normalizedMusicActivity,
       nickname: authoritativeNickname,
       // Old clients reject a member_state containing an unfamiliar avatar ID.

@@ -12,10 +12,12 @@ import {
   getQuickMessageShortcutSlots,
   findQuickMessagePreset,
   MemberSpeakingState,
+  RecordingState,
   RoomConnectionState,
   RoomLifecycleState,
   type MemberActivity,
   type ChatImageAttachment,
+  type DetectedGameSessionActivity,
   type RoomCollectionItem,
   type RoomMember,
   type RealtimeFaultCommand,
@@ -64,10 +66,10 @@ import {
 } from "../features/room/memberVolumePersistence";
 import {
   describeChatNotification,
-  openNotifiedRoom,
   playSceneReactionSound,
   presentRoomGreeting,
   sendSystemNotification,
+  showRoomKnockNotice,
 } from "../features/room/roomNotifications";
 import { messageLinkCard } from "../features/chat/linkPreview";
 import { useAppStore } from "../store/appStore";
@@ -77,6 +79,7 @@ import { useAudioStore } from "../store/audioStore";
 import { useRoomStore } from "../store/roomStore";
 import { useSettingsStore } from "../store/settingsStore";
 import { useDailyRoomReportStore } from "../store/dailyRoomReportStore";
+import { useRecordingStore } from "../store/recordingStore";
 import { writeRendererLog } from "../utils/logger";
 import { shanghaoCore } from "../core/shanghaoCore";
 import { privateRoomErrorMessage } from "../features/room/privateRoomMessages";
@@ -86,7 +89,10 @@ import {
   summarizeSignalingEvent,
 } from "../features/room/roomSessionPresentation";
 export { buildChannelInviteText } from "../features/room/roomSessionPresentation";
-import { finishRoomRecordingBeforeRelease } from "../features/recording/roomRecordingOwnership";
+import {
+  finishRoomRecording,
+  type RoomRecordingDisposition,
+} from "../features/recording/roomRecordingOwnership";
 import {
   retainRoomRuntime,
   restoreRoomClientRef,
@@ -247,6 +253,7 @@ export const useRoomState = () => {
       localMember?.gameIconDataUrl,
       callModeActive,
       localMember?.gameSession,
+      localMember?.gameChampionName,
     );
   }, [isDeafened, isMuted, callModeActive, updateLocalPresence]);
 
@@ -314,38 +321,39 @@ export const useRoomState = () => {
   const cleanupPreviousSession = async ({
     resetStore = false,
     onMediaReleased,
-  }: { resetStore?: boolean; onMediaReleased?: () => void } = {}) => {
+    recordingDisposition = "save",
+  }: {
+    resetStore?: boolean;
+    onMediaReleased?: () => void;
+    recordingDisposition?: RoomRecordingDisposition;
+  } = {}) => {
     const generation = roomSessionOwnership.current();
     if (useRoomStore.getState().room.lifecycleState === RoomLifecycleState.Open)
       setLifecycleState(RoomLifecycleState.Closing);
     closeRoomAudio();
     cancelDelayedRoomEntryCue();
     stopQuickMessageMusic();
-    await finishRoomRecordingBeforeRelease().catch((error) => {
-      pushToast({
-        tone: "warning",
-        title: "录音收尾失败",
-        description: "请在录音库检查恢复结果，当前房间连接将安全关闭。",
-      });
-      void writeRendererLog("recording", "error", "room_recording_finalize_failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-    if (!roomSessionOwnership.owns(generation)) return;
     const client = activeClientRef.current;
     const temporaryContextId = useRoomStore.getState().room.temporaryRoom?.contextId;
     activeClientRef.current = null;
     activePeerId = undefined;
     stopLocalMedia();
-    onMediaReleased?.();
     if (client) roomSessionOwnership.record("disconnect_started", generation);
-    await finishOwnedRoomCleanup(
+    const releasing = finishOwnedRoomCleanup(
       roomSessionOwnership,
       generation,
       async () => {
         if (client) await client.disconnect().catch(() => undefined);
         if (temporaryContextId)
           await window.desktopApi.temporaryRooms.release(temporaryContextId).catch(() => undefined);
+        if (client) {
+          roomSessionOwnership.record(
+            roomSessionOwnership.owns(generation)
+              ? "disconnect_completed"
+              : "disconnect_superseded",
+            generation,
+          );
+        }
       },
       () => {
         stopQuickMessageMusic();
@@ -353,12 +361,19 @@ export const useRoomState = () => {
         if (resetStore) useRoomStore.getState().resetRoom();
       },
     );
-    if (client) {
-      roomSessionOwnership.record(
-        roomSessionOwnership.owns(generation) ? "disconnect_completed" : "disconnect_superseded",
-        generation,
-      );
-    }
+    // Capture the recording owner before returning home can unmount the room.
+    const recording = finishRoomRecording(recordingDisposition).catch((error) => {
+      pushToast({
+        tone: "warning",
+        title: "录音收尾失败",
+        description: "请在录音库检查恢复结果。",
+      });
+      void writeRendererLog("recording", "error", "room_recording_finalize_failed", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+    onMediaReleased?.();
+    await Promise.all([releasing, recording]);
   };
 
   const connectToRoom = async (
@@ -674,16 +689,10 @@ export const useRoomState = () => {
             if (impactDelayMs) pushToast({ tone: "neutral", title: message.content });
             return;
           }
-          pushToast({
-            tone: "warning",
-            title: `${message.nickname} 敲了敲你`,
-            description: roomName || "朋友在房间里等你。",
-            actionLabel: "进入房间",
-            cardKind: "knock",
-            onAction: () => openNotifiedRoom(channelId, false),
-          });
+          const title = `${message.nickname} 敲了敲你`;
+          showRoomKnockNotice(title, channelId, roomName);
           sendSystemNotification({
-            title: `${message.nickname} 敲了敲你`,
+            title,
             body: roomName || "朋友在房间里等你。",
             room: { kind: "knock", id: channelId },
             attention: true,
@@ -741,6 +750,7 @@ export const useRoomState = () => {
       localMember?.gameIconDataUrl,
       useAudioStore.getState().phoneModeActive,
       localMember?.gameSession,
+      localMember?.gameChampionName,
     );
   };
 
@@ -752,6 +762,16 @@ export const useRoomState = () => {
     // A fast rejoin waits for the preceding leave to release its own client and
     // media before the next room begins acquiring them.
     if (activeLeavePromise) {
+      if (
+        [RecordingState.Stopping, RecordingState.Saving].includes(
+          useRecordingStore.getState().status.state,
+        )
+      ) {
+        pushToast({
+          title: "正在保存上一段录音，完成后会自动进入房间",
+          dedupeKey: "join-after-recording",
+        });
+      }
       return activeLeavePromise.then(() =>
         joinChannel(serverUrlOverride, requestedChannelId, temporary),
       );
@@ -1047,17 +1067,14 @@ export const useRoomState = () => {
     activeProcessedMicrophone?.setSendVolume(volume);
   };
 
-  const leaveRoom = () => {
-    stopQuickMessageMusic();
+  const leaveRoom = (recordingDisposition: RoomRecordingDisposition = "save") => {
     if (activeLeavePromise) return activeLeavePromise;
     roomSessionOwnership.record("leave_requested");
     closeRoomAudio();
     const pendingJoin = activeJoinPromise;
+    roomSessionOwnership.advance();
     activeLeavePromise = (async () => {
       try {
-        if (pendingJoin) await pendingJoin.catch(() => undefined);
-        roomSessionOwnership.advance();
-        closeRoomAudio();
         setRoomAction("leaving");
         setLifecycleState(RoomLifecycleState.Closing);
         playUiSound("leave-room");
@@ -1070,10 +1087,23 @@ export const useRoomState = () => {
             avatarId: settings.avatarId,
           });
         }
-        await cleanupPreviousSession({
+        const leaving = cleanupPreviousSession({
           resetStore: true,
-          onMediaReleased: () => useAppStore.getState().navigate("home"),
+          recordingDisposition,
+          onMediaReleased: () => {
+            useAppStore.getState().navigate("home");
+            setRoomAction("idle");
+            if (
+              recordingDisposition === "save" &&
+              [RecordingState.Recording, RecordingState.Stopping, RecordingState.Saving].includes(
+                useRecordingStore.getState().status.state,
+              )
+            ) {
+              pushToast({ title: "语音已断开，录音正在后台保存" });
+            }
+          },
         });
+        await Promise.all([leaving, pendingJoin?.catch(() => undefined)]);
         roomSessionOwnership.record("leave_completed");
       } catch (error) {
         await writeRendererLog("signaling", "error", "Failed to leave room cleanly", {
@@ -1081,7 +1111,7 @@ export const useRoomState = () => {
         });
         throw error;
       } finally {
-        setRoomAction("idle");
+        if (useAppStore.getState().roomAction === "leaving") setRoomAction("idle");
         activeLeavePromise = undefined;
       }
     })();
@@ -1396,7 +1426,7 @@ export const useRoomState = () => {
     gameName?: string,
     musicActivity?: RoomMember["musicActivity"],
     gameIconDataUrl?: string,
-    gameSession?: RoomMember["gameSession"] | null,
+    gameSession?: DetectedGameSessionActivity | null,
   ) => {
     const currentLocalMember = useRoomStore
       .getState()
@@ -1412,6 +1442,12 @@ export const useRoomState = () => {
           ? undefined
           : (gameSession ?? currentLocalMember?.gameSession)
         : undefined;
+    const gameChampionName =
+      session?.phase === "in-game"
+        ? gameSession === undefined
+          ? currentLocalMember?.gameChampionName
+          : gameSession?.championName
+        : undefined;
     if (
       currentLocalMember &&
       currentLocalMember.sceneZone === sceneZone &&
@@ -1419,6 +1455,7 @@ export const useRoomState = () => {
       currentLocalMember.gameName === gameName &&
       currentLocalMember.gameIconDataUrl === gameIconDataUrl &&
       JSON.stringify(currentLocalMember.gameSession) === JSON.stringify(session) &&
+      currentLocalMember.gameChampionName === gameChampionName &&
       sameMusicActivity
     ) {
       return;
@@ -1434,6 +1471,7 @@ export const useRoomState = () => {
       gameIconDataUrl,
       musicActivity,
       gameSession: session,
+      gameChampionName,
     });
     activeClientRef.current?.updatePresenceState(
       isDeafened,
@@ -1444,6 +1482,7 @@ export const useRoomState = () => {
       gameIconDataUrl,
       useAudioStore.getState().phoneModeActive,
       session,
+      gameChampionName,
     );
     void writeRendererLog("app", "info", "Local member moved in scene", {
       sceneZone,

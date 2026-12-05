@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Copy, X } from "lucide-react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { Copy } from "lucide-react";
 import {
   getPersonalAlmanacLifeNumber,
   getPersonalAlmanacStarSign,
@@ -13,6 +13,8 @@ import { getDailyReading, loadDailySky } from "../../features/account/dailyAstro
 import { useVisibleInterval } from "../../hooks/useVisualVisibility";
 import { useAccountStore } from "../../store/accountStore";
 import { useAppStore } from "../../store/appStore";
+import { AppDialog, DialogPending } from "../base/AppDialog";
+import { DialogCloseButton } from "../base/DialogCloseButton";
 import "./PersonalAlmanac.css";
 
 type AlmanacControls = ReturnType<typeof usePersonalAlmanac>;
@@ -141,6 +143,7 @@ export function PersonalAlmanacTicket({ state }: { state: PersonalAlmanacState }
 
 export function DailyFortune({
   date,
+  reveal,
   starSign,
   luckyNumber,
   lifeNumber,
@@ -149,6 +152,7 @@ export function DailyFortune({
   onRetry,
 }: {
   date: string;
+  reveal?: boolean;
   starSign?: PersonalAlmanacProfile["starSign"];
   luckyNumber?: number;
   lifeNumber?: number;
@@ -184,7 +188,11 @@ export function DailyFortune({
     );
   };
   return (
-    <section className="personal-almanac-ticket" aria-labelledby={titleId}>
+    <section
+      className="personal-almanac-ticket"
+      aria-labelledby={titleId}
+      data-first-reveal={Boolean(reveal && line) || undefined}
+    >
       <div className="personal-almanac-ticket-heading">
         <h3 id={titleId}>{starSign ? `${starSign} · 今日运势` : "今日星象"}</h3>
         {onEdit ? (
@@ -204,7 +212,9 @@ export function DailyFortune({
           </button>
         ) : null}
       </div>
-      <p>{line ?? (failed === date ? "今日星象暂时无法加载。" : "正在查看今日星象…")}</p>
+      <p className="personal-almanac-ticket-reading">
+        {line ?? (failed === date ? "今日星象暂时无法加载。" : "正在查看今日星象…")}
+      </p>
       <div className="personal-almanac-ticket-meta">
         {today ? (
           <span title="以北京时间中午的星象为准">
@@ -250,21 +260,24 @@ export function PersonalAlmanacIntro({
   editing?: boolean;
 }) {
   const { state, error, busy, run } = controls;
+  const [open, setOpen] = useState(true);
   const draw = async (profile?: PersonalAlmanacProfile) => {
     if (profile && !(await run({ action: "save", profile }))) return;
     if (editing) {
-      onDismiss();
+      setOpen(false);
       return;
     }
     const result = await run({ action: "draw" });
-    if (result?.sign && !showTicket) onDismiss();
+    if (result?.sign && !showTicket) setOpen(false);
   };
   return (
     <AlmanacProfileDialog
+      open={open}
       title={
         showTicket && state?.sign ? "今天这张签" : editing ? "星座与生日" : "把今天的签做成你的"
       }
-      onDismiss={onDismiss}
+      onDismiss={() => setOpen(false)}
+      onAfterDismiss={onDismiss}
     >
       {showTicket && state?.sign ? (
         <PersonalAlmanacTicket state={state} />
@@ -285,7 +298,7 @@ export function PersonalAlmanacIntro({
               onSkip={editing ? undefined : () => void draw()}
             />
           ) : busy ? (
-            <p role="status">正在打开抽签资料…</p>
+            <DialogPending label="正在打开抽签资料…" />
           ) : (
             <button
               type="button"
@@ -303,42 +316,39 @@ export function PersonalAlmanacIntro({
 }
 
 function AlmanacProfileDialog({
+  open,
   title,
   onDismiss,
+  onAfterDismiss,
   account = false,
   children,
 }: {
+  open: boolean;
   title: string;
   onDismiss: () => void;
+  onAfterDismiss?: () => void;
   account?: boolean;
   children: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
-    const modal = dialog.current;
-    if (modal && !modal.open) modal.showModal();
-  }, []);
   return (
-    <dialog
+    <AppDialog
+      open={open}
+      onDismiss={onDismiss}
+      onAfterDismiss={onAfterDismiss}
       className={
         account ? "personal-almanac-dialog account-profile-dialog" : "personal-almanac-dialog"
       }
-      ref={dialog}
       aria-labelledby={titleId}
-      onClose={onDismiss}
     >
-      <button
+      <DialogCloseButton
         className="personal-almanac-close"
-        type="button"
-        aria-label="关闭编辑资料"
-        onClick={() => dialog.current?.close()}
-      >
-        <X size={18} aria-hidden="true" />
-      </button>
+        label="关闭编辑资料"
+        onClick={onDismiss}
+      />
       <h2 id={titleId}>{title}</h2>
       {children}
-    </dialog>
+    </AppDialog>
   );
 }
 
@@ -396,12 +406,10 @@ export function PersonalAlmanacSettings({
         ) : null}
       </dl>
       <p>供今日运势使用，仅自己可见。</p>
-      {editing ? (
-        <AlmanacProfileDialog title="编辑资料" account onDismiss={onDismiss}>
-          {profileEditor}
-          <AlmanacSettingsFields controls={controls} />
-        </AlmanacProfileDialog>
-      ) : null}
+      <AlmanacProfileDialog open={editing} title="编辑资料" account onDismiss={onDismiss}>
+        {profileEditor}
+        <AlmanacSettingsFields controls={controls} />
+      </AlmanacProfileDialog>
     </section>
   );
 }
@@ -423,7 +431,7 @@ function AlmanacSettingsFields({ controls }: { controls: AlmanacControls }) {
           }}
         />
       ) : busy ? (
-        <p role="status">正在读取抽签资料…</p>
+        <DialogPending label="正在读取抽签资料…" />
       ) : (
         <button
           type="button"

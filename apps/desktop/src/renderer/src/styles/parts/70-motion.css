@@ -210,21 +210,6 @@
   }
 }
 
-@keyframes desk-character-arrive {
-  0% {
-    opacity: 0.2;
-    transform: translateY(10px) scale(0.9);
-  }
-  70% {
-    opacity: 1;
-    transform: translateY(-2px) scale(1.02);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 @keyframes layered-body-breathe {
   0%,
   100% {

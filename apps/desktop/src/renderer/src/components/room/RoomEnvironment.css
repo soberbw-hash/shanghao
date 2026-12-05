@@ -744,10 +744,6 @@
   --room-character-saturation: 0.91;
 }
 
-.team-island:has(.room-environment[data-light$="night"]) .room-character-visual-layer.is-active {
-  filter: brightness(var(--room-character-light)) saturate(var(--room-character-saturation));
-}
-
 .team-island .scene-welcome-door-art::before {
   position: absolute;
   inset: auto 12% 4.5% 12%;

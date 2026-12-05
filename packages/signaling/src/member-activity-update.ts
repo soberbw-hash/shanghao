@@ -8,6 +8,11 @@ export function normalizeMemberActivity(message: MemberStateMessage, previousGam
     gameName,
     gameIconDataUrl: message.gameIconDataUrl,
     gameSession: currentGame === "英雄联盟" ? message.gameSession : null,
+    gameChampionName:
+      currentGame !== "英雄联盟" ||
+      (message.gameSession !== undefined && message.gameSession?.phase !== "in-game")
+        ? null
+        : message.gameChampionName,
     musicActivity: message.musicActivity
       ? {
           provider: message.musicActivity.provider,

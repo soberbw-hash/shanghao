@@ -31,20 +31,14 @@ import capybaraRunCycle from "../../assets/avatars/run-cycles-v2/capybara.webp";
 import penguinRunCycle from "../../assets/avatars/run-cycles-v2/penguin.webp";
 import otterRunCycle from "../../assets/avatars/run-cycles-v2/otter.webp";
 import owlRunCycle from "../../assets/avatars/run-cycles-v2/owl.webp";
-import corgiSeat from "../../assets/avatars/seat-transitions/corgi.webp";
-import pandaSeat from "../../assets/avatars/seat-transitions/panda.webp";
-import capybaraSeat from "../../assets/avatars/seat-transitions/capybara.webp";
-import penguinSeat from "../../assets/avatars/seat-transitions/penguin.webp";
-import otterSeat from "../../assets/avatars/seat-transitions/otter.webp";
-import owlSeat from "../../assets/avatars/seat-transitions/owl.webp";
 import pandaSip from "../../assets/avatars/seat-transitions/panda-sip.webp";
 import {
   deskActivityArt,
   isAvailabilityImageReady,
 } from "../../features/voice-scene/roomAvailabilityArt";
 import "./DeskAnimalActivity.css";
+import "./DeskAnimalSeating.css";
 
-export type SeatFrame = 0 | 1 | 2 | 3;
 export type CharacterDeskAction = "eating" | "phone";
 
 const DeskActivityPose = ({
@@ -82,15 +76,6 @@ const DeskActivityPose = ({
   );
 };
 
-const seatSources: Partial<Record<BuiltInAvatarId, string>> = {
-  corgi: corgiSeat,
-  panda: pandaSeat,
-  capybara: capybaraSeat,
-  penguin: penguinSeat,
-  otter: otterSeat,
-  owl: owlSeat,
-};
-
 const rearAvatarSources: Record<BuiltInAvatarId, string> = {
   cat: catRear,
   corgi: corgiRear,
@@ -118,7 +103,6 @@ const runCycleSources: Record<BuiltInAvatarId, string> = {
 const characterSpriteSources = [
   ...Object.values(runCycleSources),
   ...Object.values(rearAvatarSources),
-  ...Object.values(seatSources),
   pandaSip,
 ];
 let characterSpritePreload: Promise<void> | undefined;
@@ -154,32 +138,22 @@ export const WalkingAnimalSprite = ({
   paused = false,
   active = true,
   strideDurationMs = 480,
-  seatFrame,
 }: {
   avatarId: BuiltInAvatarId;
   direction?: "left" | "right";
   paused?: boolean;
   active?: boolean;
   strideDurationMs?: number;
-  seatFrame?: SeatFrame;
 }) => {
   const runCycleSource = runCycleSources[avatarId] ?? runCycleSources.fox;
   const [readyRunCycleSource, setReadyRunCycleSource] = useState<string>();
-  const seatSource = seatSources[avatarId];
-  const [readySeatSource, setReadySeatSource] = useState<string>();
-  const showSeat = seatFrame !== undefined && !!seatSource && readySeatSource === seatSource;
   const runCycleTiming = {
     durationMs: strideDurationMs,
     fps: Math.round((RUN_CYCLE_FRAME_COUNT * 1_000) / strideDurationMs),
   };
   const cycleRef = useRef<HTMLSpanElement>(null);
   const isRunCycleReady = readyRunCycleSource === runCycleSource;
-  useWalkingCycleMotion(
-    cycleRef,
-    avatarId,
-    isRunCycleReady && active && !paused && !showSeat,
-    strideDurationMs,
-  );
+  useWalkingCycleMotion(cycleRef, avatarId, isRunCycleReady && active, strideDurationMs, paused);
 
   return (
     <div
@@ -188,7 +162,6 @@ export const WalkingAnimalSprite = ({
       data-run-cycle-frames={RUN_CYCLE_FRAME_COUNT}
       data-run-cycle-fps={runCycleTiming.fps}
       data-run-cycle-interpolation="compositor"
-      data-seat-frame={showSeat ? seatFrame : undefined}
       style={
         {
           "--run-cycle-duration": `${runCycleTiming.durationMs.toFixed(2)}ms`,
@@ -198,13 +171,13 @@ export const WalkingAnimalSprite = ({
     >
       <span className="walking-animal-shadow" />
       <img
-        className={`walking-animal-static-fallback ${isRunCycleReady || showSeat ? "is-hidden" : ""}`}
+        className={`walking-animal-static-fallback ${isRunCycleReady ? "is-hidden" : ""}`}
         src={getAvatarSrc(avatarId)}
         alt=""
         draggable={false}
       />
       <span className="walking-animal-facing">
-        <span ref={cycleRef} className="walking-animal-run-cycle" hidden={showSeat}>
+        <span ref={cycleRef} className="walking-animal-run-cycle">
           {[0, 1].map((layer) => (
             <span key={layer} className="walking-animal-pose">
               <img
@@ -218,23 +191,6 @@ export const WalkingAnimalSprite = ({
             </span>
           ))}
         </span>
-        {seatSource ? (
-          <span
-            className="walking-animal-seat-pose"
-            data-rear={seatFrame === 3 || undefined}
-            hidden={!showSeat}
-          >
-            <img
-              className="character-four-frame-strip"
-              src={seatSource}
-              alt=""
-              draggable={false}
-              onLoad={() => setReadySeatSource(seatSource)}
-              onError={() => setReadySeatSource(undefined)}
-              style={{ transform: `translateX(-${(seatFrame ?? 0) * 25}%)` }}
-            />
-          </span>
-        ) : null}
       </span>
     </div>
   );

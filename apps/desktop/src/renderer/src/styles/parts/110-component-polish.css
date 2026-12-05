@@ -61,8 +61,7 @@
   -webkit-backdrop-filter: blur(12px) saturate(118%);
 }
 
-.modal-surface,
-.chat-image-preview-surface {
+.modal-surface {
   border-color: rgba(255, 255, 255, 0.88);
   background: var(--sg-material-modal);
   backdrop-filter: blur(14px) saturate(116%);
@@ -75,21 +74,6 @@
   background: var(--sg-material-content) !important;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-}
-
-.chat-image-preview-loading > span {
-  width: 24px;
-  height: 24px;
-  border: 3px solid rgba(77, 163, 255, 0.2);
-  border-top-color: #4da3ff;
-  border-radius: 999px;
-  animation: sg-lightweight-spin 720ms linear infinite;
-}
-
-@keyframes sg-lightweight-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .entry-card {

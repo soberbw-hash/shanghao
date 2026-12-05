@@ -179,6 +179,6 @@
 }
 
 .room-character-sprite:has(.room-character-restroom-avatar[data-ready])
-  > .room-character-visual-layer {
+  > .room-character-pose-stack {
   visibility: hidden;
 }

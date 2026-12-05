@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { LocalChronicleEntry, RoomChronicleDay } from "@private-voice/shared";
+import type {
+  ChronicleExportDestination,
+  LocalChronicleEntry,
+  RoomChronicleDay,
+} from "@private-voice/shared";
 import { useAccountStore } from "../../store/accountStore";
 import { useSettingsStore } from "../../store/settingsStore";
 
@@ -60,14 +64,9 @@ export function useChronicleArchive(
       setFailure({ scope, text: "这次评价没有保存，请稍后重试" });
     }
   };
-  const exportStories = async () => {
-    if (!api) return;
-    try {
-      await api.export(roomId, serverDay);
-    } catch {
-      if (currentScope.current === scope)
-        setFailure({ scope, text: "导出未完成；请选择新的文件名，原纪事仍保留" });
-    }
+  const exportStories = (destination: ChronicleExportDestination) => {
+    if (!api) throw Error("chronicle_archive_unavailable");
+    return api.export(roomId, destination, serverDay);
   };
   return {
     entries,

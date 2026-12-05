@@ -130,7 +130,9 @@ type Endpoint =
   | "/lol-gameflow/v1/gameflow-phase"
   | "/lol-gameflow/v1/session"
   | "/lol-lobby/v2/lobby"
-  | "/liveclientdata/gamestats";
+  | "/liveclientdata/gamestats"
+  | "/liveclientdata/activeplayername"
+  | "/liveclientdata/playerlist";
 /** The self-signed TLS exception is confined to fixed GETs on numeric loopback. No redirects/proxy. */
 export function readLeagueEndpoint(
   endpoint: Endpoint,
@@ -143,22 +145,26 @@ export function readLeagueEndpoint(
       "/lol-gameflow/v1/session",
       "/lol-lobby/v2/lobby",
       "/liveclientdata/gamestats",
+      "/liveclientdata/activeplayername",
+      "/liveclientdata/playerlist",
     ].includes(endpoint)
   )
     return Promise.resolve(undefined);
-  if (!connection && endpoint !== "/liveclientdata/gamestats") return Promise.resolve(undefined);
+  const isGameApi = endpoint.startsWith("/liveclientdata/");
+  if (!connection && !isGameApi) return Promise.resolve(undefined);
+  const client = isGameApi ? undefined : connection;
   return new Promise((resolve) => {
     const request = https.request(
       {
         hostname: "127.0.0.1",
-        port: connection?.port ?? 2999,
+        port: client?.port ?? 2999,
         path: endpoint,
         method: "GET",
         rejectUnauthorized: false,
         signal,
-        headers: connection
+        headers: client
           ? {
-              Authorization: `Basic ${Buffer.from(`riot:${connection.password}`).toString("base64")}`,
+              Authorization: `Basic ${Buffer.from(`riot:${client.password}`).toString("base64")}`,
             }
           : {},
       },

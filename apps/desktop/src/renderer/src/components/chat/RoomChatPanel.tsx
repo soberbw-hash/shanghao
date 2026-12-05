@@ -13,7 +13,7 @@ import { isGameAssistantMessage } from "../../features/chat/gameAssistantMessage
 import type { RoomChronicleClient } from "../../features/room/RoomChronicleClient";
 import { useRoomChronicleCapture } from "../../features/room/useRoomChronicleCapture";
 import { RoomChroniclePanel } from "./RoomChroniclePanel";
-import { RoomContentTabs } from "./RoomContentTabs";
+import { readDefaultRoomContentTab, RoomContentTabs } from "./RoomContentTabs";
 import type { RoomContentTab } from "../../features/chat/roomContentUnread";
 import { useVoiceReplay } from "../../features/recording/useVoiceReplay";
 import { VoiceReplayControl } from "../audio/VoiceReplayControl";
@@ -66,10 +66,10 @@ export const RoomChatPanel = memo(
     const chronicleStatus = useRoomChronicleCapture(chronicle);
     // Capture and its shortcut stay mounted while viewing chat or closing the save dialog.
     const voiceReplay = useVoiceReplay();
-    const [tab, setTab] = useState<RoomContentTab>("chat");
+    const [tab, setTab] = useState<RoomContentTab>(readDefaultRoomContentTab);
     const tabId = useId();
     const roomId = useRoomStore((state) => state.room.roomId);
-    useEffect(() => setTab("chat"), [roomId]);
+    useEffect(() => setTab(readDefaultRoomContentTab()), [roomId]);
     const requestedChat = useAppStore((state) => state.chatNoticeTarget);
     const [focusedMessage, setFocusedMessage] = useState<typeof requestedChat>();
     useEffect(() => {

@@ -15,7 +15,7 @@ type MoveLocalMember = (
   gameName?: string,
   musicActivity?: RoomMember["musicActivity"],
   gameIconDataUrl?: string,
-  gameSession?: RoomMember["gameSession"] | null,
+  gameSession?: GameDetectionSnapshot["gameSession"] | null,
 ) => void;
 
 interface ActivityDetectionRefs {

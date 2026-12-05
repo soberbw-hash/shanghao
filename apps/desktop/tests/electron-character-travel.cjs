@@ -47,6 +47,7 @@ app
       height: 800,
       webPreferences: { backgroundThrottling: false, offscreen: true },
     });
+    window.webContents.setFrameRate(60);
     let resultResolve, resultReject;
     const result = new Promise((resolve, reject) => {
       resultResolve = resolve;
@@ -77,7 +78,9 @@ app
         resultReject(new Error(JSON.stringify(details))),
       );
       const avatar = process.env.SHANGHAO_TRAVEL_AVATAR ?? "fox";
-      await window.loadURL(`${server.resolvedUrls.local[0]}tests/fixtures/character-travel.html?avatar=${encodeURIComponent(avatar)}`);
+      const allSeats = process.argv.includes("--all-seats") ? "&allSeats=1" : "";
+      const lighting = process.argv.includes("--night") ? "&lighting=night" : "";
+      await window.loadURL(`${server.resolvedUrls.local[0]}tests/fixtures/character-travel.html?avatar=${encodeURIComponent(avatar)}${allSeats}${lighting}`);
     })();
     await Promise.race([load.then(() => result), result]);
     await Promise.all(snapshots);

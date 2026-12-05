@@ -2,7 +2,7 @@ import { Fragment, memo, type ReactNode, type RefObject } from "react";
 import { RotateCcw } from "lucide-react";
 import type { ChatMessage } from "@private-voice/shared";
 
-import { ChatAccountAvatar } from "./ChatAccountAvatar";
+import { ChatAccountAvatar, type OpenChatAvatar } from "./ChatAccountAvatar";
 import { MessageLinkPreview } from "./MessageLinkPreview";
 import { chatDisplayName, isGameAssistantMessage } from "../../features/chat/gameAssistantMessage";
 import { formatCompactUrl, messageLinkCard } from "../../features/chat/linkPreview";
@@ -60,6 +60,7 @@ interface ChatMessageRowsProps {
   latestMessageElementRef: RefObject<HTMLDivElement | null>;
   previewOriginElements: RefObject<Map<string, HTMLButtonElement>>;
   openPreview: (messageId: string) => void;
+  openAvatarPreview: OpenChatAvatar;
   copyLink: (url: string) => void;
   copyText: (text: string) => void;
   copyImage: (url: string) => void;
@@ -74,6 +75,7 @@ export const ChatMessageRows = memo(function ChatMessageRows({
   latestMessageElementRef,
   previewOriginElements,
   openPreview,
+  openAvatarPreview,
   copyLink,
   copyText,
   copyImage,
@@ -137,7 +139,7 @@ export const ChatMessageRows = memo(function ChatMessageRows({
             {isGrouped ? (
               <span className="chat-message-avatar-spacer h-7 w-7 shrink-0" />
             ) : (
-              <ChatAccountAvatar message={message} />
+              <ChatAccountAvatar message={message} onPreview={openAvatarPreview} />
             )}
             <div className="chat-message-copy relative flex min-w-0 max-w-[82%] flex-col items-start">
               {!isGrouped ? (

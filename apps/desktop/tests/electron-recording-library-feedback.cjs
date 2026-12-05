@@ -51,8 +51,16 @@ app.whenReady().then(async () => {
             throw Error('Recording content was shown while still preparing');
         };
         await wait(() => nav('录音库') && !spinner(), 'General did not settle');
+        const selection = () => find('.settings-nav-active-pill');
+        const initialTop = selection().getBoundingClientRect().top;
         nav('录音库').click();
         await wait(() => spinner() && pane(), 'No recording loading state');
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const at = selection().getBoundingClientRect().top;
+          const destination = nav('录音库').getBoundingClientRect().top + 2;
+          if (!(at >= initialTop - 1 && at < destination - 1))
+            throw Error('The settings selection snapped to the destination');
+        }
         assertPending();
         emit('release-library');
         await wait(() => pane().querySelector('.recording-library-list'), 'The list did not prepare');
@@ -89,7 +97,13 @@ app.whenReady().then(async () => {
         emit('release-ai-provider');
         await wait(() => !spinner() && ai()?.checkVisibility({opacityProperty: true}),
           'AI settings did not reveal after preparation');
-        return { coldEntryReady: true, reentryWaitsForDetails: true, rapidSwitchPreserved: true, aiReady: true };
+        nav('账号').click();
+        await new Promise(resolve => setTimeout(resolve, 35));
+        nav('关于上号').click();
+        await wait(() => selection().closest('button') === nav('关于上号') &&
+          Math.abs(selection().getBoundingClientRect().top - nav('关于上号').getBoundingClientRect().top - 2) <= 1,
+          'The settings selection did not settle after changing direction');
+        return { coldEntryReady: true, reentryWaitsForDetails: true, rapidSwitchPreserved: true, aiReady: true, slidingSelection: true };
       })()`);
       await window.loadURL(`${fixtureUrl}?navigation&failLibrary`);
       result.failedReadCanRetry = await window.webContents.executeJavaScript(`(async () => {
@@ -131,6 +145,78 @@ app.whenReady().then(async () => {
     await window.webContents.executeJavaScript(
       "document.querySelector('.recording-detail-swap').getAnimations().forEach(animation=>animation.finish())",
     );
+    if (process.argv.includes("--seek-preview")) {
+      window.webContents.focus();
+      await window.webContents.capturePage();
+      const evaluate = (source) => window.webContents.executeJavaScript(source);
+      const target = await evaluate(`(() => {
+        const rect = document.querySelector('.recording-timeline').getBoundingClientRect();
+        const x = (seconds) => Math.round(rect.left + 8 + (rect.width - 16) * seconds / 800);
+        const y = Math.round(rect.y + 3);
+        return { start: x(58), next: x(74), y, hit: document.elementFromPoint(x(58), y)?.className };
+      })()`);
+      check(target.hit === "recording-timeline", "Seek test hit target: " + JSON.stringify(target));
+      const mouse = (type, x, y = target.y) =>
+        window.webContents.sendInputEvent({
+          type,
+          x,
+          y,
+          ...(type === "mouseMove" ? {} : { button: "left", clickCount: 1 }),
+        });
+      const assertPreview = async (speaker, line) => {
+        await pause(210);
+        const preview = await evaluate(`(() => {
+          const node = document.querySelector('.recording-seek-preview');
+          const time = node?.querySelector('time');
+          if (!node?.checkVisibility({ opacityProperty: true }) || !time) return undefined;
+          const rect = time.getBoundingClientRect();
+          const panel = document.querySelector('.recording-library-panel').getBoundingClientRect();
+          return rect.y >= panel.y && rect.bottom <= panel.bottom ? node.textContent : undefined;
+        })()`);
+        check(
+          preview?.includes(speaker) && preview.includes(line),
+          "Wrong seek preview: " + preview,
+        );
+      };
+      const currentTime = () => evaluate("document.querySelector('audio').currentTime");
+      const before = await currentTime();
+      mouse("mouseMove", target.start);
+      await assertPreview("演示队友 A", "中路集合");
+      if (process.env.SHANGHAO_SEEK_CAPTURE) {
+        const image = await window.webContents.capturePage();
+        await fs.writeFile(process.env.SHANGHAO_SEEK_CAPTURE, image.toPNG());
+      }
+      mouse("mouseDown", target.start);
+      window.webContents.sendInputEvent({
+        type: "mouseMove",
+        x: target.next,
+        y: target.y,
+        modifiers: ["leftButtonDown"],
+      });
+      await assertPreview("演示队友 B", "河道视野");
+      check((await currentTime()) === before, "Dragging sought before release");
+      mouse("mouseUp", target.next);
+      await pause(100);
+      const released = await currentTime();
+      check(Math.abs(released - 74) < 3, "Release should seek exactly to the preview point");
+      await evaluate("document.querySelector('.recording-timeline').focus()");
+      window.webContents.sendInputEvent({ type: "keyDown", keyCode: "End" });
+      window.webContents.sendInputEvent({ type: "keyUp", keyCode: "End" });
+      await pause(100);
+      check((await currentTime()) === 800, "Native keyboard seek should still work");
+      console.log(
+        JSON.stringify({
+          hoverTranscript: true,
+          previewBeforeSeek: true,
+          released,
+          keyboardSeek: true,
+        }),
+      );
+      clearTimeout(deadline);
+      window.destroy();
+      app.quit();
+      return;
+    }
     await window.webContents.executeJavaScript(`(()=>{
       const text=document.querySelector('.voice-memory-detail');
       if(!text.textContent.includes('先集合、补足河道视野'))throw Error('saved legacy summary disappeared');

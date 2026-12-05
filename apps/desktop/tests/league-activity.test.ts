@@ -8,7 +8,11 @@ import {
   MemberSpeakingState,
   type RoomMember,
 } from "@private-voice/shared";
-import { resolveLeagueActivity, LeagueActivityMonitor } from "../src/main/league-activity";
+import {
+  resolveActiveLeagueChampion,
+  resolveLeagueActivity,
+  LeagueActivityMonitor,
+} from "../src/main/league-activity";
 import { parseLeagueLockfile, parseLeagueCommandLine } from "../src/main/league-client-api";
 import { memberStatus } from "../src/renderer/src/features/voice-scene/activityRules";
 import { PresenceCoordinator } from "../src/renderer/src/features/room/PresenceCoordinator";
@@ -85,6 +89,25 @@ test("missing/invalid game time cannot become launch time or claim a ranked mode
   )!;
   assert.equal(unknown.mode, undefined);
   assert.equal(gameSessionLabel(unknown, now), "对局中 · 1 分钟");
+});
+
+test("the running engine supplies the clock even while the client still reports loading", () => {
+  const championName = resolveActiveLeagueChampion("synthetic#tag", [
+    { riotId: "another#tag", championName: "提莫" },
+    { riotId: "synthetic#tag", championName: "亚索" },
+  ]);
+  assert.equal(championName, "亚索");
+  assert.equal(resolveActiveLeagueChampion("missing", [{ championName: "提莫" }]), undefined);
+  const result = resolveLeagueActivity(
+    { phase: "GameStart", live: { gameMode: "ARAM", gameTime: 150 }, championName },
+    undefined,
+    now,
+  );
+  assert.equal(result?.championName, "亚索");
+  assert.equal(result?.phase, "in-game");
+  assert.equal(result?.startedAt, now - 150_000);
+  assert.equal(result?.mode, "大乱斗");
+  assert.equal(JSON.stringify(result).includes("#tag"), false);
 });
 
 test("queue types fill missing queue IDs and custom or practice evidence stays distinct", () => {

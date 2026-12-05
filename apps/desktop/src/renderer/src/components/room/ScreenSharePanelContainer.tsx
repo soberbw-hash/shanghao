@@ -8,6 +8,7 @@ import type {
 } from "../../features/screen-share/types";
 import { useRoomStore } from "../../store/roomStore";
 import { ScreenSharePanel } from "./ScreenSharePanel";
+import type { WorkstationShareRequest } from "./useWorkstationShareMotion";
 
 /**
  * Keeps relay-frame freshness and screen-share rendering out of RoomPage.
@@ -18,6 +19,7 @@ export const ScreenSharePanelContainer = ({
   localStream,
   localQuality,
   transitionOrigin,
+  watchRequest,
   localViewerNames,
   autoStopRemainingSeconds,
   detachedItemId,
@@ -28,6 +30,7 @@ export const ScreenSharePanelContainer = ({
   localStream?: MediaStream;
   localQuality?: ScreenShareQuality;
   transitionOrigin?: ScreenShareTransitionOrigin;
+  watchRequest?: WorkstationShareRequest;
   localViewerNames: string[];
   autoStopRemainingSeconds?: number;
   detachedItemId?: string;
@@ -125,6 +128,7 @@ export const ScreenSharePanelContainer = ({
       localViewerNames={localViewerNames}
       autoStopRemainingSeconds={autoStopRemainingSeconds}
       transitionOrigin={transitionOrigin}
+      watchRequest={watchRequest}
       onStopLocalShare={onStopLocalShare}
       onOpenDetached={onOpenDetached}
     />

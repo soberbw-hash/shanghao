@@ -8,7 +8,8 @@ import { IPC_CHANNELS, type DesktopApi } from "@private-voice/shared";
 
 const desktopApi: DesktopApi = {
   chronicleArchive: {
-    export: (roomId, day) => ipcRenderer.invoke(IPC_CHANNELS.chronicleArchive.export, roomId, day),
+    export: (roomId, destination, day) =>
+      ipcRenderer.invoke(IPC_CHANNELS.chronicleArchive.export, roomId, destination, day),
     read: (roomId) => ipcRenderer.invoke(IPC_CHANNELS.chronicleArchive.read, roomId),
     append: (roomId, entries) =>
       ipcRenderer.invoke(IPC_CHANNELS.chronicleArchive.append, roomId, entries),

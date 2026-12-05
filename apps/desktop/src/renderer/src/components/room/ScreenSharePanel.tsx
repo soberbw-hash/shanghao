@@ -8,7 +8,7 @@ import {
 } from "react";
 import { AnimatePresence, motion, type MotionStyle } from "framer-motion";
 
-import { Eye, GripHorizontal } from "lucide-react";
+import { Eye, GripHorizontal, Monitor, PanelTopClose } from "lucide-react";
 
 import { AnimatedControlIcon } from "../icons/AnimatedControlIcon";
 import { motionDuration } from "../../features/motion/motionSystem";
@@ -19,6 +19,11 @@ import type {
 import { recordScreenSharePresentation } from "../../features/screen-share/screenSharePresentationMetrics";
 import { RemoteControlViewer } from "./RemoteControlViewer";
 import { ScreenShareExpandedViewer } from "./ScreenShareExpandedViewer";
+import {
+  useWorkstationShareMotion,
+  type WorkstationShareRequest,
+} from "./useWorkstationShareMotion";
+import "./WorkstationShare.css";
 
 interface VideoFrameCallbackMetadata {
   width?: number;
@@ -216,6 +221,7 @@ const ScreenSharePanelSurface = ({
   localViewerNames,
   autoStopRemainingSeconds,
   transitionOrigin,
+  watchRequest,
   onStopLocalShare,
   onOpenDetached,
 }: {
@@ -223,12 +229,18 @@ const ScreenSharePanelSurface = ({
   localViewerNames: string[];
   autoStopRemainingSeconds?: number;
   transitionOrigin?: ScreenShareTransitionOrigin;
+  watchRequest?: WorkstationShareRequest;
   onStopLocalShare: () => void;
   onOpenDetached: (item: ScreenShareItem) => Promise<void>;
 }) => {
   const panelRef = useRef<HTMLDivElement>(null);
+  const restoreRef = useRef<HTMLButtonElement>(null);
+  const returnRef = useRef<HTMLButtonElement>(null);
+  const focusAfterTransition = useRef<"restore" | "panel">(undefined);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [selectedId, setSelectedId] = useState<string>();
+  const [collapsedId, setCollapsedId] = useState<string>();
+  const handledWatchRequest = useRef<WorkstationShareRequest>(undefined);
   const [isDetaching, setIsDetaching] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -264,6 +276,41 @@ const ScreenSharePanelSurface = ({
   }, [items, selectedId]);
 
   const primaryItem = items.find((item) => item.id === selectedId) ?? items[0]!;
+  const collapsed = !primaryItem.isLocal && collapsedId === primaryItem.id;
+  const shareMotion = useWorkstationShareMotion(
+    panelRef,
+    primaryItem.isLocal ? undefined : primaryItem.id,
+    collapsed,
+  );
+  const { keepOpen } = shareMotion;
+
+  useLayoutEffect(() => {
+    if (!watchRequest || watchRequest === handledWatchRequest.current) return;
+    if (!items.some((item) => item.id === watchRequest.peerId)) return;
+    handledWatchRequest.current = watchRequest;
+    keepOpen();
+    setSelectedId(watchRequest.peerId);
+    setCollapsedId(undefined);
+  }, [watchRequest, items, keepOpen]);
+
+  useLayoutEffect(() => {
+    if (collapsed && focusAfterTransition.current === "restore") {
+      restoreRef.current?.focus({ preventScroll: true });
+      focusAfterTransition.current = undefined;
+    } else if (!collapsed && focusAfterTransition.current === "panel") {
+      returnRef.current?.focus({ preventScroll: true });
+      focusAfterTransition.current = undefined;
+    }
+  }, [collapsed]);
+
+  const returnToDesk = () => {
+    shareMotion.returnToDesk(() => {
+      if (panelRef.current?.contains(document.activeElement) && !shareMotion.focusWorkstation()) {
+        focusAfterTransition.current = "restore";
+      }
+      setCollapsedId(primaryItem.id);
+    });
+  };
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -278,8 +325,6 @@ const ScreenSharePanelSurface = ({
       scaleX: Math.max(0.36, Math.min(1, transitionOrigin.width / bounds.width)),
       scaleY: Math.max(0.24, Math.min(1, transitionOrigin.height / bounds.height)),
     });
-    const timer = window.setTimeout(() => setUnfoldVector(undefined), 520);
-    return () => window.clearTimeout(timer);
   }, [primaryItem.id, primaryItem.isLocal, transitionOrigin]);
 
   useEffect(() => {
@@ -324,9 +369,10 @@ const ScreenSharePanelSurface = ({
     if (!dragState || dragState.pointerId !== event.pointerId || !panel || !parent) return;
 
     const parentRect = parent.getBoundingClientRect();
-    const baseLeft = parentRect.width - panel.offsetWidth - 14;
+    const baseLeft = panel.offsetLeft;
+    const baseTop = panel.offsetTop;
     const desiredLeft = baseLeft + dragState.baseX + event.clientX - dragState.startX;
-    const desiredTop = 14 + dragState.baseY + event.clientY - dragState.startY;
+    const desiredTop = baseTop + dragState.baseY + event.clientY - dragState.startY;
     const clampedLeft = Math.min(
       Math.max(10, desiredLeft),
       Math.max(10, parentRect.width - panel.offsetWidth - 10),
@@ -335,7 +381,7 @@ const ScreenSharePanelSurface = ({
       Math.max(10, desiredTop),
       Math.max(10, parentRect.height - panel.offsetHeight - 10),
     );
-    setPosition({ x: clampedLeft - baseLeft, y: clampedTop - 14 });
+    setPosition({ x: clampedLeft - baseLeft, y: clampedTop - baseTop });
   };
 
   const stopDragging = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -370,146 +416,191 @@ const ScreenSharePanelSurface = ({
   );
 
   return (
-    <motion.div
-      ref={panelRef}
-      className={`screen-share-panel transport-${primaryItem.transport} ${
-        primaryPresentation ? "has-presented-frame" : "is-awaiting-frame"
-      } ${isDetaching ? "is-detaching" : ""} ${isDragging ? "is-dragging" : ""} ${
-        unfoldVector ? "is-source-unfolding" : ""
-      }`}
-      data-testid="screen-share-panel"
-      exit={{ opacity: 0, scale: 0.9, y: 8 }}
-      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-      style={
-        {
-          "--screen-share-x": `${position.x}px`,
-          "--screen-share-y": `${position.y}px`,
-          ...(unfoldVector
-            ? {
-                "--share-origin-x": `${unfoldVector.x}px`,
-                "--share-origin-y": `${unfoldVector.y}px`,
-                "--share-origin-scale-x": unfoldVector.scaleX,
-                "--share-origin-scale-y": unfoldVector.scaleY,
-              }
-            : {}),
-          ...(primaryPresentation?.ambientColor
-            ? { "--share-ambient": primaryPresentation.ambientColor }
-            : {}),
-        } as MotionStyle & Record<`--${string}`, string | number>
-      }
-    >
-      <AnimatePresence>
-        {qualityNotice ? (
-          <motion.span
-            className="screen-share-quality-notice"
-            initial={{ opacity: 0, y: -5, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -4, scale: 0.96 }}
-          >
-            {qualityNotice}
-          </motion.span>
-        ) : null}
-      </AnimatePresence>
-      <div
-        className="screen-share-panel-header"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={stopDragging}
-        onPointerCancel={stopDragging}
-      >
-        <GripHorizontal className="screen-share-drag-handle" aria-hidden="true" />
-        <div>
-          <p className="screen-share-kicker">屏幕分享</p>
-          <strong>{primaryItem.title}</strong>
-          <span className="screen-share-transport">
-            {primaryItem.transport === "webrtc" ? "实时视频" : "网络受限 · 备用画面"}
-          </span>
-          <span className="screen-share-presentation-status" aria-live="polite">
-            {resolutionLabel || "正在等待首帧"}
-            {frameRateLabel ? ` · ${frameRateLabel}` : ""}
-          </span>
-        </div>
-        <div className="screen-share-panel-actions">
-          <button
-            type="button"
-            className="screen-share-icon-action"
-            onClick={() => setIsExpanded(true)}
-            title="放大共享画面"
-            aria-label="放大共享画面"
-          >
-            <AnimatedControlIcon name="screen-share" className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            className="screen-share-icon-action"
-            data-icon-motion="expand"
-            disabled={isDetaching}
-            onClick={() => void openDetachedViewer()}
-            title="在独立窗口中观看"
-            aria-label="在独立窗口中观看"
-          >
-            <AnimatedControlIcon name="overlay" className="h-3.5 w-3.5" />
-          </button>
-          {primaryItem.isLocal ? (
-            <button type="button" className="screen-share-stop" onClick={onStopLocalShare}>
-              停止
-            </button>
-          ) : null}
-        </div>
-      </div>
-      {primaryItem.isLocal ? (
-        <div
-          className={`screen-share-viewers ${localViewerNames.length ? "has-viewers" : "is-empty"}`}
-          aria-live="polite"
-          title={localViewerNames.length ? `正在观看：${localViewerNames.join("、")}` : undefined}
+    <>
+      {collapsed ? (
+        <button
+          ref={restoreRef}
+          className="screen-share-desk-restore"
+          type="button"
+          title={primaryItem.title}
+          onClick={() => {
+            focusAfterTransition.current = "panel";
+            setCollapsedId(undefined);
+          }}
         >
-          <Eye aria-hidden="true" />
-          <span>
-            {localViewerNames.length
-              ? `正在观看：${localViewerNames.join("、")}`
-              : autoStopRemainingSeconds !== undefined
-                ? `暂无观看者 · ${autoStopRemainingSeconds} 秒后自动停止`
-                : "正在等待好友观看"}
-          </span>
-        </div>
+          <Monitor size={15} aria-hidden="true" />
+          观看共享画面
+        </button>
       ) : null}
-      <div
-        className="screen-share-video-shell"
-        aria-busy={!primaryPresentation}
-        onDoubleClick={() => setIsExpanded(true)}
+      <motion.div
+        ref={panelRef}
+        className={`screen-share-panel transport-${primaryItem.transport} ${
+          primaryPresentation ? "has-presented-frame" : "is-awaiting-frame"
+        } ${isDetaching ? "is-detaching" : ""} ${isDragging ? "is-dragging" : ""} ${
+          unfoldVector ? "is-source-unfolding" : ""
+        }`}
+        data-testid="screen-share-panel"
+        data-remote-share={!primaryItem.isLocal || undefined}
+        data-share-entry={primaryItem.isLocal ? (transitionOrigin ? "source" : "fade") : undefined}
+        data-collapsed={collapsed || undefined}
+        inert={collapsed || undefined}
+        onAnimationEnd={(event) => {
+          if (
+            event.target === event.currentTarget &&
+            event.animationName === "screen-share-source-unfold"
+          ) {
+            setUnfoldVector(undefined);
+          }
+        }}
+        exit={{ opacity: 0, scale: 0.9, y: 8 }}
+        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+        style={
+          {
+            "--screen-share-x": `${position.x}px`,
+            "--screen-share-y": `${position.y}px`,
+            ...(unfoldVector
+              ? {
+                  "--share-origin-x": `${unfoldVector.x}px`,
+                  "--share-origin-y": `${unfoldVector.y}px`,
+                  "--share-origin-scale-x": unfoldVector.scaleX,
+                  "--share-origin-scale-y": unfoldVector.scaleY,
+                }
+              : {}),
+            ...(primaryPresentation?.ambientColor
+              ? { "--share-ambient": primaryPresentation.ambientColor }
+              : {}),
+          } as MotionStyle & Record<`--${string}`, string | number>
+        }
       >
-        <ScreenShareMedia
-          key={primaryItem.id}
-          item={primaryItem}
-          onPresentation={handlePresentation}
-        />
-        {!primaryPresentation && <span className="screen-share-waiting">正在接收共享画面…</span>}
-        {!primaryItem.isLocal && primaryItem.transport === "webrtc" && (
-          <RemoteControlViewer peerId={primaryItem.id} />
-        )}
-      </div>
-      {isExpanded ? (
-        <ScreenShareExpandedViewer title={primaryItem.title} onClose={() => setIsExpanded(false)}>
-          <ScreenShareMedia item={primaryItem} onPresentation={handlePresentation} />
-        </ScreenShareExpandedViewer>
-      ) : null}
-      {items.length > 1 ? (
-        <div className="screen-share-stack" role="tablist" aria-label="切换共享画面">
-          {items.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={item.id === primaryItem.id}
-              className={item.id === primaryItem.id ? "active" : ""}
-              onClick={() => setSelectedId(item.id)}
+        <AnimatePresence>
+          {qualityNotice ? (
+            <motion.span
+              className="screen-share-quality-notice"
+              initial={{ opacity: 0, y: -5, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.96 }}
             >
-              {item.title.replace(" 正在分享", "").replace("你正在分享", "你")}
+              {qualityNotice}
+            </motion.span>
+          ) : null}
+        </AnimatePresence>
+        <div
+          className="screen-share-panel-header"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={stopDragging}
+          onPointerCancel={stopDragging}
+        >
+          <GripHorizontal className="screen-share-drag-handle" aria-hidden="true" />
+          <div>
+            <p className="screen-share-kicker">屏幕分享</p>
+            <strong>{primaryItem.title}</strong>
+            <span className="screen-share-transport">
+              {primaryItem.transport === "webrtc" ? "实时视频" : "网络受限 · 备用画面"}
+            </span>
+            <span className="screen-share-presentation-status" aria-live="polite">
+              {resolutionLabel || "正在等待首帧"}
+              {frameRateLabel ? ` · ${frameRateLabel}` : ""}
+            </span>
+          </div>
+          <div className="screen-share-panel-actions">
+            {!primaryItem.isLocal ? (
+              <button
+                ref={returnRef}
+                type="button"
+                className="screen-share-icon-action screen-share-return"
+                onClick={returnToDesk}
+                title="收回工位"
+                aria-label="收回工位"
+              >
+                <PanelTopClose size={15} aria-hidden="true" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="screen-share-icon-action"
+              onClick={() => setIsExpanded(true)}
+              title="放大共享画面"
+              aria-label="放大共享画面"
+            >
+              <AnimatedControlIcon name="screen-share" className="h-3.5 w-3.5" />
             </button>
-          ))}
+            <button
+              type="button"
+              className="screen-share-icon-action"
+              data-icon-motion="expand"
+              disabled={isDetaching}
+              onClick={() => void openDetachedViewer()}
+              title="在独立窗口中观看"
+              aria-label="在独立窗口中观看"
+            >
+              <AnimatedControlIcon name="overlay" className="h-3.5 w-3.5" />
+            </button>
+            {primaryItem.isLocal ? (
+              <button type="button" className="screen-share-stop" onClick={onStopLocalShare}>
+                停止
+              </button>
+            ) : null}
+          </div>
         </div>
-      ) : null}
-    </motion.div>
+        {primaryItem.isLocal ? (
+          <div
+            className={`screen-share-viewers ${localViewerNames.length ? "has-viewers" : "is-empty"}`}
+            aria-live="polite"
+            title={localViewerNames.length ? `正在观看：${localViewerNames.join("、")}` : undefined}
+          >
+            <Eye aria-hidden="true" />
+            <span>
+              {localViewerNames.length
+                ? `正在观看：${localViewerNames.join("、")}`
+                : autoStopRemainingSeconds !== undefined
+                  ? `暂无观看者 · ${autoStopRemainingSeconds} 秒后自动停止`
+                  : "正在等待好友观看"}
+            </span>
+          </div>
+        ) : null}
+        <div
+          className="screen-share-video-shell"
+          aria-busy={!primaryPresentation}
+          onDoubleClick={() => setIsExpanded(true)}
+        >
+          <ScreenShareMedia
+            key={primaryItem.id}
+            item={primaryItem}
+            onPresentation={handlePresentation}
+          />
+          {!primaryPresentation && (
+            <span className="screen-share-waiting">
+              {primaryItem.isLocal ? "正在准备预览…" : "正在接收共享画面…"}
+            </span>
+          )}
+          {!primaryItem.isLocal && primaryItem.transport === "webrtc" && (
+            <RemoteControlViewer peerId={primaryItem.id} />
+          )}
+        </div>
+        {isExpanded ? (
+          <ScreenShareExpandedViewer title={primaryItem.title} onClose={() => setIsExpanded(false)}>
+            <ScreenShareMedia item={primaryItem} onPresentation={handlePresentation} />
+          </ScreenShareExpandedViewer>
+        ) : null}
+        {items.length > 1 ? (
+          <div className="screen-share-stack" role="tablist" aria-label="切换共享画面">
+            {items.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={item.id === primaryItem.id}
+                className={item.id === primaryItem.id ? "active" : ""}
+                onClick={() => setSelectedId(item.id)}
+              >
+                {item.title.replace(" 正在分享", "").replace("你正在分享", "你")}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </motion.div>
+    </>
   );
 };
 

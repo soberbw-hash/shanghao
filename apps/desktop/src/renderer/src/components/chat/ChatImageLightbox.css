@@ -1,0 +1,80 @@
+.app-dialog.app-dialog-card.chat-image-dialog {
+  --preview-side-inset: clamp(12px, 2.5vw, 36px);
+  --preview-nav-size: 42px;
+  --dialog-gutter: calc(2 * (var(--preview-side-inset) + var(--preview-nav-size) + 8px));
+  --dialog-lift: 0px;
+  --preview-height: min(82dvh, calc(100dvh - 116px));
+  --dialog-width: min(1480px, calc(var(--preview-height) * var(--preview-aspect)));
+  --preview-width: min(var(--dialog-width), calc(100vw - var(--dialog-gutter)));
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.app-dialog.app-dialog-card.chat-image-dialog[open] {
+  display: grid;
+  place-items: center;
+}
+
+.app-dialog.app-dialog-card.chat-image-dialog[data-preview-kind="avatar"] {
+  --dialog-gutter: 32px;
+  --preview-height: min(360px, 58dvh);
+}
+
+.chat-image-preview-surface {
+  position: relative;
+  display: grid;
+  width: var(--preview-width);
+  height: calc(var(--preview-width) / var(--preview-aspect));
+  min-height: 64px;
+  place-items: center;
+}
+
+.chat-image-preview-loading {
+  position: absolute;
+  min-inline-size: max-content;
+  color: var(--dialog-muted);
+}
+
+.chat-image-preview-surface img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.chat-image-preview-close {
+  position: absolute;
+  z-index: 1;
+  top: -50px;
+  right: 0;
+  width: 40px;
+  height: 40px;
+}
+
+.chat-image-preview-nav {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  width: var(--preview-nav-size);
+  height: var(--preview-nav-size);
+  padding: 0;
+  translate: 0 -50%;
+}
+
+.chat-image-preview-nav.is-previous {
+  left: var(--preview-side-inset);
+}
+
+.chat-image-preview-nav.is-next {
+  right: var(--preview-side-inset);
+}

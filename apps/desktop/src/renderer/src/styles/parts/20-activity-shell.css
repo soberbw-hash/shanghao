@@ -1,24 +1,30 @@
 /* ── 音乐活动 ── */
 
-.scene-character-cue {
-  position: relative;
-  display: grid;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
-  place-items: center;
-  border-radius: 50%;
+.scene-character-cues,
+.overlay-quick-music-button {
+  --character-cue-size: 24px;
+  --character-cue-glyph-size: 15px;
 }
 
-.scene-character-cue:not(.music-activity-badge) {
+.scene-character-cue,
+.overlay-quick-music-button {
+  position: relative;
+  display: grid;
+  width: var(--character-cue-size);
+  height: var(--character-cue-size);
+  flex: 0 0 var(--character-cue-size);
+  place-items: center;
+  border-radius: 50%;
   border: 1px solid var(--room-ui-border, #c9daec);
   background: var(--room-ui-raised, #eff7ff);
+  padding: 0;
   color: var(--room-ui-blue, #2765a3);
 }
 
-.scene-character-cue > svg {
-  width: 15px;
-  height: 15px;
+.scene-character-cue > svg,
+.overlay-quick-music-button > svg {
+  width: var(--character-cue-glyph-size);
+  height: var(--character-cue-glyph-size);
 }
 
 .scene-character-cue.room-character-deafened-badge {
@@ -29,10 +35,38 @@
   color: #b74359;
 }
 
-.weather-room-phase-night .scene-character-cue:not(.music-activity-badge) {
+.weather-room-phase-night .scene-character-cue {
   border-color: #7a95b695;
   background: #253b56f0;
   color: #d5e4ff;
+}
+
+.music-provider-mark {
+  color: var(--music-mark-day);
+}
+
+.weather-room-phase-night .music-provider-mark {
+  color: var(--music-mark-night);
+}
+
+.music-provider-mark[data-music-provider="applemusic"] {
+  --music-mark-day: #b0275e;
+  --music-mark-night: #ff9ac2;
+}
+
+.music-provider-mark[data-music-provider="netease"] {
+  --music-mark-day: #bb3435;
+  --music-mark-night: #ff9c8f;
+}
+
+.music-provider-mark[data-music-provider="qqmusic"] {
+  --music-mark-day: #5b7011;
+  --music-mark-night: #dded88;
+}
+
+.music-provider-mark[data-music-provider="spotify"] {
+  --music-mark-day: #14694a;
+  --music-mark-night: #83e5ac;
 }
 
 .music-activity-badge,
@@ -41,24 +75,14 @@
 }
 
 .music-activity-badge:focus-visible,
-.quick-message-music-badge:focus-visible {
+.quick-message-music-badge:focus-visible,
+.overlay-quick-music-button:focus-visible {
   outline: 2px solid #58a4f1;
   outline-offset: 2px;
 }
 
+.quick-message-music-badge,
 .overlay-quick-music-button {
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  background: rgba(236, 248, 255, 0.96);
-  color: #3f98e8;
-  box-shadow:
-    0 8px 18px rgba(53, 80, 117, 0.15),
-    inset 0 1px 0 rgba(255, 255, 255, 0.96);
-  cursor: pointer;
-}
-
-.quick-message-music-badge {
   cursor: pointer;
 }
 
@@ -71,63 +95,15 @@
   animation: music-badge-pulse 2.1s ease-out infinite;
 }
 
-.scene-character-cue.quick-message-music-badge:hover,
-.scene-character-cue.quick-message-music-badge:focus-visible,
-.overlay-quick-music-button:hover,
-.overlay-quick-music-button:focus-visible {
-  background: #e0f1ff;
-  color: #2078cf;
+:is(.quick-message-music-badge, .overlay-quick-music-button, .music-activity-badge):is(
+  :hover,
+  :focus-visible
+) {
+  border-color: currentColor;
 }
 
-.overlay-quick-music-button {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
-  border-radius: 50%;
-  padding: 0;
-  outline: none;
-}
-
-.overlay-quick-music-button svg {
-  width: 11px;
-  height: 11px;
-}
-
-.music-activity-icon {
-  position: relative;
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-}
-
-.music-activity-icon svg {
-  position: relative;
-  z-index: 2;
-  width: 18px;
-  height: 18px;
-}
-
-.music-activity-icon.is-spotify svg {
-  width: 19px;
-  height: 19px;
-}
-
-.music-activity-icon.is-apple-music {
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-  color: #fa243c !important;
-  overflow: hidden;
-}
-
-.music-activity-icon.is-apple-music > img {
-  position: relative;
-  z-index: 2;
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.music-activity-badge.is-tooltip-open {
+  z-index: 1;
 }
 
 .music-activity-tooltip {

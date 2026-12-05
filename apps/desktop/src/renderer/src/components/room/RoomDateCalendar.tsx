@@ -49,6 +49,7 @@ export const RoomDateCalendar = ({ chronicle }: { chronicle?: RoomChronicleClien
   const almanacId = useId();
   const almanacTrigger = useRef<HTMLButtonElement>(null);
   const [almanacOpen, setAlmanacOpen] = useState(false);
+  const [revealFortune, setRevealFortune] = useState(false);
   const visible = useVisualVisibility();
   const todayDate = DATE_ATTRIBUTE_FORMATTER.format(today);
   const accountId = useAccountStore((store) => store.snapshot.profile?.userId);
@@ -80,6 +81,7 @@ export const RoomDateCalendar = ({ chronicle }: { chronicle?: RoomChronicleClien
     setAlmanacOpen(true);
     const now = new Date();
     const openedDate = DATE_ATTRIBUTE_FORMATTER.format(now);
+    setRevealFortune(lastOpened?.key === hintStorageKey && lastOpened.date !== openedDate);
     setToday(now);
     setLastOpened({ key: hintStorageKey, date: openedDate });
     try {
@@ -155,6 +157,7 @@ export const RoomDateCalendar = ({ chronicle }: { chronicle?: RoomChronicleClien
         id={almanacId}
         origin={almanacTrigger}
         open={almanacOpen}
+        revealFortune={revealFortune}
         onClose={() => setAlmanacOpen(false)}
         today={todayDate}
         transport={chronicle}

@@ -703,22 +703,35 @@ test("chat messages are uniformly left aligned with avatar and no per-message cl
   assert.equal(source.includes('clearProps: "transform,opacity,visibility"'), true);
 });
 
-test("chat image preview keeps large navigation controls fixed at the left and right sides", () => {
+test("chat image preview keeps its shared backdrop with a frameless image and side controls", () => {
   const source = readFileSync(
     path.resolve(process.cwd(), "src/renderer/src/components/chat/ChatImageLightbox.tsx"),
     "utf8",
   );
-  const styles = readRendererCss();
+  const styles = readFileSync(
+    path.resolve(process.cwd(), "src/renderer/src/components/chat/ChatImageLightbox.css"),
+    "utf8",
+  );
 
   assert.equal(source.includes('aria-label="查看上一张图片"'), true);
   assert.equal(source.includes('aria-label="查看下一张图片"'), true);
   assert.equal(source.includes("getSpatialTransform"), true);
-  assert.equal(source.includes("originElement.getBoundingClientRect()"), true);
-  assert.equal(source.includes("onComplete: onClosed"), true);
-  assert.match(styles, /\.chat-image-preview-nav\s*\{[^}]*position:\s*fixed;/s);
-  assert.match(styles, /\.chat-image-preview-nav\s*\{[^}]*width:\s*54px;[^}]*height:\s*54px;/s);
-  assert.match(styles, /\.chat-image-preview-nav\.is-previous\s*\{[^}]*left:/s);
-  assert.match(styles, /\.chat-image-preview-nav\.is-next\s*\{[^}]*right:/s);
+  assert.match(source, /<AppDialog[\s\S]*onAfterDismiss=\{onClosed\}/);
+  assert.doesNotMatch(source, /createPortal|chat-image-preview-backdrop/);
+  assert.doesNotMatch(source, /<header>/);
+  assert.match(
+    styles,
+    /\.chat-image-dialog\s*\{[^}]*border:\s*0;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/s,
+  );
+  assert.match(styles, /\.chat-image-preview-nav\s*\{[^}]*position:\s*absolute;/s);
+  assert.match(
+    styles,
+    /\.chat-image-preview-nav\.is-previous\s*\{[^}]*left:\s*var\(--preview-side-inset\)/s,
+  );
+  assert.match(
+    styles,
+    /\.chat-image-preview-nav\.is-next\s*\{[^}]*right:\s*var\(--preview-side-inset\)/s,
+  );
 });
 
 test("channel switching is exclusive and clears screen-share state before joining", () => {

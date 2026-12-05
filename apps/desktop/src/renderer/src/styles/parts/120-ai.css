@@ -274,10 +274,10 @@
 .daily-report-moments {
   margin-top: 16px;
   padding: 14px 16px 2px;
-  border: 1px solid #d9e8f8;
+  border: 1px solid var(--dialog-border, #d9e8f8);
   border-radius: 16px;
-  background: rgb(255 255 255 / 55%);
-  color: var(--sg-ink-1);
+  background: var(--dialog-section, rgb(255 255 255 / 55%));
+  color: var(--dialog-text, var(--sg-ink-1));
   overflow-wrap: anywhere;
 }
 
@@ -285,7 +285,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #3e6998;
+  color: var(--dialog-accent, #3e6998);
   font-size: 13px;
   font-weight: 650;
 }
@@ -298,7 +298,7 @@
 }
 
 .daily-report-moments li + li {
-  border-top: 1px solid #e0ecf7;
+  border-top: 1px solid var(--dialog-border, #e0ecf7);
 }
 
 .daily-report-moments strong + p {
@@ -310,7 +310,7 @@
   flex-wrap: wrap;
   gap: 6px 14px;
   margin-top: 14px;
-  color: #516985;
+  color: var(--dialog-muted, #516985);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;

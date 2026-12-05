@@ -1,0 +1,109 @@
+.room-character-pose-stack {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  pointer-events: none;
+  transform-origin: center bottom;
+  filter: brightness(var(--room-character-light, 1))
+    saturate(calc(var(--room-character-saturation, 1) * var(--room-character-voice-saturation, 1)));
+  transition: filter var(--room-light-transition, 360ms ease);
+}
+
+.room-character-visual-layer {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  width: 104px;
+  height: 104px;
+  place-items: end center;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: center bottom;
+  mix-blend-mode: plus-lighter;
+  transition: opacity 90ms linear;
+}
+
+.room-character-visual-layer.is-active {
+  z-index: 1;
+  opacity: 1;
+}
+
+/* Keep decoded pose layers mounted, but do not animate the two invisible poses. */
+.room-character-pose-stack:not([data-seat-motion]) > .room-character-visual-layer:not(.is-active),
+.room-character-visual-layer:not(.is-active) *,
+.room-character-visual-layer:not(.is-active) *::before,
+.room-character-visual-layer:not(.is-active) *::after {
+  animation-play-state: paused !important;
+}
+
+.room-character-pose-stack[data-seat-motion],
+.room-character-pose-stack[data-seat-motion]
+  > :is(.room-character-walking-layer, .room-character-seated-layer) {
+  animation-duration: var(--seat-motion-duration);
+  animation-fill-mode: both;
+}
+
+.room-character-pose-stack[data-seat-motion]
+  > :is(.room-character-walking-layer, .room-character-seated-layer) {
+  transition: none;
+}
+
+.room-character-pose-stack[data-seat-motion] {
+  animation-name: seat-body-settle;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: transform;
+}
+
+.room-character-pose-stack[data-seat-motion="stand"],
+.room-character-pose-stack[data-seat-motion="stand"]
+  > :is(.room-character-walking-layer, .room-character-seated-layer) {
+  animation-direction: reverse;
+}
+
+.is-visual-motion-paused .room-character-pose-stack[data-seat-motion],
+.is-visual-motion-paused .room-character-pose-stack[data-seat-motion] > * {
+  animation-play-state: paused;
+}
+
+.room-character-pose-stack[data-seat-motion] > .room-character-walking-layer {
+  animation-name: seat-walk-pose;
+  animation-timing-function: step-end;
+}
+
+.room-character-pose-stack[data-seat-motion] > .room-character-seated-layer {
+  animation-name: seat-rest-pose;
+  animation-timing-function: step-end;
+}
+
+/* Swap silhouettes once at the bottom of a continuous, grounded settling motion. */
+@keyframes seat-body-settle {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.02, 0.958);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes seat-walk-pose {
+  0% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes seat-rest-pose {
+  0% {
+    opacity: 0;
+  }
+  50%,
+  100% {
+    opacity: 1;
+  }
+}

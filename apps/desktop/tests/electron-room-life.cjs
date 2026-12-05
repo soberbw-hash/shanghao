@@ -43,12 +43,14 @@ app.whenReady().then(async () => {
     view.webContents.on("console-message", (event) => {
       if (event.level === "error") console.error(event.message);
     });
+    const restroomFixture = process.argv.includes("--duck") ? "duck" : "1";
     await view.loadFile(path.join(outDir, "room-life.html"), {
       query: process.argv.includes("--personal-almanac")
         ? { almanac: "1", personalAlmanac: "1" }
-        : process.argv.includes("--shared-dialogs") ? { almanac: "1", dialogs: "1" }
+        : process.argv.some((arg) => ["--shared-dialogs", "--chronicle-workspace"].includes(arg)) ? { almanac: "1", dialogs: "1" }
         : process.argv.includes("--almanac") ? { almanac: "1" }
-        : process.argv.includes("--seated-restroom") ? { restroom: "1" } : {},
+        : process.argv.includes("--workstation-share") ? { workstationShare: "1" }
+        : process.argv.includes("--seated-restroom") ? { restroom: restroomFixture } : {},
     });
     await view.webContents.capturePage();
     const runInRoom = (run, ...args) =>
@@ -63,6 +65,125 @@ app.whenReady().then(async () => {
         : capturePath;
       await require("node:fs/promises").writeFile(output, image.toPNG());
     };
+    if (process.argv.includes("--workstation-share")) {
+      for (const [label, phase] of [
+        ["晴天午后", "day"],
+        ["深夜暖灯", "night"],
+      ]) {
+        const monitor = await runInRoom(async (moodLabel) => {
+          const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          for (
+            let i = 0;
+            i < 130 && !document.querySelector('[data-screen-share-peer="friend"]');
+            i++
+          ) {
+            await pause(20);
+          }
+          const panel = document.querySelector('[data-testid="screen-share-panel"]');
+          const source = document.querySelector('[data-screen-share-peer="friend"]');
+          if (!source || !panel)
+            throw Error(
+              "The sharer's monitor or viewer is missing: " +
+                JSON.stringify({
+                  source: !!source,
+                  panel: !!panel,
+                  desks: [...document.querySelectorAll(".scene-workstation-screen")].map(
+                    (screen) => screen.className,
+                  ),
+                }),
+            );
+          const options = document.querySelector('button[aria-label="房间氛围"]');
+          options.click();
+          const mood = [...document.querySelectorAll(".room-mood-options button")].find(
+            (button) => button.textContent === moodLabel,
+          );
+          if (!mood) throw Error("Missing room mood " + moodLabel);
+          mood.click();
+          await pause(600);
+          const close = panel.querySelector(".screen-share-return");
+          const natural = panel.getBoundingClientRect();
+          close.focus();
+          close.click();
+          if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            const motion = panel
+              .getAnimations()
+              .find((item) => item.effect.getKeyframes().at(-1).translate);
+            const last = motion?.effect.getKeyframes().at(-1);
+            if (!last) throw Error("Missing return motion");
+            const [x, y] = last.translate.split(" ").map(parseFloat);
+            const origin = source.getBoundingClientRect();
+            if (
+              Math.abs(natural.x + natural.width / 2 + x - origin.x - origin.width / 2) > 2 ||
+              Math.abs(natural.y + natural.height / 2 + y - origin.y - origin.height / 2) > 2
+            ) {
+              throw Error("Share did not return to the source monitor");
+            }
+          }
+          for (let i = 0; !panel.inert && i < 70; i++) await pause(15);
+          if (
+            !panel.inert ||
+            panel.checkVisibility({ visibilityProperty: true }) ||
+            document.activeElement !== source
+          )
+            throw Error("Collapsed viewer should leave focus on its source");
+          const rect = source.getBoundingClientRect();
+          const x = Math.round(rect.x + rect.width / 2);
+          const y = Math.round(rect.y + rect.height / 2);
+          if (document.elementFromPoint(x, y) !== source)
+            throw Error("The floor hotspot covered the share monitor");
+          return { x, y };
+        }, label);
+        await capture("share-" + phase + "-desk");
+        view.webContents.sendInputEvent({
+          type: "mouseDown",
+          button: "left",
+          clickCount: 1,
+          ...monitor,
+        });
+        view.webContents.sendInputEvent({
+          type: "mouseUp",
+          button: "left",
+          clickCount: 1,
+          ...monitor,
+        });
+        await delay(520);
+        await runInRoom(() => {
+          const panel = document.querySelector('[data-testid="screen-share-panel"]');
+          if (
+            panel.inert ||
+            !panel.checkVisibility({ visibilityProperty: true }) ||
+            !panel.textContent.includes("朋友 正在分享")
+          )
+            throw Error("Clicking the monitor did not restore the correct share");
+        });
+        await capture("share-" + phase);
+      }
+      await runInRoom(async () => {
+        const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const chat = document.getElementById("room-life-tab-chat");
+        const chronicle = document.getElementById("room-life-tab-chronicle");
+        const pill = () => document.querySelector(".chat-content-tab-selection");
+        const x = (node) => node.getBoundingClientRect().x;
+        const start = x(pill());
+        chronicle.click();
+        await pause(65);
+        if (chronicle.getAttribute("aria-selected") !== "true")
+          throw Error("Chronicle was not selected");
+        if (
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+          !(x(pill()) > start && x(pill()) < x(chronicle))
+        )
+          throw Error("Room tab selection did not slide");
+        chat.click();
+        await pause(450);
+        if (chat.getAttribute("aria-selected") !== "true" || Math.abs(x(pill()) - x(chat)) > 1)
+          throw Error("Reversing the selection did not settle on chat");
+      });
+      console.log(
+        "Workstation sharing round trip, monitor hit target and reversible room tabs verified in Electron",
+      );
+      return;
+    }
     if (process.argv.includes("--seat-cues")) {
       for (const [width, height, phase] of [[1360, 800, "day"], [900, 630, "night"], [1540, 720, "day"]]) {
         view.setContentSize(width, height);
@@ -94,7 +215,7 @@ app.whenReady().then(async () => {
           const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
           const inside = (box, outer) => box.left >= outer.left && box.right <= outer.right && box.top >= outer.top && box.bottom <= outer.bottom;
           const roomBounds = rect(room());
-          const surfaces = [...room().querySelectorAll('.scene-workstation-screen, .scene-workstation [data-prop], .room-date-calendar')].map(rect);
+          const surfaces = [...room().querySelectorAll('.scene-workstation-screen, .scene-workstation [data-prop], .room-date-calendar, .scene-zone-hotspot > span, .scene-seat-marker, .room-character-label')].map(rect);
           const boxes = [];
           const labels = ['暂时离开', '通话中', '吃饭中', '去厕所', '英雄联盟 · 排位赛'];
           const errors = [];
@@ -111,6 +232,17 @@ app.whenReady().then(async () => {
             const cues = [...actor.querySelectorAll('.scene-character-cue')];
             if (index === 2 && (cues.length !== 3 || chat?.textContent !== '得吃小曲'))
               errors.push({ zone, cues: cues.length, text: chat?.textContent });
+            const sprite = rect(actor.querySelector('.room-character-sprite'));
+            const avatarCenter = (sprite.left + sprite.right) / 2;
+            const chatBox = rect(chat);
+            const tail = getComputedStyle(chat, '::before');
+            const chatCenterY = (chatBox.top + chatBox.bottom) / 2;
+            const tailFacesAvatar = chatBox.right < avatarCenter
+              ? Number.parseFloat(tail.right) < 0
+              : Number.parseFloat(tail.left) < 0;
+            if (!tailFacesAvatar || chatCenterY <= sprite.top || chatCenterY >= sprite.bottom ||
+                tail.backgroundColor !== getComputedStyle(chat).backgroundColor)
+              errors.push({ zone, issue: 'chat tail is out of line with the speaker or bubble fill' });
             for (const item of [chat, ...cues].filter(Boolean)) {
               const box = rect(item);
               const surface = surfaces.find(surface => intersects(box, surface));
@@ -121,6 +253,26 @@ app.whenReady().then(async () => {
             }
           }
           const music = room().querySelector('.quick-message-music-badge');
+          const musicCues = [...room().querySelectorAll(
+            '.quick-message-music-badge, .music-activity-badge, .room-character-sharing-music'
+          )];
+          const speakerCue = room().querySelector('.room-character-deafened-badge');
+          const sizeKey = element => {
+            const { width, height } = getComputedStyle(element);
+            return [width, height].join('×');
+          };
+          if (musicCues.length !== 6 || musicCues.some(cue =>
+              sizeKey(cue) !== sizeKey(speakerCue) ||
+              sizeKey(cue.querySelector(':scope > svg')) !== sizeKey(speakerCue.querySelector('svg'))))
+            errors.push('music badges do not share the seat badge and glyph dimensions');
+          const providerMarks = [...room().querySelectorAll('.music-activity-badge > svg')];
+          const markPaths = new Set(providerMarks.map(mark => mark.querySelector('path')?.getAttribute('d')));
+          const providers = providerMarks.map(mark => mark.dataset.musicProvider).sort().join(',');
+          const sharingProvider = room().querySelector('.room-character-sharing-music > svg')?.dataset.musicProvider;
+          if (providers !== 'applemusic,netease,qqmusic,spotify' || markPaths.size !== 4 ||
+              markPaths.has(undefined) || sharingProvider !== 'netease' ||
+              !music.querySelector('.lucide-music-2'))
+            errors.push({ issue: 'music glyphs do not identify their sources', providers, sharingProvider });
           const box = rect(music);
           if (document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') !== music)
             errors.push('quick music action is covered');
@@ -130,12 +282,158 @@ app.whenReady().then(async () => {
         await capture(`seat-cues-${width}-${phase}`);
         if (result.errors.length) throw Error(`${width}×${height} ${phase}: ${JSON.stringify(result.errors)}`);
         await view.webContents.executeJavaScript(`(async () => {
+          const activity = document.querySelector('.music-activity-badge:has([data-music-provider="applemusic"])');
+          activity.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+          await new Promise(resolve => setTimeout(resolve, 250));
+          if (activity.getAttribute('aria-expanded') !== 'true' ||
+              !activity.querySelector('[role=tooltip]')?.textContent.includes('一起听歌'))
+            throw Error('music activity no longer exposes the track on hover');
           document.querySelector('.quick-message-music-badge').click();
           await new Promise(requestAnimationFrame);
           if (document.querySelector('.quick-message-music-badge')) throw Error('quick music could not be stopped');
         })()`);
         console.log(`${width}×${height} ${phase}: five seats render without cue overlap (${result.boxes} cues) and each game screen stays visible.`);
       }
+      return;
+    }
+    if (process.argv.includes("--knock-notice")) {
+      const painted = async (phase, fromSettings) =>
+        runInRoom(async (phase, fromSettings) => {
+          const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const wait = async (find, label) => {
+            for (let i = 0; i < 100; i++) {
+              const current = find();
+              if (current) return current;
+              await pause(20);
+            }
+            throw Error(label);
+          };
+          await wait(() => document.querySelector(".room-environment"), "Room did not load");
+          window.dispatchEvent(
+            new window.CustomEvent("fixture-day-weather", { detail: { scene: "clear", phase } }),
+          );
+          window.dispatchEvent(
+            new window.CustomEvent("fixture-knock-notice", { detail: fromSettings }),
+          );
+          const notice = await wait(() => document.querySelector(".toast-knock"), "No knock notice");
+          const read = () => getComputedStyle(notice);
+          const tint = phase === "night" ? "100%" : "0%";
+          await wait(
+            () =>
+              read().getPropertyValue("--room-ui-tint").trim() === tint &&
+              Number(read().opacity) > 0.99,
+            "Knock did not settle with the room palette",
+          );
+          const action = notice.querySelector(".toast-action");
+          const description = notice.querySelector(".toast-description");
+          if (!notice.querySelector(".lucide-bell") || notice.classList.contains("toast-warning"))
+            throw Error("Knock should use the room bell and neutral styling");
+          if (fromSettings) {
+            if (description?.textContent !== "朋友的房间" || action?.textContent !== "返回房间")
+              throw Error("Knock should offer to return while viewing room settings");
+          } else if (description || action || notice.getBoundingClientRect().width > 220) {
+            throw Error("Knock should be compact while in the room");
+          }
+          return read().backgroundImage;
+        }, phase, fromSettings);
+      const close = async (selector) =>
+        runInRoom(async (selector) => {
+          document.querySelector(selector).click();
+          for (let i = 0; i < 80 && document.querySelector(".toast-knock"); i++)
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          if (document.querySelector(".toast-knock")) throw Error("Knock did not dismiss");
+        }, selector);
+      const day = await painted("day", false);
+      await capture("knock-day", { x: 475, y: 36, width: 410, height: 156 });
+      await close(".toast-knock .toast-dismiss");
+      const night = await painted("night", false);
+      if (night === day) throw Error("Knock notice did not adapt to night");
+      await capture("knock-night", { x: 475, y: 36, width: 410, height: 156 });
+      await close(".toast-knock .toast-dismiss");
+      await painted("night", true);
+      await capture("knock-return", { x: 475, y: 36, width: 410, height: 156 });
+      await close(".toast-knock .toast-action");
+      console.log(
+        "Knock notice adapts to day and night, stays compact in-room, and offers a return from settings.",
+      );
+      return;
+    }
+    if (process.argv.includes("--chronicle-workspace")) {
+      await runInRoom(async () => {
+        const tab = document.querySelector("#room-life-tab-chronicle");
+        tab.dispatchEvent(new window.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+        await new Promise(requestAnimationFrame);
+        const menu = document.querySelector(".room-content-default-menu:popover-open button");
+        if (!menu?.textContent.includes("设为默认打开纪事")) throw Error("Default tab menu is missing");
+        menu.click();
+      });
+      await view.loadFile(path.join(outDir, "room-life.html"), {
+        query: { almanac: "1", dialogs: "1" },
+      });
+      for (const phase of ["day", "night"]) {
+        await runInRoom(async (phase) => {
+          const wait = async (check) => {
+            for (let i = 0; i < 120; i++) {
+              const result = check();
+              if (result) return result;
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            throw Error("Chronicle workspace did not settle");
+          };
+          await wait(() => document.querySelector("#room-life-tab-chronicle[aria-selected=true]"));
+          window.dispatchEvent(new window.CustomEvent("fixture-day-weather", { detail: { scene: "clear", phase } }));
+          await wait(() => document.querySelector(".weather-room-phase-" + phase));
+          const open = async (trigger, selector) => {
+            document.querySelector(trigger).click();
+            const dialog = await wait(() => document.querySelector(selector + ":modal"));
+            if (getComputedStyle(dialog).colorScheme !== (phase === "night" ? "dark" : "light") ||
+                !getComputedStyle(dialog, "::backdrop").backdropFilter.includes("blur"))
+              throw Error(selector + " did not match the room palette and blur");
+            return dialog;
+          };
+          const close = async (dialog) => {
+            dialog.querySelector("[data-dialog-close]").click();
+            await wait(() => !dialog.open);
+          };
+          const status = document.querySelector(".chronicle-source-status").getBoundingClientRect();
+          const toolbar = document.querySelector(".room-chronicle-toolbar").getBoundingClientRect();
+          if (status.height > 45 || toolbar.bottom > status.bottom)
+            throw Error("Chronicle actions should fit in the status row");
+          const replay = await open('[aria-label="保存刚才对话"]', ".voice-replay-dialog");
+          await close(replay);
+          document.querySelector(".room-date-calendar-trigger").click();
+          const almanac = await wait(() => document.querySelector(".room-almanac:modal"));
+          almanac.querySelector(".room-almanac-close").click();
+          await wait(() => !almanac.open);
+          const exported = await open('[aria-label="导出纪事"]', ".room-chronicle-export");
+          if (phase === "day") {
+            exported.querySelector("button[type=submit]").click();
+            await wait(() => document.documentElement.dataset.fixtureChronicleExport?.includes("documents"));
+            await wait(() => !exported.open);
+          } else await close(exported);
+          window.dispatchEvent(new Event("fixture-clear-toasts"));
+          const history = await open(".chronicle-history-trigger", ".room-chronicle-history");
+          const yesterday = await wait(() => history.querySelectorAll(".chronicle-history-days button")[1]);
+          const dates = [...history.querySelectorAll(".chronicle-history-days time")].map(node => node.dateTime);
+          if (dates.length !== 2 || dates[0] <= dates[1] || history.getBoundingClientRect().width < 800)
+            throw Error("History should show newest days first in a wider dialog");
+          yesterday.click();
+          await wait(() => history.querySelector(".chronicle-history-timeline")?.textContent.includes("昨天进图"));
+          await wait(() => Number(getComputedStyle(history).opacity) >= 0.99);
+        }, phase);
+        await capture("chronicle-history-" + phase);
+        await runInRoom(async () => {
+          document.querySelector(".chronicle-history-back").click();
+          for (let i = 0; i < 60 && !document.querySelector(".chronicle-history-days"); i++)
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          if (document.querySelectorAll(".chronicle-history-days button").length !== 2)
+            throw Error("History did not return to its day list");
+          document.querySelector('[aria-label="关闭历史纪事"]').click();
+          for (let i = 0; i < 60 && document.querySelector(".room-chronicle-history:modal"); i++)
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+      }
+      console.log("Chronicle default persists after reload; history, export and replay use day/night blur.");
       return;
     }
     if (process.argv.includes("--shared-dialogs")) {
@@ -161,11 +459,31 @@ app.whenReady().then(async () => {
             ['#fixture-open-recording', '[role=alertdialog]', ''],
             ['#fixture-open-room', '.room-switch-dialog', '.private-room-featured'],
             ['.room-date-calendar-trigger', '.room-almanac', ''],
+            ['.chat-image-thumbnail-button', '.chat-image-dialog[data-preview-kind="image"]', ''],
+            ['.chat-message-avatar[aria-haspopup="dialog"]', '.chat-image-dialog[data-preview-kind="avatar"]', ''],
+            ['.account-settings-avatar', '.account-profile-dialog', ''],
           ]) {
+            if (selector === '.account-profile-dialog') {
+              window.dispatchEvent(new Event('fixture-account-settings'));
+              await wait(() => document.querySelector(trigger), 'account avatar');
+            }
             const opener = document.querySelector(trigger);
             const modal = () => document.querySelector(selector + ':modal');
             const backdrop = () => getComputedStyle(modal(), '::backdrop');
             const opacity = () => Number(backdrop().opacity);
+            const gallery = selector.endsWith('[data-preview-kind="image"]');
+            let finishDecode;
+            const nativeDecode = HTMLImageElement.prototype.decode;
+            if (gallery) {
+              HTMLImageElement.prototype.decode = function() {
+                if (!finishDecode && this.closest('.chat-image-preview-surface')) {
+                  return new Promise((resolve, reject) => {
+                    finishDecode = () => nativeDecode.call(this).then(resolve, reject);
+                  });
+                }
+                return nativeDecode.call(this);
+              };
+            }
             opener.focus();
             opener.click();
             await wait(modal, 'native dialog ' + selector);
@@ -175,7 +493,9 @@ app.whenReady().then(async () => {
             if (selector !== '.room-almanac' &&
                 (getComputedStyle(modal()).colorScheme !== (phase === 'night' ? 'dark' : 'light') ||
                  (selector !== '.application-audio-dialog' &&
-                  getComputedStyle(modal()).backgroundColor !== (phase === 'night' ? 'rgb(36, 50, 73)' : 'rgb(247, 250, 255)'))))
+                  getComputedStyle(modal()).backgroundColor !== (selector.startsWith('.chat-image-dialog')
+                    ? 'rgba(0, 0, 0, 0)'
+                    : phase === 'night' ? 'rgb(36, 50, 73)' : 'rgb(247, 250, 255)'))))
               throw Error(phase + ': incorrect panel theme ' + selector);
             if (content && (!modal().querySelector('.app-dialog-pending') || modal().querySelector(content)))
               throw Error(phase + ': partial content leaked before ready ' + selector);
@@ -183,6 +503,74 @@ app.whenReady().then(async () => {
             const filter = getComputedStyle(modal()).backdropFilter;
             await wait(() => opacity() > 0 && opacity() < 1, 'missing scrim entrance ' + selector);
             await wait(() => opacity() === 1 && (!content || modal().querySelector(content)), 'ready content ' + selector);
+            if (selector.startsWith('.chat-image-dialog')) {
+              const image = () => modal().querySelector('img');
+              const shell = getComputedStyle(modal());
+              const imageStage = getComputedStyle(modal().querySelector('.chat-image-preview-surface'));
+              if (shell.borderTopWidth !== '0px' || shell.boxShadow !== 'none' ||
+                  modal().querySelector('header') || imageStage.backgroundColor !== 'rgba(0, 0, 0, 0)')
+                throw Error('image preview should be frameless');
+              if (gallery) {
+                await wait(() => finishDecode, 'deferred image decode');
+                HTMLImageElement.prototype.decode = nativeDecode;
+                if (!modal().querySelector('.app-dialog-pending') || Number(getComputedStyle(image()).opacity) !== 0)
+                  throw Error('image or loading state flashed before decode');
+                finishDecode();
+              }
+              await wait(() => image()?.naturalWidth && Number(getComputedStyle(image()).opacity) === 1, 'image preview decode');
+              const reachable = (selector) => {
+                const button = modal().querySelector(selector);
+                const box = button.getBoundingClientRect();
+                return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+              };
+              if (!reachable('[data-dialog-close]')) throw Error('floating close is inaccessible');
+              if (gallery) {
+                if (!reachable('.chat-image-preview-nav.is-previous') || !reachable('.chat-image-preview-nav.is-next'))
+                  throw Error('floating navigation is inaccessible');
+                const ready = modal().getBoundingClientRect();
+                if (ready.width !== initial.width || ready.height !== initial.height)
+                  throw Error('image loading moved the preview card');
+                const arrows = () => [...modal().querySelectorAll('.chat-image-preview-nav')].map(button => {
+                  const rect = button.getBoundingClientRect();
+                  return [rect.x + rect.width / 2, rect.y + rect.height / 2];
+                });
+                const rails = arrows();
+                const assertFixedArrows = () => {
+                  if (arrows().some((point, index) => point.some((value, axis) => Math.abs(value - rails[index][axis]) > 0.5)))
+                    throw Error('the arrows moved between image sizes');
+                };
+                const clickNext = () => {
+                  const target = document.elementFromPoint(...rails[1])?.closest('.chat-image-preview-nav.is-next');
+                  if (!target) throw Error('next arrow moved away from the mouse');
+                  target.click();
+                };
+                const scroll = (target, deltaY, deltaMode = 0) => {
+                  const event = new WheelEvent('wheel', { deltaY, deltaMode, bubbles: true, cancelable: true });
+                  target.dispatchEvent(event);
+                  if (!event.defaultPrevented) throw Error('scroll escaped the image viewer');
+                };
+                const first = image().src;
+                clickNext();
+                await wait(() => image().src !== first && Number(getComputedStyle(image()).opacity) === 1, 'next image');
+                const portrait = image().getBoundingClientRect();
+                if (Math.abs(portrait.width / portrait.height - 0.5) > 0.01)
+                  throw Error('portrait should keep its original aspect ratio');
+                const second = image().src;
+                assertFixedArrows();
+                clickNext();
+                await wait(() => modal().querySelector('[role=alert]')?.textContent.includes('图片无法打开'), 'broken image fallback');
+                assertFixedArrows();
+                scroll(document.elementFromPoint(3, 3), -1, WheelEvent.DOM_DELTA_LINE);
+                await wait(() => image().src === second, 'scroll up should select the previous image');
+                scroll(image(), 20);
+                if (image().src !== second) throw Error('a small trackpad delta advanced the gallery early');
+                scroll(image(), 25);
+                await wait(() => modal().querySelector('[role=alert]'), 'scroll down should select the next image');
+                clickNext();
+                await wait(() => image().src === first, 'arrows should wrap through the chat pictures');
+                assertFixedArrows();
+              }
+            }
             if (selector === '.application-audio-dialog') {
               const ready = modal().getBoundingClientRect();
               if (['x', 'y', 'width', 'height'].some(key => Math.abs(ready[key] - initial[key]) > .5) ||
@@ -196,6 +584,12 @@ app.whenReady().then(async () => {
               old.dispatchEvent(new Event('cancel', { cancelable: true }));
               await wait(() => modal()?.dataset.closing, 'screen picker should remain modal on exit');
               if (!old.querySelector(content)) throw Error('screen picker flashed back to empty on exit');
+            } else if (gallery) {
+              const target = document.elementFromPoint(3, 3);
+              if (target !== modal())
+                throw Error('the area outside the image is covered by ' + target?.className);
+              target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 3, clientY: 3 }));
+              target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 3, clientY: 3 }));
             } else {
               modal().dispatchEvent(new Event('cancel', { cancelable: true }));
             }
@@ -212,14 +606,29 @@ app.whenReady().then(async () => {
             }, { toString: () => 'missing scrim exit ' + selector + ' ' + JSON.stringify(exitFrames) });
             await wait(() => !modal(), 'dialog should finish closing ' + selector);
             await wait(() => document.activeElement === opener, 'trigger focus not restored ' + selector);
+            if (selector === '.account-profile-dialog') {
+              window.dispatchEvent(new CustomEvent('fixture-account-settings', { detail: false }));
+              await wait(() => !document.querySelector(trigger), 'account settings fixture did not close');
+            }
           }
         })()`);
         if (capturePath) {
-          await view.webContents.executeJavaScript(`document.querySelector('#fixture-open-screen').click()`);
-          await delay(850);
-          await capture(`dialogs-${phase}`);
-          await view.webContents.executeJavaScript(`document.querySelector('.screen-source-picker-confirm').dispatchEvent(new Event('cancel', { cancelable: true }))`);
-          await delay(350);
+          for (const [opener, suffix] of [
+            ["#fixture-open-screen", "dialogs"],
+            [".chat-image-thumbnail-button", "image"],
+            [".chat-message-avatar[aria-haspopup=dialog]", "avatar"],
+          ]) {
+            await runInRoom((selector) => document.querySelector(selector).click(), opener);
+            if (suffix === "image") {
+              await runInRoom(() => document.querySelector(".chat-image-preview-nav.is-next").click());
+            }
+            await delay(850);
+            await capture(`${suffix}-${phase}`);
+            await runInRoom(() => document.querySelector("dialog:modal").dispatchEvent(
+              new Event("cancel", { cancelable: true }),
+            ));
+            await delay(350);
+          }
         }
       }
       await view.webContents.executeJavaScript(`(async () => {
@@ -245,7 +654,7 @@ app.whenReady().then(async () => {
             throw Error('invitation feedback animated both its stack and card');
         }
       })()`);
-      console.log("Five native room dialogs keep their focus and fade the themed blur both ways; async screens reveal only after readiness.");
+      console.log("Room dialogs, chat pictures, and avatars share the day and night blur with native focus and matching transitions.");
       return;
     }
     if (process.argv.includes("--nameplates")) {
@@ -549,8 +958,11 @@ app.whenReady().then(async () => {
               for (const frame of frames) {
                 const widthRatio = status === "restroom" ? frame.width / reference.width
                   : frame.headWidth / reference.headWidth;
-                if (!(Math.abs(frame.height / reference.height - 1) <= 0.03) ||
-                    !(Math.abs(widthRatio - 1) <= 0.09))
+                const widthMatches =
+                  id === "duck" && status === "restroom"
+                    ? widthRatio >= 0.7 && widthRatio <= 0.85
+                    : Math.abs(widthRatio - 1) <= 0.09;
+                if (Math.abs(frame.height / reference.height - 1) > 0.03 || !widthMatches)
                   throw Error(`${width}px ${id} ${status} drifts from away: ${JSON.stringify({ reference, frame })}`);
               }
             }
@@ -641,9 +1053,16 @@ app.whenReady().then(async () => {
       for (const width of [1360, 900]) {
         if (width !== 1360) {
           view.setContentSize(width, 800);
-          await view.loadFile(path.join(outDir, "room-life.html"), { query: { restroom: "1" } });
+          await view.loadFile(path.join(outDir, "room-life.html"), {
+            query: { restroom: restroomFixture },
+          });
         }
-        await view.webContents.executeJavaScript(`(async () => {
+        const seatCrop = await view.webContents.executeJavaScript(`(async () => {
+          const duck = ${restroomFixture === "duck"};
+          if (duck) {
+            const phase = ${JSON.stringify(width === 1360 ? "night" : "day")};
+            window.dispatchEvent(new CustomEvent("fixture-day-weather", { detail: { scene: "clear", phase } }));
+          }
           let avatar, seat;
           for (let i = 0; i < 120; i++) {
             avatar = document.querySelector('[data-toss-local] .room-character-restroom-avatar[data-ready]');
@@ -659,6 +1078,8 @@ app.whenReady().then(async () => {
           const actor = avatar.closest(".scene-character-motion");
           const label = actor.querySelector(".is-availability-name");
           const bubble = actor.querySelector(".room-character-state[data-availability]");
+          if (duck && avatar.parentElement.dataset.avatar !== "duck")
+            throw Error("The duck restroom pose did not load");
           await toilet.decode();
           const image = tissue.querySelector("img");
           await image.decode();
@@ -674,9 +1095,18 @@ app.whenReady().then(async () => {
               visibleBase, tissueBottom: rect(tissue).bottom, bubble: bubble?.textContent, name: label?.textContent,
               nameBg: getComputedStyle(label).backgroundColor, nameShadow: getComputedStyle(label).boxShadow
             }));
+          if (duck) {
+            const monitor = rect(seat);
+            return {
+              x: Math.max(0, Math.round(x(monitor)) - 116),
+              y: Math.max(0, Math.floor(monitor.top) - 22),
+              width: 232,
+              height: Math.ceil(rect(label).bottom - monitor.top) + 42,
+            };
+          }
         })()`);
         await delay(320);
-        await capture("seated-restroom-" + width);
+        await capture("seated-restroom-" + width, seatCrop);
       }
       console.log("Restroom art, name, bubble, and tissue verified in wide and narrow rooms.");
       return;
@@ -1026,6 +1456,10 @@ app.whenReady().then(async () => {
           calendar.textContent.includes('队友听半句还得猜半句') &&
           calendar.querySelector('.personal-almanac-ticket-meta')?.textContent.includes('月亮'),
           'did not render both sets of advice');
+        const ticket = calendar.querySelector('.personal-almanac-ticket[data-first-reveal]');
+        if (!ticket) throw Error('the first daily reading should reveal its paper corner');
+        if ((getComputedStyle(ticket, '::after').animationName === 'almanac-paper-corner') === reduced)
+          throw Error('the paper corner must follow the system motion preference');
         const labels = [...calendar.querySelectorAll('.room-almanac-rows dt')];
         if (labels.map((label) => label.textContent).join('') !== '宜忌' ||
             calendar.querySelectorAll('.room-almanac-traditional').length !== 2 ||
@@ -1071,6 +1505,10 @@ app.whenReady().then(async () => {
         for (let i = 0; !calendar.open && i < 60; i++)
           await new Promise(resolve => setTimeout(resolve, 20));
         if (!calendar.open) throw Error('the calendar did not reopen for Escape');
+        for (let i = 0; !calendar.querySelector('.personal-almanac-ticket-meta')?.textContent.includes('月亮') && i < 60; i++)
+          await new Promise(resolve => setTimeout(resolve, 20));
+        if (calendar.querySelector('.personal-almanac-ticket[data-first-reveal]'))
+          throw Error('the paper corner replayed on a same-day visit');
       })()`);
       await delay(240);
       view.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
@@ -1082,25 +1520,7 @@ app.whenReady().then(async () => {
           await new Promise(resolve => setTimeout(resolve, 20));
         if (document.querySelector('.room-almanac[open]') || trigger.getAttribute('aria-expanded') !== 'false')
           throw Error('Escape did not clear the almanac dialog state');
-        document.querySelectorAll('[role=tab]')[1].click();
-        await new Promise(requestAnimationFrame);
-        document.querySelector('.chronicle-history-trigger').click();
-        const archive = document.querySelector('.room-chronicle-history:popover-open');
-        for (let i = 0; i < 100 && !archive?.textContent.includes('今天先检查了语音'); i++)
-          await new Promise(resolve => setTimeout(resolve, 25));
-        const date = archive.querySelector('select');
-        if (date.options.length !== 2) throw Error('history dates are missing');
-        date.selectedIndex = 1;
-        date.dispatchEvent(new Event('change', { bubbles: true }));
-        for (let i = 0; i < 100 && !archive.textContent.includes('昨天进图'); i++)
-          await new Promise(resolve => setTimeout(resolve, 25));
-        if (!archive.textContent.includes('昨天进图') || archive.textContent.includes('今天先检查了语音'))
-          throw Error('history did not switch date');
-      })()`);
-      await capture("chronicle-history");
-      await view.webContents.executeJavaScript(`(async () => {
-        document.querySelector('.room-chronicle-history').hidePopover();
-        document.querySelector('.room-date-calendar-trigger').click();
+        trigger.click();
         for (let i = 0; i < 60 && !document.querySelector('.room-almanac:modal'); i++)
           await new Promise(resolve => setTimeout(resolve, 20));
         const calendar = document.querySelector('.room-almanac:modal');

@@ -27,12 +27,15 @@ test("departed member cleanup clears cached media state even without a Peer conn
   assert.deepEqual(retired, ["gone"]);
 });
 
-test("room exit releases screen audio resources even if microphone restoration fails", async (t) => {
+test("room exit releases peer, fallback and screen audio before a delayed leave signal", async (t) => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   let signalingClosed = 0;
   let mixerDisposed = 0;
   let screenTracksStopped = 0;
   let disconnected = 0;
+  let peerStopped = 0;
+  let fallbackStopped = 0;
+  let allowSignal!: () => void;
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: {
@@ -75,6 +78,7 @@ test("room exit releases screen audio resources even if microphone restoration f
     onRoomCollection: () => undefined,
     onKnock: () => undefined,
     onRemoteScreenFrame: () => undefined,
+    onRemoteScreenShareState: () => undefined,
     onSceneReaction: () => undefined,
   });
   const internals = client as unknown as {
@@ -87,7 +91,10 @@ test("room exit releases screen audio resources even if microphone restoration f
       stopTracks: () => void;
       clear: () => void;
     };
-    applyOutgoingAudioTrack: () => Promise<void>;
+    isSignalingConnected: boolean;
+    signalingBridge: { send: (payload: { type: string }) => Promise<void> };
+    peers: Map<string, { destroy: () => void }>;
+    audioFallback: { destroy: () => void; setShouldSend: () => void };
   };
   Object.assign(internals.screenAudioMixer, {
     hasActiveMix: () => true,
@@ -102,13 +109,36 @@ test("room exit releases screen audio resources even if microphone restoration f
     },
     clear: () => undefined,
   };
-  internals.applyOutgoingAudioTrack = async () => {
-    throw new Error("replace_track_failed");
+  internals.audioFallback = {
+    destroy: () => {
+      fallbackStopped += 1;
+    },
+    setShouldSend: () => undefined,
   };
-
-  await client.disconnect();
+  internals.peers.set("friend", {
+    destroy: () => {
+      peerStopped += 1;
+    },
+  });
+  internals.isSignalingConnected = true;
+  internals.signalingBridge.send = (payload) => {
+    assert.equal(payload.type, "leave_channel");
+    assert.equal(peerStopped, 1);
+    assert.equal(fallbackStopped, 1);
+    assert.equal(mixerDisposed, 1);
+    assert.equal(screenTracksStopped, 1);
+    return new Promise((resolve) => {
+      allowSignal = resolve;
+    });
+  };
+  const leaving = client.disconnect();
+  assert.equal(peerStopped, 1);
+  assert.equal(fallbackStopped, 1);
   assert.equal(mixerDisposed, 1);
   assert.equal(screenTracksStopped, 1);
+  assert.equal(signalingClosed, 0);
+  allowSignal();
+  await leaving;
   assert.equal(signalingClosed, 1);
   assert.equal(disconnected, 1);
 });

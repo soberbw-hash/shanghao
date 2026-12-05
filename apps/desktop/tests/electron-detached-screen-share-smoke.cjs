@@ -7,14 +7,69 @@ const path = require("node:path"),
 require("./electron-isolated-profile.cjs").configureIsolatedProfile(app, "screen-forwarding");
 const deadline = setTimeout(() => app.exit(1), 35000);
 app.whenReady().then(async () => {
+  const checkLocalFirstFrame = process.argv.includes("--local-first-frame");
   const view = new BrowserWindow({
+    show: !checkLocalFirstFrame,
     width: 820,
     height: 560,
     title: "上号 · 远端屏幕放大检查",
-    webPreferences: { backgroundThrottling: false },
+    webPreferences: { backgroundThrottling: false, offscreen: checkLocalFirstFrame },
   });
   try {
     const file = path.join(__dirname, "visual/detached-screen-share.html").replaceAll("\\", "/");
+    if (checkLocalFirstFrame) {
+      for (const [mode, timing] of [
+        ["anchored", 100],
+        ["anchored", 670],
+        ["fallback", 670],
+      ]) {
+        await view.loadURL(
+          `${process.env.SHANGHAO_TEST_ORIGIN ?? "http://127.0.0.1:5173"}/@fs/${file}?localFirstFrame=${mode}`,
+        );
+        await view.webContents.capturePage();
+        const result = await view.webContents.executeJavaScript(
+          `(async () => {
+          const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+          const waitFor = async (read, failure) => {
+            for (let attempt = 0; attempt < 100; attempt++) {
+              const value = read();
+              if (value) return value;
+              await pause(20);
+            }
+            throw Error(failure);
+          };
+          const entrances = [];
+          document.addEventListener('animationstart', (event) => {
+            if (event.target.matches('.screen-share-panel')) entrances.push(event.animationName);
+          });
+          const start = await waitFor(() => document.querySelector('#fixture-start-local'), 'fixture did not load');
+          start.click();
+          const panel = await waitFor(() => document.querySelector('.screen-share-panel'), 'missing preview panel');
+          const shell = panel.querySelector('.screen-share-video-shell');
+          if (!panel.classList.contains('is-awaiting-frame')) throw Error('missing first-frame placeholder');
+          await pause(${timing});
+          if (shell.getAttribute('aria-busy') !== 'true') throw Error('the fixture released the frame early');
+          document.querySelector('#fixture-first-frame').click();
+          await waitFor(() => panel.classList.contains('has-presented-frame'), 'preview did not reveal its first frame');
+          const placeholder = getComputedStyle(shell, '::before');
+          if (placeholder.transitionProperty !== 'opacity') throw Error('the placeholder cuts to the first frame');
+          await pause(600);
+          const expected = ${JSON.stringify(mode === "anchored" ? "screen-share-source-unfold" : "screen-share-arrive")};
+          if (entrances.length !== 1 || entrances[0] !== expected)
+            throw Error('the preview entrance replayed: ' + JSON.stringify(entrances));
+          if (getComputedStyle(panel).opacity !== '1' || getComputedStyle(shell, '::before').opacity !== '0')
+            throw Error('the preview did not settle after the first frame');
+          return { entrance: entrances[0], firstFrameDelay: ${timing} };
+        })()`,
+          true,
+        );
+        console.log(JSON.stringify(result));
+      }
+      clearTimeout(deadline);
+      view.destroy();
+      app.quit();
+      return;
+    }
     await view.loadURL(
       `${process.env.SHANGHAO_TEST_ORIGIN ?? "http://127.0.0.1:5173"}/@fs/${file}?screenViewerSession=fixture-share`,
     );

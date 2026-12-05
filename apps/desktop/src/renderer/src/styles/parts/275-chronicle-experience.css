@@ -3,9 +3,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 6px;
+  gap: 2px 4px;
   margin: 0 8px;
-  padding: 6px 12px;
+  padding: 4px 7px;
   border: 1px solid #dce9fa;
   border-radius: 12px;
   background: #f2f7fd;
@@ -14,8 +14,8 @@
   line-height: 1.6;
 }
 .chronicle-source-count {
-  margin-inline-start: auto;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .chronicle-source-help {
   display: inline-flex;

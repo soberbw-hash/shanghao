@@ -26,9 +26,11 @@ function minutesPlayed(startedAt?: number) {
 export function GameMonitorContent({
   gameName,
   gameSession,
+  gameChampionName,
 }: {
   gameName: string;
   gameSession?: GameSessionActivity;
+  gameChampionName?: string;
 }) {
   const league = gameName === "英雄联盟" ? gameSession : undefined;
   const waiting = isLeagueWaitingRoom(league) ? league : undefined;
@@ -51,7 +53,9 @@ export function GameMonitorContent({
       ? `开局 ${minutes} 分钟`
       : [phaseLabels[league.phase], party].filter(Boolean).join(" · "));
   const title = league
-    ? `${gameName} · ${gameSessionLabel({ ...league, partySize, partyCapacity })}`
+    ? [gameName, gameSessionLabel({ ...league, partySize, partyCapacity }), gameChampionName]
+        .filter(Boolean)
+        .join(" · ")
     : gameName;
 
   return (
