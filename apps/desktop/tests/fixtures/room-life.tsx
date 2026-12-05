@@ -294,6 +294,18 @@ const messages: ChatMessage[] = [
 ];
 const personalAlmanacFixture = new URLSearchParams(location.search).has("personalAlmanac");
 const dialogFixture = new URLSearchParams(location.search).has("dialogs");
+const scrollEdgesFixture = new URLSearchParams(location.search).has("scrollEdges");
+if (scrollEdgesFixture) {
+  for (let i = 0; i < 28; i++) {
+    messages.push({
+      id: `scroll-message-${i}`,
+      peerId: "friend",
+      nickname: "朋友",
+      content: `等人进房前先对一下语音 · ${i + 1}`,
+      createdAt: new Date(Date.UTC(2026, 10, 29, 12, i)).toISOString(),
+    });
+  }
+}
 const portraitFrame = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 640"><rect width="320" height="640" fill="#192c49"/><circle cx="218" cy="164" r="66" fill="#8dc8ff"/><path d="M0 470l102-132 53 72 71-99 94 132v197H0z" fill="#517ba3"/></svg>',
 )}`;
@@ -514,7 +526,13 @@ if (dialogFixture)
     state: { sessionId: "room-life", participants: ["local", "friend"], entries: [] },
     day: {
       date: archiveToday,
-      entries: [{ id: "today", at: Date.now(), text: "今天先检查了语音。" }],
+      entries: scrollEdgesFixture
+        ? Array.from({ length: 24 }, (_, index) => ({
+            id: `today-${index}`,
+            at: Date.now() + index,
+            text: "今天先检查了语音，队友进房后再开始下一局。",
+          }))
+        : [{ id: "today", at: Date.now(), text: "今天先检查了语音。" }],
     },
   });
 useAppStore.setState({ currentPage: "room" });

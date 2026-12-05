@@ -85,12 +85,12 @@ export function RoomChroniclePanel({
     };
   }, [room.roomId]);
   const listRef = useRef<HTMLDivElement>(null);
-  useScrollEdgeFade(listRef, archive.entries.length > 0);
   const newest = archive.entries.at(-1)?.id;
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list && newest) list.scrollTop = list.scrollHeight;
   }, [newest]);
+  useScrollEdgeFade(listRef, archive.entries.length > 0);
   const names = memoryNames?.roomId === room.roomId ? memoryNames.names : EMPTY_NAMES;
   const stories = useMemo(
     () =>

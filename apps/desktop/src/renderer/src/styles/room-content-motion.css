@@ -16,6 +16,8 @@
   min-height: 0;
   visibility: hidden;
   pointer-events: none;
+  /* Preserve the compositing boundary for each list's backdrop blur throughout the fade. */
+  will-change: opacity;
   transition: visibility 0s linear var(--duration-compact);
 }
 

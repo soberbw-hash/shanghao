@@ -32,10 +32,7 @@ export function ChatContentSwitcher({
             aria-hidden={!visible}
             inert={!visible}
             initial={false}
-            animate={{
-              opacity: visible ? 1 : 0,
-              x: reduceMotion || visible ? 0 : tab === "chat" ? -5 : 5,
-            }}
+            animate={{ opacity: visible ? 1 : 0 }}
             transition={{
               duration: reduceMotion ? motionDuration.instant : motionDuration.compact,
               ease: motionCurve.enter,

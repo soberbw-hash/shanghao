@@ -1,11 +1,11 @@
-import { useEffect, type RefObject } from "react";
+import { useLayoutEffect, type RefObject } from "react";
 
 /** Paint the fades only at the edges where the scroll viewport is clipping content. */
 export function useScrollEdgeFade(
   listRef: RefObject<HTMLDivElement | null>,
   enabled: boolean,
 ): void {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const list = listRef.current;
     const viewport = list?.parentElement;
     if (!enabled || !list || !viewport) return;
