@@ -41,10 +41,8 @@ app.whenReady().then(async () => {
       const row=document.querySelector('.room-chronicle-toolbar');
       check(row.scrollWidth<=row.clientWidth+1,'toolbar clipped');
       check(window.chronicleFixture.result.decodedSeconds>25, 'real codec duration invalid');
-      const pause = document.querySelector('.chronicle-transcription-control');
-      check(pause.textContent.includes('暂停我的转录'), 'automatic participation did not start');
-      pause.click(); await wait(100);
-      check(pause.textContent.includes('恢复我的转录'), 'personal pause disappeared');
+      check(document.querySelector('.chronicle-source-count')?.textContent.includes('1/2'), 'automatic participation did not start');
+      check(!document.querySelector('.chronicle-transcription-control'), 'individual pause button remains');
       window.chronicleFixture.endAutomatically(); await wait(100);
       check(document.querySelector('.chronicle-source-status').textContent.includes('等待自动转录'), 'automatic stop did not clear the live status');
       check(!document.querySelector('.chronicle-transcription-control'), 'stopped session still has a live control');

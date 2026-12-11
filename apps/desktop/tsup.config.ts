@@ -50,6 +50,11 @@ export default defineConfig({
   // inside production installers. Runtime logs already preserve useful stacks.
   sourcemap: process.argv.includes("--watch"),
   splitting: false,
+  define: {
+    "process.env.SHANGHAO_RIFTKIT_UPDATE_PUBLIC_KEY": JSON.stringify(
+      process.env.SHANGHAO_RIFTKIT_UPDATE_PUBLIC_KEY ?? "",
+    ),
+  },
   external: [
     /^electron($|\/)/,
     "ffmpeg-static",

@@ -52,6 +52,10 @@
   user-select: none;
 }
 
+.chat-image-preview-surface img:not([data-decoded]) {
+  opacity: 0;
+}
+
 .chat-image-preview-close {
   position: absolute;
   z-index: 1;

@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { once } from "node:events";
 import { SignalingServer } from "@private-voice/signaling";
-import { APP_PROTOCOL_VERSION, APP_BUILD_NUMBER, BUILT_IN_AVATAR_IDS } from "@private-voice/shared";
+import {
+  APP_PROTOCOL_VERSION,
+  APP_BUILD_NUMBER,
+  BUILT_IN_AVATAR_IDS,
+  type DailyRoomGameMatch,
+} from "@private-voice/shared";
 import { WebSocket } from "ws";
 
 const waitFor = (socket: WebSocket, predicate: (value: Record<string, unknown>) => boolean) =>
@@ -101,6 +106,14 @@ test("real signaling keeps League details for late joiners, preserves mute patch
         value.peerId === "league-A" &&
         value.gameChampionName === "亚索",
     );
+    const start = waitFor(
+      b.socket,
+      (value) =>
+        value.type === "chronicle_history" &&
+        (value.gameMatches as DailyRoomGameMatch[] | undefined)?.some((match) =>
+          match.participantNicknames.includes("league-A"),
+        ) === true,
+    );
     a.socket.send(
       JSON.stringify({
         type: "member_state",
@@ -112,6 +125,30 @@ test("real signaling keeps League details for late joiners, preserves mute patch
       }),
     );
     assert.deepEqual((await live).gameSession, liveSession);
+    const started = (await start).gameMatches as DailyRoomGameMatch[];
+    assert.equal(started[0]?.startedAt, liveSession.startedAt);
+    const end = waitFor(
+      b.socket,
+      (value) =>
+        value.type === "chronicle_history" &&
+        (value.gameMatches as DailyRoomGameMatch[] | undefined)?.some(
+          (match) => match.results?.[0]?.outcome === "win",
+        ) === true,
+    );
+    const result = { outcome: "win", endedAt: Date.now() };
+    a.socket.send(
+      JSON.stringify({
+        type: "member_state",
+        roomId: "main",
+        peerId: "league-A",
+        gameName: "英雄联盟",
+        gameSession: { ...liveSession, phase: "post-game" },
+        gameMatchResult: result,
+      }),
+    );
+    assert.deepEqual(((await end).gameMatches as DailyRoomGameMatch[])[0]?.results, [
+      { nickname: "league-A", ...result },
+    ]);
     const cleared = waitFor(
       b.socket,
       (value) =>

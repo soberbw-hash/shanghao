@@ -208,13 +208,6 @@
   margin-top: 5px;
 }
 
-.room-almanac-game {
-  display: block;
-  margin: 5px 0 0 48px;
-  color: #795c49;
-  font-size: 11px;
-}
-
 .room-almanac-facts,
 .room-almanac-loading {
   padding-top: 12px;

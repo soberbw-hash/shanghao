@@ -47,8 +47,11 @@ app.whenReady().then(async () => {
     await view.loadFile(path.join(outDir, "room-life.html"), {
       query: process.argv.includes("--personal-almanac")
         ? { almanac: "1", personalAlmanac: "1" }
+        : process.argv.includes("--recap-stability") ? { dialogs: "1", recapStability: "1" }
         : process.argv.includes("--edge-switch") ? { almanac: "1", dialogs: "1", scrollEdges: "1" }
-        : process.argv.some((arg) => ["--shared-dialogs", "--chronicle-workspace", "--match-report"].includes(arg)) ? { almanac: "1", dialogs: "1" }
+        : process.argv.includes("--toolbox") ? { toolbox: "1" }
+        : process.argv.includes("--match-report") ? { almanac: "1", dialogs: "1", matchTimeline: "1" }
+        : process.argv.some((arg) => ["--shared-dialogs", "--chronicle-workspace"].includes(arg)) ? { almanac: "1", dialogs: "1" }
         : process.argv.includes("--almanac") ? { almanac: "1" }
         : process.argv.includes("--workstation-share") ? { workstationShare: "1" }
         : process.argv.includes("--seated-restroom") ? { restroom: restroomFixture } : {},
@@ -66,6 +69,93 @@ app.whenReady().then(async () => {
         : capturePath;
       await require("node:fs/promises").writeFile(output, image.toPNG());
     };
+    if (process.argv.includes("--toolbox")) {
+      await runInRoom(async () => {
+        const wait = async (read) => {
+          for (let i = 0; i < 100; i++) {
+            const value = read();
+            if (value) return value;
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          throw Error("toolbox state did not settle");
+        };
+        const trigger = await wait(() => document.querySelector(".topbar-utility-actions .toolbox-trigger"));
+        if (!trigger.querySelector(".toolbox-notice")) throw Error("first-use notice missing");
+        window.dispatchEvent(new window.CustomEvent("fixture-day-weather", { detail: { scene: "clear", phase: "night" } }));
+        await wait(() => document.querySelector(".weather-room-phase-night"));
+        trigger.click();
+        const dialog = await wait(() => document.querySelector(".toolbox-dialog:modal"));
+        if (trigger.querySelector(".toolbox-notice")) throw Error("opening did not acknowledge the notice");
+        if (getComputedStyle(dialog).colorScheme !== "dark" ||
+            !getComputedStyle(dialog, "::backdrop").backdropFilter.includes("blur"))
+          throw Error("toolbox did not inherit the room dialog palette");
+        const button = (text) => [...dialog.querySelectorAll("button")].find((item) => item.textContent.trim() === text && !item.disabled);
+        if (dialog.textContent.includes("官方发布")) throw Error("toolbox must not have external links");
+        if (dialog.querySelector(".toolbox-app strong")?.textContent !== "峡谷工具箱" ||
+            dialog.querySelector(".toolbox-app small")?.textContent !== "英雄联盟国服助手")
+          throw Error("RiftKit must show a short title and identify League of Legends");
+        const switches = dialog.querySelectorAll(".toolbox-preference button");
+        const toggle = dialog.querySelector('[aria-label="自动打开工具"]');
+        if (switches.length !== 1 || !toggle || toggle.getAttribute("aria-pressed") !== "false" ||
+            dialog.querySelector(".toolbox-preference").textContent.includes("自动更新"))
+          throw Error("only game auto-launch should be a user preference");
+        toggle.click();
+        await wait(() => toggle.getAttribute("aria-pressed") === "true");
+        const download = await wait(() => button("安装"));
+        const primaryX = download.getBoundingClientRect().x;
+        download.click();
+        await wait(() => dialog.querySelector("progress")?.value === 43);
+        await wait(() => dialog.textContent.includes("v0.3.0 · 已安装"));
+        const open = await wait(() => button("打开"));
+        const uninstall = await wait(() => button("卸载"));
+        if (uninstall.getBoundingClientRect().x <= open.getBoundingClientRect().x ||
+            !(parseFloat(getComputedStyle(uninstall).borderTopWidth) > 0) ||
+            button("更新") || button("安装"))
+          throw Error("installed toolbox should expose Open and a bordered Uninstall on the right");
+        open.click();
+        const update = await wait(() => button("更新"));
+        if (Math.abs(update.getBoundingClientRect().x - primaryX) > 1)
+          throw Error("install, open and update should share one position");
+        if (document.documentElement.dataset.fixtureToolboxTheme !== "dark")
+          throw Error("room palette not passed on open");
+      });
+      await delay(450);
+      await capture("room-toolbox");
+      await runInRoom(async () => {
+        const button = (text) => [...document.querySelectorAll(".toolbox-dialog button")].find((item) => item.textContent.trim() === text && !item.disabled);
+        const wait = async (check) => {
+          for (let i = 0; i < 100; i++) {
+            const value = check();
+            if (value) return value;
+            await new Promise(resolve => setTimeout(resolve, 20));
+          }
+          throw Error("toolbox action did not settle");
+        };
+        button("更新").click();
+        await wait(() => document.querySelector(".toolbox-card-state").textContent.includes("v0.5.0 · 已安装"));
+        if (button("更新") || !button("打开")) throw Error("Open should return once up to date");
+        const dialog = document.querySelector(".toolbox-dialog");
+        dialog.querySelector('[aria-label="关闭工具箱"]').click();
+        await wait(() => !dialog.open);
+        const trigger = document.querySelector(".topbar-utility-actions .toolbox-trigger");
+        if (trigger.querySelector(".toolbox-notice")) throw Error("seen version should stay acknowledged");
+        window.dispatchEvent(new Event("fixture-toolbox-release"));
+        window.dispatchEvent(new Event("focus"));
+        await wait(() => trigger.querySelector(".toolbox-notice"));
+        trigger.click();
+        await wait(() => document.querySelector(".toolbox-dialog:modal") && button("更新"));
+        const toggle = document.querySelector('.toolbox-dialog [aria-label="自动打开工具"]');
+        if (toggle?.getAttribute("aria-pressed") !== "true")
+          throw Error("game auto-launch preference did not persist");
+        toggle.click();
+        await wait(() => toggle.getAttribute("aria-pressed") === "false");
+        if (trigger.querySelector(".toolbox-notice")) throw Error("new-version notice was not dismissed");
+        button("卸载").click();
+        await wait(() => button("安装"));
+      });
+      console.log("Toolbox download, uninstall, update, and stable button placement verified.");
+      return;
+    }
     if (process.argv.includes("--workstation-share")) {
       for (const [label, phase] of [
         ["晴天午后", "day"],
@@ -575,6 +665,8 @@ app.whenReady().then(async () => {
                 finishDecode();
               }
               await wait(() => image()?.naturalWidth && Number(getComputedStyle(image()).opacity) === 1, 'image preview decode');
+              if (getComputedStyle(image()).transform !== 'none')
+                throw Error('decoded preview should fade at its final size');
               const reachable = (selector) => {
                 const button = modal().querySelector(selector);
                 const box = button.getBoundingClientRect();
@@ -1181,12 +1273,17 @@ app.whenReady().then(async () => {
         (await waitFor('[aria-label^="打开回忆柜"]')).click();
         const cabinet = await waitFor('.collection-modal-panel');
         if (cabinet.textContent.includes('最近的游戏')) throw Error('recent games are still shown inline');
+        const initialSize = cabinet.getBoundingClientRect();
         [...cabinet.querySelectorAll('button')].find(button => button.textContent.includes('房间玩过的游戏')).click();
         const library = await waitFor('.collection-modal-panel.room-game-library');
         if (library !== cabinet || document.querySelectorAll('dialog:modal').length !== 1)
           throw Error('game library replaced the cabinet or animated another backdrop');
         await waitFor('.room-game-library-card time[datetime="2026-08-12"]');
         const cards = [...library.querySelectorAll('.room-game-library-card')];
+        const readySize = library.getBoundingClientRect();
+        if (Math.abs(initialSize.width - readySize.width) > .5 ||
+            Math.abs(initialSize.height - readySize.height) > .5)
+          throw Error('game library resized the cabinet when loaded');
         if (library.querySelector('input, select') || cards.length !== (${expectScroll} ? 27 : 3))
           throw Error('game library did not show all games without controls');
         if (cards.slice(0, 3).map(card => card.querySelector('strong').textContent).join('|') !== '英雄联盟|CS2|泰拉瑞亚')
@@ -1208,9 +1305,11 @@ app.whenReady().then(async () => {
           await new Promise(resolve => setTimeout(resolve, 30));
         report.click();
         let title;
-        for (let i = 0; i < 100 && !(title = document.querySelector('#daily-room-report-title')); i++)
+        for (let i = 0; i < 100 && !(title = document.querySelector('#collection-report-title')); i++)
           await new Promise(resolve => setTimeout(resolve, 30));
         if (title.textContent !== '房间回顾') throw Error('incorrect report');
+        if (title.closest('dialog') !== library || document.querySelectorAll('dialog:modal').length !== 1)
+          throw Error('room recap created a second backdrop');
       })()`);
     };
     if (process.argv.includes("--game-library")) {
@@ -1219,6 +1318,61 @@ app.whenReady().then(async () => {
       await view.loadFile(path.join(outDir, "room-life.html"), { query: { longGameLibrary: "1" } });
       await checkGameLibrary(true);
       console.log("Game history orders all games by date, scrolls to the last card, and returns to the recap.");
+      return;
+    }
+    if (process.argv.includes("--recap-stability")) {
+      await runInRoom(async () => {
+        for (let i = 0; i < 180; i++) {
+          const recap = document.querySelector(".daily-report-dialog:modal");
+          if (recap && Number(getComputedStyle(recap, "::backdrop").opacity) === 1) return;
+          await new Promise(requestAnimationFrame);
+        }
+        throw Error("Room arrival recap did not open");
+      });
+      await capture("empty-recap");
+      await runInRoom(async () => {
+        const next = () => new Promise(requestAnimationFrame);
+        const wait = async (check) => {
+          for (let i = 0; i < 180; i++) {
+            const value = check();
+            if (value) return value;
+            await next();
+          }
+          throw Error("Room arrival recap did not settle");
+        };
+        const recap = await wait(() => document.querySelector(".daily-report-dialog:modal"));
+        const scrim = () => Number(getComputedStyle(recap, "::backdrop").opacity);
+        await wait(() => scrim() === 1);
+        const size = recap.getBoundingClientRect();
+        const body = recap.querySelector(".daily-report-body");
+        const card = body.querySelector(".daily-report-empty");
+        if (card?.querySelector("p")?.textContent !== "这页没收录花絮，下次开黑再续上。" ||
+            !card.textContent.includes("2 人来过") || size.height >= 300 ||
+            body.scrollHeight > body.clientHeight)
+          throw Error("An empty recap should fit its message and recorded activity in a compact dialog");
+        const dayFill = getComputedStyle(card).backgroundColor;
+        window.dispatchEvent(new CustomEvent("fixture-day-weather", { detail: { scene: "clear", phase: "night" } }));
+        await wait(() => getComputedStyle(recap).colorScheme === "dark");
+        if (getComputedStyle(card).backgroundColor === dayFill)
+          throw Error("The empty recap card did not follow the room palette");
+        window.dispatchEvent(new Event("fixture-refresh-room-recap"));
+        await wait(() => recap.textContent.includes("大家先调好语音"));
+        if (!recap.matches(":modal") || scrim() !== 1 ||
+            recap.getBoundingClientRect().height !== size.height ||
+            recap.getBoundingClientRect().width !== size.width)
+          throw Error("The arrival recap was removed or resized while its content arrived");
+        window.dispatchEvent(new Event("fixture-room-ready"));
+        recap.querySelector("[data-dialog-close]").click();
+        await wait(() => !recap.open);
+        window.dispatchEvent(new Event("fixture-refresh-room-recap"));
+        window.dispatchEvent(new Event("fixture-room-ready"));
+        for (let i = 0; i < 35; i++) {
+          await next();
+          if (document.querySelector(".daily-report-dialog:modal"))
+            throw Error("The same room entry opened the recap twice");
+        }
+      });
+      console.log("Arrival recap keeps the same card and backdrop across connection and data updates.");
       return;
     }
     if (process.argv.includes("--match-report")) {
@@ -1233,7 +1387,7 @@ app.whenReady().then(async () => {
         };
         (await waitFor('[aria-label^="打开回忆柜"]')).click();
         (await waitFor('[aria-label="最近回顾"] button')).click();
-        const recap = await waitFor('.daily-report-dialog:modal');
+        const recap = (await waitFor('#collection-report-title')).closest('dialog');
         if (!recap.textContent.includes('房间概况') || !recap.textContent.includes('大家先调好语音') ||
             recap.textContent.includes('对局记录') || recap.textContent.includes('20:11'))
           throw Error('the recap must stay focused on the overview');
@@ -1241,16 +1395,31 @@ app.whenReady().then(async () => {
         for (let i = 0; recap.open && i < 100; i++)
           await new Promise(resolve => setTimeout(resolve, 20));
         (await waitFor('#room-life-tab-chronicle')).click();
+        const divider = await waitFor('.chronicle-match-divider');
+        const activeRows = [...divider.parentElement.children].map((row) => row.textContent);
+        if (activeRows.length !== 5 || !activeRows[0].includes('等人进房') ||
+            !activeRows[1].includes('我、朋友 一起开始了《英雄联盟》 · 单双排') ||
+            !activeRows[2].includes('这局的阵容') || !activeRows[3].includes('我 赢下了这局') ||
+            !activeRows[4].includes('商量下一局') || getComputedStyle(divider, '::after').height !== '1px' ||
+            document.querySelector('[aria-label="停止提供我的录音"]'))
+          throw Error('today’s notes should interleave the match start and personal outcome with thin separators');
         (await waitFor('.chronicle-history-trigger')).click();
         (await waitFor('.chronicle-history-days li:nth-child(2) button')).click();
-        const matches = await waitFor('.chronicle-history-matches');
+        const timeline = await waitFor('.chronicle-history-timeline');
+        const rows = [...timeline.querySelectorAll('li')];
+        const matches = rows.filter(row => row.dataset.entryKind === 'match');
         if (!document.querySelector('.room-chronicle-history').textContent.includes('04:30'))
           throw Error('history shows the day boundary');
-        const [one, two] = [...matches.querySelectorAll('li')].map(item => item.textContent);
-        if (!one.includes('20:11') || !one.includes('开打') || !one.includes('我、朋友 · 同一局'))
-          throw Error('confirmed match should show start time and participants');
-        if (!two.includes('21:30') || !two.includes('检测到对局') || /开打|同一局|可能|未确认/.test(two))
+        const [one, two] = matches.map(item => item.textContent);
+        if (!one.includes('20:11') || !one.includes('我、朋友 一起开始了《英雄联盟》'))
+          throw Error('confirmed match should name who started playing and when');
+        if (!two.includes('21:30') || !two.includes('检测到 朋友 正在玩') || /开始了/.test(two))
           throw Error('an individual observation should show no guess or fake start time');
+        const timestamps = rows.map(row => Date.parse(row.querySelector('time').dateTime));
+        if (rows[0] !== matches[0] || rows[1].dataset.entryKind !== 'note' ||
+            timestamps.some((timestamp, i) => i > 0 && timestamp < timestamps[i - 1]) ||
+            getComputedStyle(rows[1], '::before').width !== '1px')
+          throw Error('matches and notes must share one chronological timeline');
       })()`);
       await delay(450);
       await capture("room-match-report");
@@ -1295,16 +1464,45 @@ app.whenReady().then(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(year, '2000');
         year.dispatchEvent(new Event('input', { bubbles: true }));
         textButton(intro, '保存并抽签').click();
-        const copy = await wait(() => calendar.querySelector('[aria-label="复制签文"]'), 'personal reading not loaded');
-        const ticket = copy.closest('.personal-almanac-ticket');
+        const ticket = await wait(() => {
+          const item = calendar.querySelector('.personal-almanac-ticket');
+          return item?.textContent.includes('巨蟹座 · 今日运势') && item;
+        }, 'personal reading not loaded');
         if (!ticket.textContent.includes('幸运数字 2') ||
             !ticket.textContent.includes('巨蟹座 · 今日运势') ||
             !ticket.textContent.includes('本命数字 5') ||
             !ticket.textContent.includes('月亮') || ticket.textContent.includes('当报点'))
           throw Error('the personal card must replace the stored legacy line with a zodiac reading');
-        ticket.querySelector('[aria-label="复制签文"]').click();
-        await wait(() => document.documentElement.dataset.fixtureCopiedSign === ticket.querySelector('p').textContent,
-          'copy must contain only the sign text');
+        if (ticket.querySelector('[aria-label="复制签文"]')) throw Error('copy button is still next to Edit birthday');
+        await wait(() => !intro.open, 'birthday intro did not finish closing');
+        textButton(ticket, '编辑生日').click();
+        const edit = await wait(() => document.querySelector('.personal-almanac-dialog:modal h2')?.textContent === '星座与生日' && document.querySelector('.personal-almanac-dialog:modal'), 'birthday editor did not reopen');
+        const luminance = (color) => {
+          const values = color.match(/[0-9.]+/g).slice(0, 3).map(x => Number(x) / 255);
+          return values.reduce((sum, x, i) => sum + [0.2126, 0.7152, 0.0722][i] *
+            (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4), 0);
+        };
+        const readable = (foreground, background) => {
+          const colors = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+          return (colors[0] + 0.05) / (colors[1] + 0.05) >= 4.5;
+        };
+        for (const [phase, scheme] of [['night', 'dark'], ['day', 'light']]) {
+          window.dispatchEvent(new CustomEvent('fixture-day-weather', { detail: { scene: 'clear', phase } }));
+          await wait(() => getComputedStyle(edit).colorScheme === scheme, 'birthday form did not follow room ' + phase);
+          const surface = getComputedStyle(edit).backgroundImage.match(/rgb\\([^)]+\\)/g);
+          for (const text of edit.querySelectorAll('h2, :scope > p, .personal-almanac-birthday > span, .personal-almanac-fields label, output strong')) {
+            if (!surface?.every(color => readable(getComputedStyle(text).color, color)))
+              throw Error('birthday text is low contrast in ' + phase + ': ' + text.textContent);
+          }
+          for (const input of edit.querySelectorAll('select, input')) {
+            const style = getComputedStyle(input);
+            if (!readable(style.color, style.backgroundColor)) throw Error('birthday field is low contrast in ' + phase);
+          }
+          const saveStyle = getComputedStyle(textButton(edit, '保存资料'));
+          if (!readable(saveStyle.color, saveStyle.backgroundColor)) throw Error('birthday save button is low contrast in ' + phase);
+        }
+        edit.querySelector('[data-dialog-close]').click();
+        await wait(() => !edit.open, 'birthday editor did not close');
         await wait(() => calendar.querySelector('.room-almanac-hours li'), 'shared calendar missing');
       `);
       await delay(650);
@@ -1470,6 +1668,17 @@ app.whenReady().then(async () => {
         const hint = '.room-date-calendar-halo';
         await waitFor(() => document.querySelector(hint), 'unopened almanac should have a daily hint');
         const ring = document.querySelector(hint);
+        const edgeColors = [];
+        for (const phase of ['day', 'night']) {
+          window.dispatchEvent(new CustomEvent('fixture-day-weather', { detail: { scene: 'clear', phase } }));
+          await waitFor(() => document.querySelector('.room-environment')?.dataset.light === phase,
+            'could not check the calendar hint in ' + phase);
+          const outline = reduced ? getComputedStyle(ring) : getComputedStyle(ring.parentElement, '::before');
+          if (parseFloat(outline.borderTopWidth) < 2 || Number(outline.opacity) < 0.85 || outline.boxShadow === 'none')
+            throw Error('the unread calendar needs a visible outline in ' + phase);
+          edgeColors.push(outline.borderTopColor);
+        }
+        if (edgeColors[0] === edgeColors[1]) throw Error('the calendar accent should adapt to the room lighting');
         const ripple = ring.getAnimations()[0];
         if (reduced) {
           if (ripple || Number(getComputedStyle(ring).opacity) <= 0)
@@ -1485,7 +1694,7 @@ app.whenReady().then(async () => {
           const start = sample(0);
           const pulse = sample(1100);
           const end = sample(3400);
-          if (!(pulse.opacity > 0.3 && pulse.scale > start.scale && end.scale > pulse.scale && end.opacity === 0))
+          if (!(pulse.opacity >= 0.75 && pulse.scale > start.scale && end.scale > pulse.scale && end.opacity === 0))
             throw Error('the glow should softly expand and fade beyond the calendar');
         }
         if (getComputedStyle(ring).pointerEvents !== 'none') throw Error('the glow intercepts clicks');
@@ -1494,6 +1703,8 @@ app.whenReady().then(async () => {
         await waitFor(() => document.querySelector('.room-almanac:modal'), 'the almanac did not open');
         if (document.querySelector(hint)) throw Error('the glimmer should stop when the almanac opens');
         const calendar = document.querySelector('.room-almanac:modal');
+        if (calendar.querySelector('.room-almanac-game'))
+          throw Error('room advice should keep the two rows without an extra game caption');
         const card = calendar.querySelector('.room-almanac-card');
         const slip = calendar.querySelector('.room-almanac-slip');
         const start = slip.getAnimations()[0]?.effect.getKeyframes()[0];

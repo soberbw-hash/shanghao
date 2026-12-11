@@ -13,6 +13,9 @@ export const useRoomPageSettings = () => {
   const isNoiseSuppressionEnabled = useSettingsStore(
     (state) => state.settings?.isNoiseSuppressionEnabled,
   );
+  const noiseSuppressionStrength = useSettingsStore(
+    (state) => state.settings?.noiseSuppressionStrength,
+  );
   const preferredInputDeviceId = useSettingsStore(
     (state) => state.settings?.preferredInputDeviceId,
   );
@@ -47,6 +50,7 @@ export const useRoomPageSettings = () => {
       preferredInputDeviceId,
       microphoneSendVolume: microphoneSendVolume ?? 1,
       isNoiseSuppressionEnabled,
+      noiseSuppressionStrength,
       isEchoCancellationEnabled: isEchoCancellationEnabled ?? true,
       isVoiceEnhancementEnabled: isVoiceEnhancementEnabled ?? true,
       isAutoGainControlEnabled: isAutoGainControlEnabled ?? true,
@@ -60,6 +64,7 @@ export const useRoomPageSettings = () => {
     };
   }, [
     isNoiseSuppressionEnabled,
+    noiseSuppressionStrength,
     preferredInputDeviceId,
     microphoneSendVolume,
     isEchoCancellationEnabled,

@@ -1,6 +1,7 @@
 import type {
   DetectedGameSessionActivity,
   GameSessionActivity,
+  LeagueMatchResult,
   MemberActivity,
   MusicActivity,
   SceneZoneId,
@@ -18,6 +19,7 @@ interface DesiredPresenceState {
   gameIconDataUrl?: string;
   gameSession?: GameSessionActivity;
   gameMatchKey?: string;
+  gameMatchResult?: LeagueMatchResult;
   gameChampionName?: string;
   musicActivity?: MusicActivity;
   key: string;
@@ -84,8 +86,10 @@ export class PresenceCoordinator {
     const publicSession =
       normalizedGameName === "英雄联盟" && gameSession ? { ...gameSession } : undefined;
     const gameMatchKey = publicSession?.matchKey;
+    const gameMatchResult = publicSession?.matchResult;
     delete publicSession?.matchKey;
     delete publicSession?.championName;
+    delete publicSession?.matchResult;
     this.desired = {
       callModeActive,
       isDeafened,
@@ -95,6 +99,7 @@ export class PresenceCoordinator {
       gameIconDataUrl: normalizedGameIconDataUrl,
       gameSession: publicSession,
       gameMatchKey,
+      gameMatchResult,
       gameChampionName: publicSession?.phase === "in-game" ? gameChampionName : undefined,
       musicActivity,
       key,
@@ -122,6 +127,8 @@ export class PresenceCoordinator {
       gameSession:
         message.gameSession === undefined ? (desired.gameSession ?? null) : message.gameSession,
       gameMatchKey: message.gameSession === undefined ? desired.gameMatchKey : message.gameMatchKey,
+      gameMatchResult:
+        message.gameSession === undefined ? desired.gameMatchResult : message.gameMatchResult,
       gameChampionName:
         message.gameSession === undefined
           ? (desired.gameChampionName ?? null)
@@ -156,6 +163,7 @@ export class PresenceCoordinator {
       gameIconDataUrl: desired.gameIconDataUrl ?? null,
       gameSession: desired.gameSession ?? null,
       gameMatchKey: desired.gameMatchKey,
+      gameMatchResult: desired.gameMatchResult,
       gameChampionName: desired.gameChampionName ?? null,
       musicActivity: desired.musicActivity ?? null,
     });

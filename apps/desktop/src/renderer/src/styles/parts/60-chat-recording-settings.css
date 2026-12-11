@@ -138,12 +138,206 @@
 }
 
 .audio-control-popover.is-microphone {
-  width: 330px;
-  max-height: min(690px, calc(100dvh - 112px));
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(143, 172, 207, 0.42) transparent;
+  width: min(548px, calc(100vw - 48px));
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 10px;
+}
+
+.audio-control-popover-header,
+.audio-control-device-controls {
+  display: grid;
+  gap: inherit;
+}
+
+.is-microphone .audio-control-popover-header {
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.is-microphone .audio-device-presets-host > button {
+  height: 32px;
+}
+
+.audio-control-processing,
+.is-microphone .audio-control-microphone-tools {
+  display: grid;
+  min-width: 0;
+  border: 1px solid var(--room-ui-border, rgba(181, 207, 236, 0.58));
+  border-radius: 14px;
+  background: color-mix(in srgb, white 76%, var(--room-ui-panel, #edf6ff));
+  padding: 10px;
+}
+
+.audio-control-microphone-tools {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.audio-control-processing > .audio-control-section-heading {
+  padding-bottom: 3px;
+}
+
+.audio-control-noise:empty {
+  display: none;
+}
+
+.audio-control-popover.is-microphone .audio-control-processing .audio-control-processing-option {
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 5px 0;
+  box-shadow: none;
+}
+
+.audio-control-popover.is-microphone .audio-control-processing > .audio-control-processing-option {
+  border-top: 1px solid var(--room-ui-border, rgba(181, 207, 236, 0.58));
+}
+
+.audio-control-noise [role="group"] {
+  padding-bottom: 8px;
+}
+
+.audio-control-processing :is(button[aria-disabled="true"], [aria-disabled="true"] button) {
+  cursor: default;
+}
+
+.is-microphone .audio-control-microphone-tools .audio-control-section:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.is-microphone .audio-control-speaking-mode button {
+  height: 28px;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+.is-microphone .audio-control-device-select select {
+  height: 32px;
+}
+
+.audio-control-section-heading .audio-control-phone-mic {
+  min-height: 25px;
+  margin-right: 0;
+  padding-inline: 7px;
+}
+
+.audio-control-input-volume {
+  display: grid;
+  grid-template-columns: 4ch minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-control-volume-value {
+  color: var(--sg-blue-deep);
+  font-size: 12px;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-control-input-volume .audio-control-popover-slider {
+  padding-block: 0;
+}
+
+.audio-control-input-volume .audio-control-reset {
+  min-height: 27px;
+  padding-inline: 7px;
+  white-space: nowrap;
+}
+
+@media (max-height: 540px) {
+  .audio-control-popover.is-microphone {
+    gap: 5px;
+    padding: 6px 8px;
+  }
+
+  .is-microphone .audio-device-presets-host > button {
+    height: 28px;
+  }
+
+  .audio-control-processing,
+  .is-microphone .audio-control-microphone-tools {
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .audio-control-popover.is-microphone .audio-control-processing .audio-control-processing-option {
+    min-height: 36px;
+    padding-block: 2px;
+  }
+
+  .is-microphone .audio-control-processing-option strong {
+    line-height: 16px;
+  }
+
+  .is-microphone .audio-control-processing-option small {
+    line-height: 14px;
+  }
+
+  .is-microphone .audio-control-speaking-mode button {
+    height: 24px;
+  }
+
+  .audio-control-noise [role="group"] {
+    padding-bottom: 5px;
+  }
+
+  .is-microphone .audio-control-microphone-tools .audio-control-section {
+    gap: 3px;
+    padding-top: 5px;
+  }
+
+  .is-microphone :is(.audio-control-speaking-section, .audio-control-mic-test) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 8px;
+  }
+
+  .is-microphone
+    :is(
+      .audio-control-shortcut,
+      .audio-control-mic-test-description,
+      .audio-control-mic-test-meter
+    ) {
+    grid-column: 1 / -1;
+  }
+
+  .is-microphone .audio-control-shortcut :is(.shortcut-input-field, button) {
+    height: 30px;
+  }
+
+  .is-microphone .audio-control-mic-test-actions {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
+
+  .audio-control-mic-test-meter {
+    height: 4px;
+  }
+
+  .audio-control-mic-test-actions:has(.audio-control-mic-test-playback) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .audio-control-mic-test-primary,
+  .audio-control-mic-test-playback > button {
+    height: 28px;
+    padding-inline: 6px;
+  }
+
+  .is-microphone .audio-control-device-select select {
+    height: 28px;
+  }
+}
+
+@media (max-width: 465px) {
+  .audio-control-popover.is-microphone {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .audio-control-popover-heading {
@@ -197,7 +391,17 @@
 
 .audio-control-processing-option > span {
   display: grid;
+  min-width: 0;
   gap: 1px;
+}
+
+.audio-control-processing-option > .shanghao-switch {
+  flex-shrink: 0;
+}
+
+.audio-control-popover:not(.is-microphone) .audio-control-processing-option {
+  min-height: 48px;
+  padding-block: 5px;
 }
 
 .audio-control-processing-option strong {
@@ -270,7 +474,27 @@
 }
 
 .audio-control-shortcut {
+  position: relative;
   min-width: 0;
+}
+
+.audio-control-shortcut-editor[inert] {
+  visibility: hidden;
+}
+
+.audio-control-shortcut-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  color: var(--room-ui-ink, #53667f);
+  font-size: 11px;
+}
+
+.audio-control-shortcut-hint svg {
+  flex: none;
 }
 
 .audio-control-mic-test-meter {
@@ -1079,8 +1303,9 @@
 
 .collection-modal-panel {
   --dialog-width: 720px;
+  --dialog-gutter: 32px;
   display: flex;
-  max-height: min(720px, calc(100vh - 56px));
+  height: min(620px, calc(100dvh - var(--dialog-gutter)));
   flex-direction: column;
   overflow: hidden;
   border-radius: 28px;
@@ -1149,8 +1374,9 @@
 
 .collection-list {
   display: grid;
+  flex: 1;
   gap: 9px;
-  min-height: 180px;
+  min-height: 0;
   margin-top: 16px;
   overflow-y: auto;
   padding: 2px 3px 2px 0;

@@ -109,10 +109,10 @@ test("room entry waits for signaling while chat image decode uses visible loadin
   const connectIndex = roomState.indexOf("await connectToRoom");
   assert.equal(connectIndex >= 0 && navigateIndex > connectIndex, true);
   assert.equal(roomState.includes("const chatHistoryPromise"), true);
-  assert.equal(lightbox.includes("await imageElement.decode()"), false);
   assert.equal(lightbox.includes("chat-image-preview-loading"), true);
-  assert.equal(lightbox.includes("markImageReady"), true);
-  assert.equal(lightbox.includes("setReadyImageUrl"), true);
+  assert.match(lightbox, /element\.decode\(\)\.then\([\s\S]*?setStatus\("ready"\)/);
+  assert.match(lightbox, /status === "loading"[\s\S]*?<DialogPending/);
+  assert.match(lightbox, /data-decoded=\{status === "ready"/);
   assert.equal(chat.includes("onPointerEnter"), true);
   assert.equal(chat.includes("onPointerDown"), true);
   assert.equal(preload.includes("MAX_PRELOADED_CHAT_IMAGES = 12"), true);

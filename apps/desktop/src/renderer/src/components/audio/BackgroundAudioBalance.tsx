@@ -19,14 +19,14 @@ export const BackgroundAudioBalanceSwitch = () => {
         <small>
           {error ||
             (!available
-              ? "声音调节组件暂不可用"
+              ? "暂时无法调节背景音量"
               : enabled && phase === "recovering"
-                ? "音量调节异常，正在自动恢复"
+                ? "正在恢复音量调节"
                 : enabled && phase === "waiting"
-                  ? "未检测到可调节的背景声音"
+                  ? "暂无可调节的背景声"
                   : enabled && phase === "balancing"
                     ? "正在降低背景音量"
-                    : "说话时稍降游戏、音乐和视频音量，停话后恢复")}
+                    : "说话时轻降背景音量")}
         </small>
       </span>
       <Switch

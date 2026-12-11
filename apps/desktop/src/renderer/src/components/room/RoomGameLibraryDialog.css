@@ -6,14 +6,13 @@
 }
 
 .collection-modal-panel.room-game-library {
-  --dialog-width: 940px;
   padding: 0;
 }
 
 .room-game-library-inner {
   display: flex;
+  flex: 1;
   min-height: 0;
-  max-height: min(698px, calc(100dvh - 56px));
   flex-direction: column;
 }
 
@@ -78,12 +77,22 @@
   background: var(--dialog-raised);
 }
 
-.room-game-library-card img {
+.room-game-library-artwork {
+  aspect-ratio: 4 / 3;
+  background: #162638;
+}
+
+.room-game-library-artwork img {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  height: 100%;
   object-fit: cover;
-  background: #162638;
+  opacity: 0;
+  transition: opacity var(--duration-fast, 160ms) ease-out;
+}
+
+.room-game-library-artwork img[data-decoded] {
+  opacity: 1;
 }
 
 .room-game-library-card-copy {

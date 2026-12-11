@@ -17,7 +17,6 @@ import {
   isStoredRoomId,
   RoomConnectionState,
   type AppSettings,
-  type DailyRoomReport,
   type GameDetectionSnapshot,
   type MemberActivity,
   type SceneZoneId,
@@ -36,7 +35,6 @@ import { useScreenSourcePicker } from "../features/screen-share/useScreenSourceP
 import { ScreenSharePanelContainer } from "../components/room/ScreenSharePanelContainer";
 import { TeamIsland } from "../components/room/TeamIsland";
 import { RecordingStopDialog } from "../components/status/RecordingStopDialog";
-import { DailyRoomReportModal } from "../components/status/DailyRoomReportModal";
 import { PhoneMicDialog } from "../components/audio/PhoneMicDialog";
 import { PHONE_MIC_DEVICE_ID, phoneMicSource } from "../features/audio/phoneMicSource";
 import { playUiSound } from "../features/audio/uiSound";
@@ -157,11 +155,13 @@ export const RoomPage = () => {
   const relayServerUrl = useSettingsStore((state) => state.settings?.relayServerUrl);
   const [isPhoneMicDialogOpen, setIsPhoneMicDialogOpen] = useState(false);
   const [phoneMicSelected, setPhoneMicSelected] = useState(false);
-  const { applyProcessingPatch, isProcessingBusy } = useMicrophoneProcessingUpdate(() =>
-    replaceInputDevice(phoneMicSelected ? PHONE_MIC_DEVICE_ID : preferredInputDeviceId, {
-      reuseCapture: true,
-    }),
-  );
+  const { applyProcessingPatch, isProcessingBusy, isProcessingPending } =
+    useMicrophoneProcessingUpdate((processingPatch) =>
+      replaceInputDevice(phoneMicSelected ? PHONE_MIC_DEVICE_ID : preferredInputDeviceId, {
+        reuseCapture: true,
+        processingPatch,
+      }),
+    );
   useLocalInputRecovery(localStream, replaceInputDevice, !phoneMicSelected);
   const knockMessageCount = useRoomStore(
     (state) => state.chatMessages.filter((message) => message.id.startsWith("knock-")).length,
@@ -195,6 +195,7 @@ export const RoomPage = () => {
     outputDeviceId: roomDockSettings?.preferredOutputDeviceId,
     echoCancellation: roomDockSettings?.isEchoCancellationEnabled,
     noiseSuppression: roomDockSettings?.isNoiseSuppressionEnabled,
+    noiseSuppressionStrength: roomDockSettings?.noiseSuppressionStrength,
     autoGainControl: roomDockSettings?.isAutoGainControlEnabled,
     voiceEnhancement: roomDockSettings?.isVoiceEnhancementEnabled,
     equalizerGains: roomDockSettings?.micEqualizerGains,
@@ -211,8 +212,6 @@ export const RoomPage = () => {
     openScreenSourcePicker,
   } = useScreenSourcePicker(prepareScreenSourcePicker, cancelSourcePicker);
   const [isOverlayOpen, setIsOverlayOpen] = useState(false);
-  const [isNoiseSuppressionSwitching, setIsNoiseSuppressionSwitching] = useState(false);
-  const [isAutoGainSwitching, setIsAutoGainSwitching] = useState(false);
   const [isRoomAskOpen, setIsRoomAskOpen] = useState(false);
   const isRoomObscured = useAppStore((state) => state.currentPage !== "room");
   useEffect(() => {
@@ -284,13 +283,8 @@ export const RoomPage = () => {
     addItem: addRoomCollectionItem,
   });
   const roomReports = useDailyRoomReportStore((state) => state.reports[room.roomId]);
-  const [openMemory, setOpenMemory] = useState<DailyRoomReport>();
   const [gameLibraryRoomId, setGameLibraryRoomId] = useState<string>();
-  const closeMemory = useCallback(() => {
-    setOpenMemory(undefined);
-    setGameLibraryRoomId(undefined);
-  }, []);
-  useEffect(closeMemory, [room.roomId, closeMemory]);
+  useEffect(() => setGameLibraryRoomId(undefined), [room.roomId]);
   const canUseRoomGestures =
     room.connectionState === RoomConnectionState.Connected ||
     room.connectionState === RoomConnectionState.WaitingPeer;
@@ -884,16 +878,11 @@ export const RoomPage = () => {
   const toggleNoiseSuppression = async () => {
     if (isNoiseSuppressionEnabled === undefined || isProcessingBusy()) return;
     const nextNoiseSuppressionEnabled = !isNoiseSuppressionEnabled;
-    setIsNoiseSuppressionSwitching(true);
     try {
       if (!(await applyProcessingPatch({ isNoiseSuppressionEnabled: nextNoiseSuppressionEnabled })))
         return;
-      playUiSound("button-click");
-      await window.desktopApi.app.writeLog({
-        category: "audio",
-        level: "info",
-        message: "deepfilter_user_toggle",
-        context: { enabled: nextNoiseSuppressionEnabled },
+      void writeRendererLog("audio", "info", "deepfilter_user_toggle", {
+        enabled: nextNoiseSuppressionEnabled,
       });
     } catch (error) {
       pushToast({
@@ -907,19 +896,20 @@ export const RoomPage = () => {
         message: "deepfilter_user_toggle_failed",
         context: { error: error instanceof Error ? error.message : String(error) },
       });
-    } finally {
-      setIsNoiseSuppressionSwitching(false);
     }
   };
 
   const updateMicrophoneProcessing = async (
-    patch: Partial<Pick<AppSettings, "isEchoCancellationEnabled" | "isVoiceEnhancementEnabled">>,
+    patch: Partial<
+      Pick<
+        AppSettings,
+        "isEchoCancellationEnabled" | "isVoiceEnhancementEnabled" | "noiseSuppressionStrength"
+      >
+    >,
   ) => {
     if (isNoiseSuppressionEnabled === undefined || isProcessingBusy()) return;
-    setIsNoiseSuppressionSwitching(true);
     try {
-      if (!(await applyProcessingPatch(patch))) return;
-      playUiSound("button-click");
+      await applyProcessingPatch(patch);
     } catch (error) {
       pushToast({
         tone: "danger",
@@ -932,17 +922,13 @@ export const RoomPage = () => {
         message: "microphone_processing_user_toggle_failed",
         context: { error: error instanceof Error ? error.message : String(error) },
       });
-    } finally {
-      setIsNoiseSuppressionSwitching(false);
     }
   };
 
   const toggleAutoGain = async (isAutoGainControlEnabled: boolean) => {
     if (isProcessingBusy()) return;
-    setIsAutoGainSwitching(true);
     try {
-      if (!(await applyProcessingPatch({ isAutoGainControlEnabled }))) return;
-      playUiSound("button-click");
+      await applyProcessingPatch({ isAutoGainControlEnabled });
     } catch (error) {
       pushToast({
         tone: "danger",
@@ -955,8 +941,6 @@ export const RoomPage = () => {
         message: "auto_gain_user_toggle_failed",
         context: { error: error instanceof Error ? error.message : String(error) },
       });
-    } finally {
-      setIsAutoGainSwitching(false);
     }
   };
 
@@ -1183,11 +1167,13 @@ export const RoomPage = () => {
       />
 
       <CollectionDialog
+        key={room.roomId}
         isOpen={roomCollection.isOpen}
         reduceMotion={reduceMotion}
         draft={roomCollection.draft}
         isSaving={roomCollection.isSaving}
         items={roomCollection.items}
+        roomName={room.roomName}
         reports={roomReports}
         onOpenGameLibrary={
           isStoredRoomId(room.roomId) ? () => setGameLibraryRoomId(room.roomId) : undefined
@@ -1201,25 +1187,16 @@ export const RoomPage = () => {
               }
             : undefined
         }
-        onOpenReport={(report) => {
-          roomCollection.setIsOpen(false);
-          setOpenMemory(report);
-        }}
         onDraftChange={roomCollection.setDraft}
         onSave={() => void roomCollection.saveDraft()}
         onOpenItem={(content) => void roomCollection.openItem(content)}
         onCopyItem={(content, kind) => void roomCollection.copyItem(content, kind)}
         onRemoveItem={(itemId) => void removeRoomCollectionItem(itemId)}
-        onClose={() => roomCollection.setIsOpen(false)}
+        onClose={() => {
+          roomCollection.setIsOpen(false);
+          setGameLibraryRoomId(undefined);
+        }}
       />
-      {openMemory?.roomId === room.roomId ? (
-        <DailyRoomReportModal
-          report={openMemory}
-          roomName={room.roomName}
-          title="房间回顾"
-          onClose={closeMemory}
-        />
-      ) : null}
 
       <RecordingStopDialog
         isOpen={Boolean(recordingStopIntent)}
@@ -1275,7 +1252,7 @@ export const RoomPage = () => {
         outputDevices={outputDevices}
         isMuted={isMuted}
         isDeafened={isDeafened}
-        isNoiseSuppressionSwitching={isNoiseSuppressionSwitching || isAutoGainSwitching}
+        isNoiseSuppressionSwitching={isProcessingPending}
         microphoneTest={{
           phase: micTest.phase,
           level: micTest.level,
@@ -1302,6 +1279,9 @@ export const RoomPage = () => {
           void saveSettings({ microphoneSendVolume })
         }
         onNoiseSuppressionChange={() => void toggleNoiseSuppression()}
+        onNoiseSuppressionStrengthChange={(noiseSuppressionStrength) =>
+          void updateMicrophoneProcessing({ noiseSuppressionStrength })
+        }
         onEchoCancellationChange={(isEchoCancellationEnabled) =>
           void updateMicrophoneProcessing({ isEchoCancellationEnabled })
         }

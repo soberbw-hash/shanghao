@@ -1,4 +1,4 @@
-import { gameSessionLabel, type GameSessionActivity } from "@private-voice/shared";
+import { gameSessionLabel, leagueModeLabel, type GameSessionActivity } from "@private-voice/shared";
 import { useState } from "react";
 
 import { useVisibleInterval } from "../../hooks/useVisualVisibility";
@@ -42,8 +42,7 @@ export function GameMonitorContent({
     startedAt === undefined ? undefined : 1000,
   );
   const minutes = minutesPlayed(startedAt);
-  const mode =
-    league?.mode === "排位赛" ? "单双排" : league?.mode === "灵活排位" ? "灵活组排" : league?.mode;
+  const mode = leagueModeLabel(league?.mode);
   const partySize = lobbyParty?.occupied ?? waiting?.partySize;
   const partyCapacity = lobbyParty?.capacity ?? waiting?.partyCapacity;
   const party = partySize && `${partySize}${partyCapacity ? `/${partyCapacity}` : "人"}`;
@@ -73,7 +72,7 @@ export function GameMonitorContent({
       />
       {lobbyParty && <LeagueLobbyMonitor mode={waiting?.mode} party={lobbyParty} />}
       <span className={`scene-game-identity${league ? " scene-game-identity--league" : ""}`}>
-        <span>{mode ?? gameName}</span>
+        {(mode || !league) && <span>{mode ?? gameName}</span>}
         {detail && <span className="scene-game-phase">{detail}</span>}
       </span>
     </span>

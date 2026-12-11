@@ -26,15 +26,22 @@ export interface AccountSnapshot {
 export interface AccountLoginRequest {
   identifier: string;
   password: string;
-  /** Persist the encrypted session for the next app launch. Defaults to true. */
+  /** Keep the encrypted session and local sign-in for this account. Defaults to true. */
   rememberMe?: boolean;
 }
 
-/** Encrypted login fallback used only when a persisted session can no longer be refreshed. */
+/** Local sign-in stored encrypted and read only by the desktop main process. */
 export interface AccountRememberedLogin {
   identifier: string;
   password: string;
   /** Last authenticated identity, stored with these encrypted credentials, not local settings. */
+  profile?: AccountProfile;
+}
+
+/** Metadata for the local account picker. Credentials stay in the main process. */
+export interface SavedAccount {
+  id: string;
+  identifier: string;
   profile?: AccountProfile;
 }
 

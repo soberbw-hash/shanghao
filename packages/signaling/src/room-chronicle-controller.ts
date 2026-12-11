@@ -5,6 +5,7 @@ import type {
   ChronicleHistoryMessage,
   ChronicleArchiveRequest,
   ChronicleArchiveMessage,
+  MemberStateMessage,
   SignalEnvelope,
 } from "./protocol";
 import type { WebSocket } from "ws";
@@ -14,6 +15,7 @@ import {
   getShanghaiCalendarDate,
   ROOM_CHRONICLE_PAGE_SIZE,
   ROOM_CHRONICLE_SOLO_GRACE_MS,
+  type GameSessionActivity,
 } from "@private-voice/shared";
 import type { RoomManager } from "./room-manager";
 import { RoomChronicleSessions, type ChronicleEntry } from "./room-chronicle-sessions";
@@ -212,6 +214,7 @@ export class RoomChronicleController {
           date: day.date,
           entries: day.entries.slice(offset, offset + ROOM_CHRONICLE_PAGE_SIZE),
           replace: offset === 0 ? true : undefined,
+          gameMatches: offset === 0 ? day.gameMatches : undefined,
         })
       )
         break;
@@ -242,17 +245,57 @@ export class RoomChronicleController {
       history.send(socket, { ...base, dates, advice, complete: true });
       return;
     }
-    const { entries } = history.store.getChronicleDay(roomId, now, date);
+    const { entries, gameMatches } = history.store.getChronicleDay(roomId, now, date);
     for (let offset = 0; offset < Math.max(1, entries.length); offset += ROOM_CHRONICLE_PAGE_SIZE) {
+      const complete = offset + ROOM_CHRONICLE_PAGE_SIZE >= entries.length;
       if (
         !history.send(socket, {
           ...base,
-          day: { date, entries: entries.slice(offset, offset + ROOM_CHRONICLE_PAGE_SIZE) },
-          complete: offset + ROOM_CHRONICLE_PAGE_SIZE >= entries.length,
+          day: {
+            date,
+            entries: entries.slice(offset, offset + ROOM_CHRONICLE_PAGE_SIZE),
+            ...(complete && gameMatches ? { gameMatches } : {}),
+          },
+          complete,
         })
       )
         break;
     }
+  }
+
+  recordMatch(
+    message: MemberStateMessage,
+    session: GameSessionActivity,
+    identity: string,
+    nickname: string,
+    now: number,
+  ): void {
+    const history = this.history;
+    const { roomId, gameMatchKey, gameMatchResult } = message;
+    if (
+      !history ||
+      isTemporaryRoomSessionId(roomId) ||
+      !history.store.recordLeagueMatch(
+        roomId,
+        identity,
+        nickname,
+        session,
+        gameMatchKey,
+        now,
+        gameMatchResult,
+      )
+    )
+      return;
+    const { date, gameMatches } = history.store.getChronicleDay(roomId, now);
+    if (!gameMatches) return;
+    for (const peer of history.rooms.getRoom(roomId)?.peers.listConnectedPeers() ?? [])
+      history.send(peer.socket, {
+        type: "chronicle_history",
+        roomId,
+        date,
+        entries: [],
+        gameMatches,
+      });
   }
 
   private broadcastChronicleEntries(roomId: string, stories: ChronicleEntry[]): void {

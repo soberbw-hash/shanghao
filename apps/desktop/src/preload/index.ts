@@ -7,6 +7,13 @@ import { backgroundAudioApi } from "./background-audio";
 import { IPC_CHANNELS, type DesktopApi } from "@private-voice/shared";
 
 const desktopApi: DesktopApi = {
+  toolbox: {
+    status: (id) => ipcRenderer.invoke(IPC_CHANNELS.toolbox.status, id),
+    install: (id) => ipcRenderer.invoke(IPC_CHANNELS.toolbox.install, id),
+    open: (id, theme) => ipcRenderer.invoke(IPC_CHANNELS.toolbox.open, id, theme),
+    update: (id) => ipcRenderer.invoke(IPC_CHANNELS.toolbox.update, id),
+    uninstall: (id) => ipcRenderer.invoke(IPC_CHANNELS.toolbox.uninstall, id),
+  },
   chronicleArchive: {
     export: (roomId, destination, day) =>
       ipcRenderer.invoke(IPC_CHANNELS.chronicleArchive.export, roomId, destination, day),
@@ -318,7 +325,10 @@ const desktopApi: DesktopApi = {
   },
   account: {
     getSnapshot: () => ipcRenderer.invoke(IPC_CHANNELS.account.getSnapshot),
-    getRememberedLogin: () => ipcRenderer.invoke(IPC_CHANNELS.account.getRememberedLogin),
+    listSavedAccounts: () => ipcRenderer.invoke(IPC_CHANNELS.account.listSavedAccounts),
+    loginSavedAccount: (id, rememberMe) =>
+      ipcRenderer.invoke(IPC_CHANNELS.account.loginSavedAccount, id, rememberMe),
+    forgetSavedAccount: (id) => ipcRenderer.invoke(IPC_CHANNELS.account.forgetSavedAccount, id),
     configureCloudBase: (config) =>
       ipcRenderer.invoke(IPC_CHANNELS.account.configureCloudBase, config),
     login: (request) => ipcRenderer.invoke(IPC_CHANNELS.account.login, request),

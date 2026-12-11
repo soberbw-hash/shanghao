@@ -3,18 +3,32 @@
   padding: 22px;
 }
 
-.personal-almanac-dialog:not(.account-profile-dialog) {
-  --dialog-card-fill: linear-gradient(145deg, #fff7e9, #f3e2cb);
-  --dialog-border: #d1ad87;
-  --dialog-text: #5c4032;
-  --dialog-muted: #795c49;
-  --dialog-raised: #fff6e9;
-  --dialog-selected: #f2dfc9;
+.personal-almanac-dialog.app-dialog-card:not(.account-profile-dialog) {
+  --dialog-card-fill: linear-gradient(
+    145deg,
+    light-dark(#fff7e9, #342722),
+    light-dark(#f3e2cb, #2b211e)
+  );
+  --almanac-form-field: light-dark(#fffcf6, #48372f);
+  --almanac-form-border: light-dark(#d1ad87, #866653);
+  --almanac-form-heading: light-dark(#754230, #f5ccaf);
+  --almanac-form-muted: light-dark(#795c49, #d8bbab);
+  --almanac-form-error: light-dark(#953f34, #ffbeb3);
+  border-color: var(--almanac-form-border);
+  color: light-dark(#5c4032, #f7eade);
+}
+
+.personal-almanac-dialog:not(.account-profile-dialog) .personal-almanac-close {
+  --dialog-border: var(--almanac-form-border);
+  --dialog-muted: var(--almanac-form-heading);
+  --dialog-text: var(--almanac-form-heading);
+  --dialog-raised: var(--almanac-form-field);
+  --dialog-selected: light-dark(#f2dfc9, #594135);
 }
 
 .personal-almanac-dialog h2 {
   margin: 0 48px 8px 0;
-  color: #754230;
+  color: var(--almanac-form-heading, #754230);
   font:
     700 23px/1.3 "Noto Serif SC",
     SimSun,
@@ -31,6 +45,14 @@
 
 .personal-almanac-dialog > [role="alert"] {
   margin-top: 9px;
+}
+
+.personal-almanac-dialog > p {
+  color: var(--almanac-form-muted, inherit);
+}
+
+.personal-almanac-dialog [role="alert"] {
+  color: var(--almanac-form-error, var(--dialog-error));
 }
 
 .personal-almanac-copy {
@@ -101,10 +123,10 @@
   min-width: 0;
   min-height: 34px;
   padding: 4px 8px;
-  border: 1px solid #9f8b776e;
+  border: 1px solid var(--almanac-form-border, #9f8b776e);
   border-radius: 8px;
   color: inherit;
-  background: #fffcf6aa;
+  background: var(--almanac-form-field, #fffcf6aa);
   font-size: 13px;
 }
 
@@ -112,6 +134,11 @@
   width: fit-content;
   min-height: 30px;
   cursor: pointer;
+}
+
+.personal-almanac-dialog:not(.account-profile-dialog) .personal-almanac-fields input::placeholder {
+  color: var(--almanac-form-muted);
+  opacity: 1;
 }
 
 .personal-almanac-button.is-primary {
@@ -171,10 +198,6 @@
 .personal-almanac-text-button:disabled {
   opacity: 0.55;
   cursor: default;
-}
-
-.personal-almanac-ticket-heading .personal-almanac-text-button + .personal-almanac-copy {
-  margin-left: 0;
 }
 
 .personal-almanac-ticket-numbers {

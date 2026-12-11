@@ -35,7 +35,11 @@ const harness = (apply: () => Promise<boolean>) => {
   runInNewContext(source, {
     exports: module.exports,
     require: (id: string) => {
-      if (id === "react") return { useRef: (current: boolean) => ({ current }) };
+      if (id === "react")
+        return {
+          useRef: (current: boolean) => ({ current }),
+          useState: (current: boolean) => [current, () => undefined],
+        };
       if (id === "../../store/settingsStore") return { useSettingsStore: store };
       if (id === "./microphoneSettingsTransaction") return { applyMicrophoneProcessingPatch };
       throw new Error(`Unexpected dependency: ${id}`);

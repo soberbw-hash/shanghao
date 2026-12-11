@@ -9,6 +9,7 @@ import { Button } from "../base/Button";
 import { AnimatedControlIcon } from "../icons/AnimatedControlIcon";
 import { PrivateRoomIcon } from "../room/PrivateRoomIcon";
 import { TemporaryRoomControls } from "../room/TemporaryRoomControls";
+import { ToolboxButton } from "../toolbox/ToolboxButton";
 import {
   clearGlassPointerHighlight,
   refreshGlassPointerHighlightBounds,
@@ -202,6 +203,7 @@ export const TopStatusBar = ({
           </Button>
         </div>
         <div className="topbar-actions topbar-utility-actions" aria-label="房间工具">
+          <ToolboxButton className="topbar-action" />
           <Button
             variant="ghost"
             data-icon-motion="settings"

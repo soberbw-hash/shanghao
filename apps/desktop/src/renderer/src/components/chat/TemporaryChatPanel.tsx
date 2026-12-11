@@ -121,7 +121,6 @@ export const TemporaryChatPanel = ({
   const [isSendingImage, setIsSendingImage] = useState(false);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const [previewMessageId, setPreviewMessageId] = useState<string | null>(null);
-  const [previewDirection, setPreviewDirection] = useState<-1 | 0 | 1>(0);
   const previewOriginElements = useRef(new Map<string, HTMLButtonElement>());
   const [avatarPreview, setAvatarPreview] = useState<{
     dataUrl: string;
@@ -422,7 +421,6 @@ export const TemporaryChatPanel = ({
   );
 
   const openPreview = useCallback((messageId: string) => {
-    setPreviewDirection(0);
     setPreviewMessageId(messageId);
   }, []);
   const previewItems = useMemo(
@@ -446,7 +444,6 @@ export const TemporaryChatPanel = ({
   const showPreviewImage = useCallback(
     (offset: -1 | 1) => {
       if (previewItems.length < 2) return;
-      setPreviewDirection(offset);
       setPreviewMessageId((current) => {
         const currentIndex = previewItems.findIndex((item) => item.messageId === current);
         if (currentIndex < 0) return current;
@@ -615,7 +612,6 @@ export const TemporaryChatPanel = ({
           image={previewItem.image}
           index={previewIndex}
           total={previewItems.length}
-          direction={previewDirection}
           originElement={previewOriginElements.current.get(previewItem.messageId) ?? null}
           reduceMotion={shouldReduceMotion}
           onNavigate={showPreviewImage}

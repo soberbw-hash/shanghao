@@ -7,6 +7,7 @@ import test from "node:test";
 import { DailyRoomReportStore } from "../../../packages/signaling/src/daily-room-report-store";
 
 import { DailyRoomCommentaryService } from "../../../packages/signaling/src/daily-room-commentary-service";
+import { buildChronicleTimeline } from "../src/renderer/src/features/room/roomChronicleTimeline";
 
 const at = (value: string): number => Date.parse(`${value}+08:00`);
 
@@ -90,6 +91,69 @@ test("legacy chronicle recaps remain readable after migrating and compacting the
   assert.equal(reopened.getChronicleDay("main", current, date).entries.length, 70);
   assert.equal(reopened.getHistory("main", current)[0]?.chronicleRecaps?.length, 60);
   assert.deepEqual(reopened.getChronicleDates("side", current), []);
+});
+
+test("Chronicle places confirmed personal outcomes on the correct side of the 04:30 boundary", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "shanghao-chronicle-match-end-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, "daily.json");
+  const store = await DailyRoomReportStore.create(file);
+  const startedAt = at("2026-11-28T04:10:00");
+  const endedAt = at("2026-11-28T04:42:00");
+  const session = { source: "league", phase: "in-game", mode: "大乱斗", startedAt } as const;
+  const key = "a".repeat(64);
+  store.recordLeagueMatch("main", "a", "甲", session, key, startedAt + 5000);
+  store.recordLeagueMatch("main", "b", "乙", session, key, startedAt + 5000);
+  store.recordLeagueMatch("main", "c", "丙", session, key, startedAt + 5000);
+  for (const [id, name, outcome] of [
+    ["a", "甲", "win"],
+    ["b", "乙", "loss"],
+  ] as const) {
+    assert.equal(
+      store.recordLeagueMatch(
+        "main",
+        id,
+        name,
+        { ...session, phase: "post-game" },
+        key,
+        endedAt + 5000,
+        { outcome, endedAt },
+      ),
+      true,
+    );
+  }
+  assert.equal(
+    store.recordLeagueMatch(
+      "main",
+      "c",
+      "丙",
+      { ...session, phase: "post-game" },
+      key,
+      endedAt + 5000,
+      { outcome: "win", endedAt: endedAt + 60_000 },
+    ),
+    false,
+  );
+  await store.flush();
+  const restored = await DailyRoomReportStore.create(file);
+  assert.deepEqual(restored.getChronicleDates("main", endedAt), [
+    { date: "2026-11-28", count: 0 },
+    { date: "2026-11-27", count: 0 },
+  ]);
+  const previous = restored.getChronicleDay("main", endedAt, "2026-11-27");
+  const today = restored.getChronicleDay("main", endedAt);
+  assert.deepEqual(
+    buildChronicleTimeline([], previous.gameMatches ?? [], new Map(), previous.date).map(
+      (row) => row.at,
+    ),
+    [startedAt],
+  );
+  const timeline = buildChronicleTimeline([], today.gameMatches ?? [], new Map(), today.date);
+  assert.equal(timeline.length, 2);
+  assert.ok(timeline.every((row) => row.at === endedAt));
+  assert.match(timeline[0]!.text, /^甲 赢下/);
+  assert.match(timeline[1]!.text, /^乙 输掉/);
+  assert.deepEqual(restored.getChronicleDates("side", endedAt), []);
 });
 
 test("the room game library survives daily pruning, midnight, and a server restart", async (t) => {

@@ -117,6 +117,14 @@ test("queue types fill missing queue IDs and custom or practice evidence stays d
   };
   assert.equal(resolveLeagueActivity({ phase: "Lobby", lobby })?.mode, "排位赛");
   assert.equal(
+    resolveLeagueActivity({ phase: "Lobby", session: { gameData: { queue: { id: 420 } } } })?.mode,
+    "排位赛",
+  );
+  assert.equal(
+    resolveLeagueActivity({ phase: "Lobby", lobby: { members: [{}], queue: { id: "440" } } })?.mode,
+    "灵活排位",
+  );
+  assert.equal(
     resolveLeagueActivity({
       phase: "InProgress",
       session: {
@@ -135,6 +143,50 @@ test("queue types fill missing queue IDs and custom or practice evidence stays d
     "训练模式",
   );
   assert.equal(resolveLeagueActivity({ phase: "None", lobby: { members: [] } })?.phase, "client");
+});
+
+test("the same League match keeps context and records an explicit result without mislabeling the next match", () => {
+  const session = { gameData: { gameId: 12900, platformId: "HN1", queueId: 420 } };
+  const playing = resolveLeagueActivity(
+    { phase: "InProgress", session, live: { gameTime: 1195 } },
+    undefined,
+    now - 5000,
+  )!;
+  const finished = resolveLeagueActivity(
+    {
+      phase: "InProgress",
+      live: { gameTime: 1200 },
+      events: { Events: [{ EventName: "GameEnd", EventTime: 1200, Result: "Win" }] },
+    },
+    playing,
+    now,
+  );
+  assert.equal(finished?.mode, "排位赛");
+  assert.equal(finished?.matchKey, playing.matchKey);
+  assert.deepEqual(finished?.matchResult, { outcome: "win", endedAt: now });
+
+  const endStats = { gameId: 12900, gameLength: 1200, localPlayer: { stats: { WIN: 0 } } };
+  const resultFromClient = (gameId: number) =>
+    resolveLeagueActivity(
+      { phase: "EndOfGame", session, endStats: { ...endStats, gameId } },
+      playing,
+      now + 5000,
+    )?.matchResult;
+  assert.deepEqual(resultFromClient(12900), { outcome: "loss", endedAt: now });
+  assert.equal(resultFromClient(12899), undefined);
+  assert.equal(resolveLeagueActivity({ phase: "Lobby" }, finished, now)?.matchResult, undefined);
+  assert.equal(
+    resolveLeagueActivity(
+      {
+        phase: "GameStart",
+        session: { gameData: { gameId: 12901, platformId: "HN1" } },
+        live: { gameTime: 0 },
+      },
+      finished,
+      now + 60_000,
+    )?.mode,
+    undefined,
+  );
 });
 
 test("phase transitions do not preserve the last match clock; small clock jitter is coalesced", () => {
@@ -274,11 +326,17 @@ test("speaking and mute patches keep rich presence while explicit null clears it
   coordinator.update(false, "gaming", "gameDesk1", "英雄联盟", undefined, undefined, false, {
     ...session,
     matchKey: "a".repeat(64),
+    matchResult: { outcome: "win", endedAt: now },
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(sent[0]?.gameSession, session);
   assert.equal(sent[0]?.gameMatchKey, "a".repeat(64));
   assert.equal(isSignalEnvelope(sent[0]), true);
+  assert.deepEqual(sent[0]?.gameMatchResult, { outcome: "win", endedAt: now });
+  assert.equal(
+    isSignalEnvelope({ ...sent[0], gameMatchResult: { outcome: "unknown", endedAt: now } }),
+    false,
+  );
   assert.equal(isSignalEnvelope({ ...sent[0], gameMatchKey: "raw-id" }), false);
   assert.deepEqual(
     coordinator.enrichPartialMessage({

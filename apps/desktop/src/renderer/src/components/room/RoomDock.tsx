@@ -33,6 +33,7 @@ export type RoomDockSettings = Pick<
   | "preferredInputDeviceId"
   | "microphoneSendVolume"
   | "isNoiseSuppressionEnabled"
+  | "noiseSuppressionStrength"
   | "isEchoCancellationEnabled"
   | "isVoiceEnhancementEnabled"
   | "isAutoGainControlEnabled"
@@ -72,6 +73,9 @@ interface RoomDockProps {
   onMicrophoneVolumePreview: (volume: number) => void;
   onMicrophoneVolumeCommit: (volume: number) => void;
   onNoiseSuppressionChange: () => void;
+  onNoiseSuppressionStrengthChange: (
+    strength: NonNullable<AppSettings["noiseSuppressionStrength"]>,
+  ) => void;
   onEchoCancellationChange: (value: boolean) => void;
   onVoiceEnhancementChange: (value: boolean) => void;
   onAutoGainChange: (value: boolean) => void;
@@ -118,6 +122,7 @@ export const RoomDock = ({
   onMicrophoneVolumePreview,
   onMicrophoneVolumeCommit,
   onNoiseSuppressionChange,
+  onNoiseSuppressionStrengthChange,
   onEchoCancellationChange,
   onVoiceEnhancementChange,
   onAutoGainChange,
@@ -231,6 +236,8 @@ export const RoomDock = ({
               onVolumePreview={onMicrophoneVolumePreview}
               onVolumeCommit={onMicrophoneVolumeCommit}
               noiseSuppressionEnabled={settings.isNoiseSuppressionEnabled}
+              noiseSuppressionStrength={settings.noiseSuppressionStrength ?? "auto"}
+              onNoiseSuppressionStrengthChange={onNoiseSuppressionStrengthChange}
               isNoiseSuppressionSwitching={isNoiseSuppressionSwitching}
               onNoiseSuppressionChange={onNoiseSuppressionChange}
               echoCancellationEnabled={settings.isEchoCancellationEnabled}
@@ -274,8 +281,8 @@ export const RoomDock = ({
               "audio-control-trigger voice-segmented-arrow",
               activeAudioPanel === "speaker" && "is-active",
             )}
-            title="扬声器设备、好友响度平衡与总音量"
-            aria-label="打开扬声器设备、好友响度平衡与总音量"
+            title="扬声器设备与音量设置"
+            aria-label="打开扬声器设置"
             aria-expanded={activeAudioPanel === "speaker"}
             onPointerEnter={() => prewarmAudioPanel("speaker")}
             onFocus={() => prewarmAudioPanel("speaker")}

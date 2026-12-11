@@ -1,4 +1,11 @@
 export const IPC_CHANNELS = {
+  toolbox: {
+    status: "toolbox:status",
+    install: "toolbox:install",
+    open: "toolbox:open",
+    update: "toolbox:update",
+    uninstall: "toolbox:uninstall",
+  },
   backgroundAudio: {
     pulse: "background-audio:pulse",
     configure: "background-audio:configure",
@@ -228,7 +235,9 @@ export const IPC_CHANNELS = {
   },
   account: {
     getSnapshot: "account:get-snapshot",
-    getRememberedLogin: "account:get-remembered-login",
+    listSavedAccounts: "account:list-saved-accounts",
+    loginSavedAccount: "account:login-saved-account",
+    forgetSavedAccount: "account:forget-saved-account",
     configureCloudBase: "account:configure-cloudbase",
     login: "account:login",
     register: "account:register",

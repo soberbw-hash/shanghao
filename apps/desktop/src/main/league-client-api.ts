@@ -130,6 +130,8 @@ type Endpoint =
   | "/lol-gameflow/v1/gameflow-phase"
   | "/lol-gameflow/v1/session"
   | "/lol-lobby/v2/lobby"
+  | "/lol-end-of-game/v1/eog-stats-block"
+  | "/liveclientdata/eventdata"
   | "/liveclientdata/gamestats"
   | "/liveclientdata/activeplayername"
   | "/liveclientdata/playerlist";
@@ -144,6 +146,8 @@ export function readLeagueEndpoint(
       "/lol-gameflow/v1/gameflow-phase",
       "/lol-gameflow/v1/session",
       "/lol-lobby/v2/lobby",
+      "/lol-end-of-game/v1/eog-stats-block",
+      "/liveclientdata/eventdata",
       "/liveclientdata/gamestats",
       "/liveclientdata/activeplayername",
       "/liveclientdata/playerlist",

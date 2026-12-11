@@ -10,6 +10,8 @@ test("music picker excludes browsers, games and chat even when their window titl
     "Spotify.exe",
     "Kugou.exe",
     "Soda Music.exe",
+    "Microsoft.Media.Player.exe",
+    "wmplayer.exe",
     "chrome.exe",
     "QQ.exe",
     "League of Legends.exe",
@@ -30,7 +32,7 @@ test("music picker excludes browsers, games and chat even when their window titl
   try {
     assert.deepEqual(
       (await service.listSources()).sources.map((source) => source.processName),
-      processNames.slice(0, 6),
+      processNames.slice(0, 8),
     );
   } finally {
     await service.close();

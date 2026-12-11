@@ -15,6 +15,7 @@ import {
   type LocalChronicleEntry,
   type RoomChronicleDay,
 } from "@private-voice/shared";
+import { readChronicleGameMatches } from "./roomChronicleTimeline";
 
 export type ChronicleAudioPart = Omit<ChronicleAudioMessage, "type" | "roomId" | "peerId">;
 export type RoomChronicleViewState = ChronicleStateMessage & {
@@ -132,7 +133,10 @@ export class RoomChronicleClient {
     ]
       .sort((a, b) => a.at - b.at)
       .slice(-MAX_DAILY_CHRONICLE_ENTRIES);
-    this.day = { date: message.date, entries };
+    const gameMatches =
+      readChronicleGameMatches(message.gameMatches) ??
+      (this.day?.date === message.date && !message.replace ? this.day.gameMatches : undefined);
+    this.day = { date: message.date, entries, ...(gameMatches ? { gameMatches } : {}) };
     this.changed?.({
       type: "chronicle_state",
       roomId: this.roomId,
@@ -221,10 +225,16 @@ export class RoomChronicleClient {
     clearTimeout(request.timer);
     this.archiveRequests.delete(message.requestId);
     if (message.error) return request.reject(new Error(message.error));
-    if (request.date)
+    if (request.date) {
+      const gameMatches = readChronicleGameMatches(message.day?.gameMatches);
       return request.resolve({
-        day: { date: request.date, entries: [...request.entries.values()] },
+        day: {
+          date: request.date,
+          entries: [...request.entries.values()],
+          ...(gameMatches ? { gameMatches } : {}),
+        },
       });
+    }
     const dates = Array.isArray(message.dates)
       ? message.dates
           .slice(0, ROOM_CHRONICLE_RETENTION_DAYS)
@@ -233,7 +243,7 @@ export class RoomChronicleClient {
               entry &&
               isDate(entry.date) &&
               Number.isSafeInteger(entry.count) &&
-              entry.count > 0 &&
+              entry.count >= 0 &&
               entry.count <= MAX_DAILY_CHRONICLE_ENTRIES,
           )
       : [];

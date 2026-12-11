@@ -7,7 +7,6 @@ import type {
   AccountAvatarUpdateRequest,
   CloudBaseClientConfig,
   AccountLoginRequest,
-  AccountRememberedLogin,
   AccountPasswordResetRequest,
   AccountProfile,
   AccountProfileUpdateRequest,
@@ -16,6 +15,7 @@ import type {
   PersonalAlmanacRequest,
   PersonalAlmanacState,
   RendererLogPayload,
+  SavedAccount,
 } from "@private-voice/shared";
 
 import { AccountSessionStore, type PersistedAccountSession } from "./account-session-store";
@@ -112,6 +112,7 @@ const toPersistedSession = (session: Session): PersistedAccountSession => ({
   expiresAt: session.expires_at ?? Math.floor(Date.now() / 1_000) + session.expires_in,
   tokenType: session.token_type,
   provider: "supabase",
+  userId: session.user?.id,
 });
 
 const isUsableSession = (value: unknown): value is Session => {
@@ -174,8 +175,9 @@ export class AccountDesktopService extends EventEmitter {
   private cloudbase?: CloudBaseAccountClient;
   private cloudbaseNeedsRestore = false;
   private localCloudbaseConfig?: CloudBaseClientConfig;
+  private cloudbaseEnvId?: string;
   private accountProvider: "supabase" | "cloudbase" = "supabase";
-  /** Session persistence is opt-out from the login form, never password persistence. */
+  /** The login form can opt out of keeping this session and its saved login. */
   private rememberSession = true;
   private readonly rememberedRecovery = new RememberedAccountRecovery();
   private supabaseUrl?: string;
@@ -325,6 +327,7 @@ export class AccountDesktopService extends EventEmitter {
     });
     this.cloudbaseNeedsRestore = this.session?.provider === "cloudbase";
     this.localCloudbaseConfig = localConfig;
+    this.cloudbaseEnvId = envId;
     this.updateSnapshot({ ...this.snapshot, configured: true });
 
     // The main process may have deferred session hydration until this local
@@ -402,12 +405,40 @@ export class AccountDesktopService extends EventEmitter {
     }
   }
 
-  async getRememberedLogin(): Promise<AccountRememberedLogin | undefined> {
-    return this.sessionStore.readRememberedLogin();
+  async listSavedAccounts(): Promise<SavedAccount[]> {
+    const scope = this.savedAccountScope();
+    return (await this.sessionStore.readRememberedLogins())
+      .filter((login) => !login.scope || login.scope === scope)
+      .map(({ id, identifier, profile }) => ({ id, identifier, profile }));
   }
 
-  async login(input: AccountLoginRequest): Promise<AccountSnapshot> {
+  async loginSavedAccount(id: string, rememberMe: boolean): Promise<AccountSnapshot> {
+    const generation = this.authGeneration;
+    const scope = this.savedAccountScope();
+    const login = (await this.sessionStore.readRememberedLogins()).find(
+      (item) => item.id === id && (!item.scope || item.scope === scope),
+    );
+    if (
+      !login ||
+      !this.snapshot.configured ||
+      this.snapshot.status === "signed_in" ||
+      generation !== this.authGeneration ||
+      scope !== this.savedAccountScope()
+    )
+      throw new AccountDesktopError("account_saved_login_unavailable");
+    return this.login(
+      { identifier: login.identifier, password: login.password, rememberMe },
+      login.profile?.userId,
+    );
+  }
+
+  async forgetSavedAccount(id: string): Promise<void> {
+    await this.sessionStore.removeRememberedLogin(id, this.savedAccountScope());
+  }
+
+  async login(input: AccountLoginRequest, expectedUserId?: string): Promise<AccountSnapshot> {
     this.authGeneration++;
+    const generation = this.authGeneration;
     await this.cancelSessionRecovery();
     this.rememberSession = input.rememberMe !== false;
     const identifier =
@@ -419,7 +450,12 @@ export class AccountDesktopService extends EventEmitter {
     }
     if (this.accountProvider === "cloudbase") {
       const result = await this.requireCloudBase().login(identifier, input.password);
-      await this.acceptSession(result.session);
+      if (
+        generation !== this.authGeneration ||
+        (expectedUserId && result.profile.userId !== expectedUserId)
+      )
+        throw new AccountDesktopError("account_session_expired");
+      await this.acceptSession({ ...result.session, userId: result.profile.userId });
       const profile = await this.request<{ profile: AccountProfile }>(
         "/api/account/me",
         { method: "GET" },
@@ -431,6 +467,11 @@ export class AccountDesktopService extends EventEmitter {
           return result.profile;
         },
       );
+      if (generation !== this.authGeneration)
+        throw new AccountDesktopError("account_session_expired");
+      await this.persistRememberedLogin(identifier, input.password, profile);
+      if (generation !== this.authGeneration)
+        throw new AccountDesktopError("account_session_expired");
       this.updateSnapshot({
         status: "signed_in",
         configured: true,
@@ -438,7 +479,6 @@ export class AccountDesktopService extends EventEmitter {
         developmentConnection: this.developmentConnection,
         profile,
       });
-      await this.persistRememberedLogin(identifier, input.password);
       await this.log("info", "account login completed", { userId: result.profile.userId });
       return this.getSnapshot();
     }
@@ -459,8 +499,16 @@ export class AccountDesktopService extends EventEmitter {
       if (error instanceof AccountDesktopError) throw error;
       throw new AccountDesktopError("account_network_error", { cause: error });
     }
+    if (
+      generation !== this.authGeneration ||
+      (expectedUserId && session.user?.id !== expectedUserId)
+    )
+      throw new AccountDesktopError("account_session_expired");
     await this.acceptSession(toPersistedSession(session));
     const result = await this.ensureFreshSession(true);
+    await this.persistRememberedLogin(identifier, input.password, result.profile);
+    if (generation !== this.authGeneration)
+      throw new AccountDesktopError("account_session_expired");
     this.updateSnapshot({
       status: "signed_in",
       configured: true,
@@ -468,7 +516,6 @@ export class AccountDesktopService extends EventEmitter {
       developmentConnection: this.developmentConnection,
       profile: result.profile,
     });
-    await this.persistRememberedLogin(identifier, input.password);
     await this.log("info", "account login completed", { userId: result.profile.userId });
     return this.getSnapshot();
   }
@@ -499,7 +546,7 @@ export class AccountDesktopService extends EventEmitter {
         password: input.password,
         displayName,
       });
-      await this.acceptSession(result.session);
+      await this.acceptSession({ ...result.session, userId: result.profile.userId });
       const profile = (
         await this.request<{ profile: AccountProfile }>(
           "/api/account/avatar",
@@ -510,6 +557,7 @@ export class AccountDesktopService extends EventEmitter {
           true,
         )
       ).profile;
+      await this.persistRememberedLogin(result.profile.username, input.password, profile);
       this.updateSnapshot({
         status: "signed_in",
         configured: true,
@@ -517,7 +565,6 @@ export class AccountDesktopService extends EventEmitter {
         developmentConnection: this.developmentConnection,
         profile,
       });
-      await this.persistRememberedLogin(username, input.password);
       await this.log("info", "account registration completed", {
         userId: result.profile.userId,
         verificationRequired: false,
@@ -550,7 +597,7 @@ export class AccountDesktopService extends EventEmitter {
       throw new AccountDesktopError("account_network_error", { cause: error });
     }
     if (data.session) {
-      await this.acceptSession(toPersistedSession(data.session));
+      await this.acceptSession({ ...toPersistedSession(data.session), userId });
       let profile = (await this.ensureFreshSession(true)).profile;
       if (input.accountAvatarPresetId) {
         profile = await this.authorizedProfileRequest("/api/account/avatar", {
@@ -558,6 +605,7 @@ export class AccountDesktopService extends EventEmitter {
           body: JSON.stringify({ accountAvatarPresetId: input.accountAvatarPresetId }),
         });
       }
+      await this.persistRememberedLogin(email, input.password, profile);
       this.updateSnapshot({
         status: "signed_in",
         configured: true,
@@ -565,7 +613,6 @@ export class AccountDesktopService extends EventEmitter {
         developmentConnection: this.developmentConnection,
         profile,
       });
-      await this.persistRememberedLogin(username, input.password);
     } else {
       this.updateSnapshot({
         status: "verification_required",
@@ -768,7 +815,6 @@ export class AccountDesktopService extends EventEmitter {
       }
     }
     await this.clearSession();
-    await this.sessionStore.clearRememberedLogin();
     this.updateSnapshot({
       status: "signed_out",
       configured: this.snapshot.configured,
@@ -883,7 +929,7 @@ export class AccountDesktopService extends EventEmitter {
     };
     const accept = async (next: PersistedAccountSession) => {
       assertCurrent();
-      const persisted = this.acceptSession(next);
+      const persisted = this.acceptSession({ ...next, userId: next.userId ?? owner.userId });
       owner = this.session!;
       await persisted;
       assertCurrent();
@@ -945,29 +991,34 @@ export class AccountDesktopService extends EventEmitter {
         this.scheduleRefresh();
         return { profile, session: this.session };
       } catch (error) {
+        const userId =
+          owner.userId ??
+          (this.snapshot.status === "signed_in" ? this.snapshot.profile?.userId : undefined);
         if (
           error instanceof AccountDesktopError &&
           error.code === "account_session_expired" &&
           this.rememberSession &&
-          this.snapshot.status === "signed_in" &&
-          this.snapshot.profile &&
+          userId &&
           typeof this.sessionStore.readRememberedLogin === "function"
         ) {
           assertCurrent();
           const recovered = await this.rememberedRecovery.recover(
             `${generation}:${server}`,
-            this.snapshot.profile.userId,
+            userId,
             {
               current: () =>
                 generation === this.authGeneration &&
                 owner === this.session &&
                 server === this.getRelayServerUrl(),
-              read: () => this.sessionStore.readRememberedLogin(),
+              read: () =>
+                this.sessionStore
+                  .readRememberedLogin(userId, this.savedAccountScope())
+                  .catch(() => undefined),
               login: (identifier, password) => this.requireCloudBase().login(identifier, password),
             },
           );
           if (recovered) {
-            await accept(recovered.session);
+            await accept({ ...recovered.session, userId });
             this.updateSnapshot({
               ...this.snapshot,
               profile: recovered.profile,
@@ -1019,7 +1070,7 @@ export class AccountDesktopService extends EventEmitter {
   }
 
   private async acceptSession(
-    session: AccountApiSession,
+    session: PersistedAccountSession,
     shouldPersist = this.rememberSession,
   ): Promise<void> {
     this.session = { ...session };
@@ -1116,29 +1167,31 @@ export class AccountDesktopService extends EventEmitter {
     this.recoveryAttempts = 0;
   }
 
-  private async persistRememberedLogin(identifier: string, password: string): Promise<void> {
-    if (!this.rememberSession) {
-      await this.sessionStore.clearRememberedLogin();
-      return;
+  private savedAccountScope(): string | undefined {
+    return this.accountProvider === "cloudbase"
+      ? this.cloudbaseEnvId && `cloudbase:${this.cloudbaseEnvId}`
+      : this.supabaseUrl && `supabase:${this.supabaseUrl}`;
+  }
+
+  private async persistRememberedLogin(
+    identifier: string,
+    password: string,
+    profile: AccountProfile,
+  ): Promise<void> {
+    const login = { identifier, password, profile };
+    try {
+      if (this.rememberSession)
+        await this.sessionStore.writeRememberedLogin(login, this.savedAccountScope());
+      else await this.sessionStore.removeRememberedAccount(login, this.savedAccountScope());
+    } catch {
+      await this.log("warn", "Saved account update deferred").catch(() => undefined);
     }
-    await this.sessionStore.writeRememberedLogin({
-      identifier,
-      password,
-      profile: this.snapshot.profile,
-    });
   }
 
   private async refreshRememberedProfile(profile: AccountProfile): Promise<void> {
     try {
-      const login = await this.sessionStore.readRememberedLogin();
-      if (
-        !login ||
-        (login.profile && login.profile.userId !== profile.userId) ||
-        this.snapshot.profile?.userId !== profile.userId ||
-        !this.rememberSession
-      )
-        return;
-      await this.sessionStore.writeRememberedLogin({ ...login, profile });
+      if (this.snapshot.profile?.userId !== profile.userId || !this.rememberSession) return;
+      await this.sessionStore.updateRememberedProfile(profile, this.savedAccountScope());
     } catch {
       await this.log("warn", "Remembered account portrait refresh deferred").catch(() => undefined);
     }
@@ -1238,6 +1291,7 @@ export class AccountDesktopService extends EventEmitter {
         process.env.CLOUDBASE_PUBLISHABLE_KEY?.trim() ||
         status.auth?.cloudbasePublishableKey?.trim();
       if (!envId || !publishableKey) return false;
+      this.cloudbaseEnvId = envId;
       try {
         this.cloudbase = new CloudBaseAccountClient(
           {

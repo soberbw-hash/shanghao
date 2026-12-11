@@ -2,6 +2,7 @@ import type { AppSettings } from "@private-voice/shared";
 
 const processingKeys = [
   "isNoiseSuppressionEnabled",
+  "noiseSuppressionStrength",
   "isEchoCancellationEnabled",
   "isAutoGainControlEnabled",
   "isVoiceEnhancementEnabled",
@@ -27,7 +28,8 @@ export const applyMicrophoneProcessingPatch = async (
     const rollback: MicrophoneProcessingPatch = {};
     for (const key of processingKeys) {
       // A later settings change owns its value; only revert this operation.
-      if (patch[key] !== undefined && current[key] === patch[key]) rollback[key] = previous[key];
+      if (patch[key] !== undefined && current[key] === patch[key])
+        Object.assign(rollback, { [key]: previous[key] });
     }
     if (Object.keys(rollback).length) await dependencies.saveSettings(rollback);
   };

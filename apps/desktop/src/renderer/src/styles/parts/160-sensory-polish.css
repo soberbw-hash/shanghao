@@ -66,7 +66,7 @@
     opacity 150ms ease;
 }
 
-.shanghao-switch:active:not(:disabled) {
+.shanghao-switch:active:not(:disabled, [aria-disabled="true"]) {
   scale: 0.96;
 }
 
@@ -75,7 +75,7 @@
   transition-duration: 230ms !important;
 }
 
-.shanghao-switch:active:not(:disabled) .shanghao-switch-thumb {
+.shanghao-switch:active:not(:disabled, [aria-disabled="true"]) .shanghao-switch-thumb {
   scale: 0.9 1.06;
 }
 

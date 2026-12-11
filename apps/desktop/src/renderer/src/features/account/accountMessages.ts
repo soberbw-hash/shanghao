@@ -19,7 +19,8 @@ const messages: Record<string, string> = {
   account_verification_send_failed: "验证码没有发送成功，请稍后重新获取。",
   account_sms_channel_unavailable:
     "CloudBase 短信通道暂不可用，请管理员检查短信服务商、发送模板审核状态和发送额度。",
-  account_verification_challenge_required: "短信服务需要额外的安全验证，请联系管理员处理。",
+  account_email_channel_unavailable: "CloudBase 邮件通道暂不可用，请联系管理员检查邮件配置。",
+  account_verification_challenge_required: "发送验证码前需要额外的安全验证，请联系管理员处理。",
   account_registration_failed: "账号未能创建，请稍后重试；如果已经注册成功，可返回登录。",
   account_login_unavailable: "账号服务暂时不可用，请稍后重试或联系管理员。",
   account_email_invalid: "邮箱格式不正确，请检查邮箱地址。",

@@ -78,6 +78,7 @@ export interface AppSettings {
   /** Opt-in: publish completed summaries to the recording's matching room only. */
   isAiAutoUploadEnabled?: boolean;
   isNoiseSuppressionEnabled: boolean;
+  noiseSuppressionStrength?: "auto" | "low" | "strong";
   isEchoCancellationEnabled: boolean;
   isAutoGainControlEnabled: boolean;
   isVoiceEnhancementEnabled: boolean;
@@ -92,6 +93,7 @@ export interface AppSettings {
   soundVolume: number;
   isSystemNotificationEnabled: boolean;
   isGameDetectionEnabled: boolean;
+  isRiftKitAutoLaunchEnabled?: boolean;
   isDynamicWeatherEnabled: boolean;
   weatherLocationMode: WeatherLocationMode;
   weatherManualCity: string;

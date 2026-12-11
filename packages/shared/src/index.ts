@@ -11,6 +11,7 @@ export * from "./types/account.types";
 export * from "./types/ai.types";
 export * from "./types/diagnostics.types";
 export * from "./types/ipc.types";
+export * from "./types/toolbox.types";
 export * from "./types/recording.types";
 export * from "./types/room.types";
 export * from "./types/private-room.types";

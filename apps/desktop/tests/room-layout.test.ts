@@ -162,8 +162,8 @@ test("room page uses the V5 island, light responses, and voice dock", () => {
   assert.equal(audioPopoverSource.includes('data-audio-setting="voice-enhancement"'), true);
   assert.equal(audioPopoverSource.includes('ariaLabel="切换回声消除"'), true);
   assert.equal(audioPopoverSource.includes('ariaLabel="切换人声增强"'), true);
-  assert.equal(audioPopoverSource.includes("DSP 人声整形"), true);
-  assert.equal(audioPopoverSource.includes("DeepFilterNet3"), true);
+  assert.equal(audioPopoverSource.includes("DSP 人声整形"), false);
+  assert.equal(audioPopoverSource.includes("DeepFilterNet3"), false);
   assert.equal(audioPopoverSource.includes('data-audio-setting="voice-restoration"'), false);
   assert.equal(audioPopoverSource.includes("LavaSR v2"), false);
   assert.equal(source.includes("noise-suppression-button"), false);

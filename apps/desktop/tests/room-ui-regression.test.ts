@@ -614,10 +614,10 @@ test("speaker controls expose friend loudness balance without replacing per-frie
     path.resolve(process.cwd(), "src/renderer/src/components/room/RoomDock.tsx"),
     "utf8",
   );
-  assert.equal(popover.includes("好友响度平衡"), true);
-  assert.equal(popover.includes("逐位好友平滑匹配约 -16 LUFS"), true);
+  assert.equal(popover.includes("统一好友音量"), true);
+  assert.equal(popover.includes("逐位好友平滑匹配约 -16 LUFS"), false);
   assert.equal(dock.includes("settings.isFriendLoudnessBalanceEnabled"), true);
-  assert.equal(dock.includes("打开扬声器设备、好友响度平衡与总音量"), true);
+  assert.equal(dock.includes("打开扬声器设置"), true);
 });
 
 test("abusive, suggestive and family-title nickname variants are rejected", () => {
@@ -715,7 +715,8 @@ test("chat image preview keeps its shared backdrop with a frameless image and si
 
   assert.equal(source.includes('aria-label="查看上一张图片"'), true);
   assert.equal(source.includes('aria-label="查看下一张图片"'), true);
-  assert.equal(source.includes("getSpatialTransform"), true);
+  assert.doesNotMatch(source, /getSpatialTransform|gsap/);
+  assert.match(source, /<DecodedPreview key=\{image.dataUrl\}/);
   assert.match(source, /<AppDialog[\s\S]*onAfterDismiss=\{onClosed\}/);
   assert.doesNotMatch(source, /createPortal|chat-image-preview-backdrop/);
   assert.doesNotMatch(source, /<header>/);

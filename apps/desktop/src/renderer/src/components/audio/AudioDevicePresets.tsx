@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { SlidersHorizontal } from "lucide-react";
 import { selectAudioDeviceSettings } from "@private-voice/shared";
@@ -9,6 +9,7 @@ import {
 import { useAudioStore } from "../../store/audioStore";
 import { useSettingsStore } from "../../store/settingsStore";
 import { AudioPresetCard } from "./AudioPresetCard";
+import { AppDialog } from "../base/AppDialog";
 import { Button } from "../base/Button";
 import { DialogCloseButton } from "../base/DialogCloseButton";
 
@@ -38,14 +39,9 @@ export function AudioDevicePresets({
   const activeSlot = matching.find((preset) => preset.slot === selected)?.slot ?? matching[0]?.slot;
   const [open, setOpen] = useState(false),
     [message, setMessage] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
   const available = typeof window.desktopApi.shortcuts.onAudioDevicePresetTriggered === "function";
   useEffect(() => {
-    if (!open) return;
-    const element = dialog.current;
-    element?.showModal();
-    void useAudioStore.getState().refreshDevices();
-    return () => element?.close();
+    if (open) void useAudioStore.getState().refreshDevices();
   }, [open]);
   const store = async (slot: 0 | 1, name: string, devices: AudioPresetDevices) => {
     setMessage("");
@@ -78,51 +74,35 @@ export function AudioDevicePresets({
   return (
     <>
       {buttonHost === undefined ? trigger : buttonHost ? createPortal(trigger, buttonHost) : null}
-      {open &&
-        createPortal(
-          <dialog
-            ref={dialog}
-            className="audio-presets-dialog"
-            data-audio-control-root
-            aria-label="音频设备配置"
-            onCancel={(event) => {
-              event.preventDefault();
-              setOpen(false);
-            }}
-            onClick={(event) => {
-              if (event.target === event.currentTarget) {
-                const bounds = event.currentTarget.getBoundingClientRect();
-                if (
-                  event.clientX < bounds.left ||
-                  event.clientX > bounds.right ||
-                  event.clientY < bounds.top ||
-                  event.clientY > bounds.bottom
-                )
-                  setOpen(false);
-              }
-            }}
-          >
-            <header>
-              <h2>音频配置</h2>
-              <DialogCloseButton label="关闭音频配置" onClick={() => setOpen(false)} />
-            </header>
-            <div className="audio-preset-grid">
-              {([0, 1] as const).map((slot) => (
-                <AudioPresetCard
-                  key={slot}
-                  slot={slot}
-                  preset={presets.find((preset) => preset.slot === slot)}
-                  active={slot === activeSlot}
-                  busy={busy}
-                  choose={choose}
-                  save={store}
-                />
-              ))}
-            </div>
-            {(error || message) && <p role="status">{error || message}</p>}
-          </dialog>,
-          document.body,
-        )}
+      {createPortal(
+        <AppDialog
+          open={open}
+          onDismiss={() => setOpen(false)}
+          className="audio-presets-dialog"
+          data-audio-control-root
+          aria-label="音频设备配置"
+        >
+          <header>
+            <h2>音频配置</h2>
+            <DialogCloseButton label="关闭音频配置" onClick={() => setOpen(false)} />
+          </header>
+          <div className="audio-preset-grid">
+            {([0, 1] as const).map((slot) => (
+              <AudioPresetCard
+                key={slot}
+                slot={slot}
+                preset={presets.find((preset) => preset.slot === slot)}
+                active={slot === activeSlot}
+                busy={busy}
+                choose={choose}
+                save={store}
+              />
+            ))}
+          </div>
+          {(error || message) && <p role="status">{error || message}</p>}
+        </AppDialog>,
+        document.body,
+      )}
     </>
   );
 }

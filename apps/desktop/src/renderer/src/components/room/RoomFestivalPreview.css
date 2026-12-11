@@ -1,7 +1,16 @@
 .room-date-calendar-face {
+  --calendar-halo-edge: rgb(187 112 32 / 90%);
+  --calendar-halo-light: rgb(255 235 169 / 95%);
+  --calendar-halo-ambient: rgb(255 179 72 / 58%);
   position: absolute;
   inset: 0;
   transform-origin: 50% 19%;
+}
+
+.team-island:has(.room-environment[data-light$="night"]) .room-date-calendar-face {
+  --calendar-halo-edge: rgb(255 216 135 / 98%);
+  --calendar-halo-light: rgb(255 241 198 / 96%);
+  --calendar-halo-ambient: rgb(255 171 62 / 72%);
 }
 
 .room-date-calendar-face:has(.room-date-calendar-halo:not([data-paused]))::before,
@@ -9,13 +18,13 @@
   position: absolute;
   z-index: 1;
   inset: 20% 8% 12%;
-  border: 1px solid rgb(103 182 255 / 68%);
+  border: 2px solid var(--calendar-halo-edge);
   border-radius: 15% / 13%;
   box-shadow:
-    0 0 8px 2px rgb(108 184 255 / 52%),
-    0 0 18px 5px rgb(77 163 255 / 29%),
-    inset 0 0 6px rgb(147 204 255 / 43%);
-  opacity: 0.68;
+    0 0 0 1px var(--calendar-halo-light),
+    0 0 9px 3px var(--calendar-halo-light),
+    0 0 20px 6px var(--calendar-halo-ambient);
+  opacity: 0.94;
   pointer-events: none;
 }
 
@@ -24,7 +33,7 @@
 }
 
 .room-date-calendar-halo {
-  animation: room-date-calendar-ripple 6.4s ease-in-out infinite;
+  animation: room-date-calendar-ripple 4.8s ease-in-out infinite;
 }
 
 .room-date-calendar-halo[data-paused] {
@@ -38,17 +47,17 @@
     transform: scale(1);
     opacity: 0;
   }
-  16% {
+  17% {
     transform: scale(1.12);
-    opacity: 0.86;
+    opacity: 0.94;
   }
-  24% {
-    transform: scale(1.16);
-    opacity: 0.73;
+  28% {
+    transform: scale(1.2);
+    opacity: 0.78;
   }
-  48%,
+  55%,
   99% {
-    transform: scale(1.25);
+    transform: scale(1.32);
     opacity: 0;
   }
 }

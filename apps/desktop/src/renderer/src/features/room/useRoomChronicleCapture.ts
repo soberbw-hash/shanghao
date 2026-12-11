@@ -52,7 +52,7 @@ export function useRoomChronicleCapture(transport?: RoomChronicleClient): string
       useAppStore.getState().pushToast({
         tone: "neutral",
         title: "已参与房间转录",
-        description: "可在纪事里停止提供自己的语音。",
+        description: "房间正在进行云端转录，麦克风静音时不会转录你的声音。",
       });
     }
     const capture = new ChronicleMicrophoneCapture(

@@ -17,6 +17,7 @@ import type {
   DailyRoomRecordingRecap,
   DailyRoomReport,
   GameSessionActivity,
+  LeagueMatchResult,
   RoomGameLibraryPage,
   RoomGameLibraryEntry,
 } from "@private-voice/shared";
@@ -372,10 +373,11 @@ export class DailyRoomReportStore {
     session: GameSessionActivity,
     matchKey: string | undefined,
     now = Date.now(),
-  ): void {
-    if (!isRoomId(roomId)) return;
-    const observation = observeLeagueMatch(identityId, nickname, session, matchKey, now);
-    if (!observation) return;
+    result?: LeagueMatchResult,
+  ): boolean {
+    if (!isRoomId(roomId)) return false;
+    const observation = observeLeagueMatch(identityId, nickname, session, matchKey, now, result);
+    if (!observation) return false;
     const days = ((this.reports.leagueMatches ??= {})[roomId] ??= {});
     const observedDate = getShanghaiDate(observation.startedAt ?? now);
     // Slight clock differences around the room's cutoff must not split a confirmed match.
@@ -385,12 +387,13 @@ export class DailyRoomReportStore {
         (date) => days[date]?.some((entry) => entry.matchKey === observation.matchKey),
       );
     const date = matchingDate || observedDate;
-    if (!upsertGameMatchObservation((days[date] ??= []), observation)) return;
+    if (!upsertGameMatchObservation((days[date] ??= []), observation)) return false;
     this.pruneGameMatches(roomId, getShanghaiDate(now));
     const report = this.getMutableReport(roomId, Date.parse(`${date}T12:00:00+08:00`));
     report.hadActivity = true;
     report.commentary = undefined;
     this.touch(report, now);
+    return true;
   }
 
   private pruneGameMatches(roomId: DailyRoomId, today: string): boolean {
@@ -436,22 +439,35 @@ export class DailyRoomReportStore {
 
   getChronicleDay(roomId: string, now = Date.now(), date = getShanghaiDate(now)): RoomChronicleDay {
     const start = shiftShanghaiDate(getShanghaiDate(now), 1 - ROOM_CHRONICLE_RETENTION_DAYS);
-    const entries =
-      isRoomId(roomId) && date >= start && date <= getShanghaiDate(now)
-        ? [...(this.reports.chronicles?.[roomId]?.[date] ?? [])].sort((a, b) => a.at - b.at)
-        : [];
-    return { date, entries };
+    if (!isRoomId(roomId) || date < start || date > getShanghaiDate(now))
+      return { date, entries: [] };
+    const entries = [...(this.reports.chronicles?.[roomId]?.[date] ?? [])].sort(
+      (a, b) => a.at - b.at,
+    );
+    const gameMatches = [
+      ...this.getGameMatches(roomId, shiftShanghaiDate(date, -1)).filter((match) =>
+        match.results?.some(({ endedAt }) => getShanghaiDate(endedAt) === date),
+      ),
+      ...this.getGameMatches(roomId, date),
+    ].slice(-MAX_MATCH_OBSERVATIONS);
+    return { date, entries, ...(gameMatches.length ? { gameMatches } : {}) };
   }
 
   getChronicleDates(roomId: string, now = Date.now()) {
     const date = getShanghaiDate(now);
     const start = shiftShanghaiDate(date, 1 - ROOM_CHRONICLE_RETENTION_DAYS);
-    const days = isRoomId(roomId) ? this.reports.chronicles?.[roomId] : undefined;
-    return Object.keys(days ?? {})
+    if (!isRoomId(roomId)) return [];
+    const days = this.reports.chronicles?.[roomId] ?? {};
+    const matches = this.reports.leagueMatches?.[roomId] ?? {};
+    const matchDays = Object.entries(matches).flatMap(([day, observations]) => [
+      day,
+      ...observations.flatMap((row) => (row.result ? [getShanghaiDate(row.result.endedAt)] : [])),
+    ]);
+    return [...new Set([...Object.keys(days), ...matchDays])]
       .filter((key) => key >= start && key <= date)
       .sort()
       .reverse()
-      .map((key) => ({ date: key, count: days![key]!.length }));
+      .map((key) => ({ date: key, count: days[key]?.length ?? 0 }));
   }
 
   getChronicleRoomIds(): string[] {

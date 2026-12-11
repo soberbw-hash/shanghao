@@ -16,6 +16,7 @@ import {
   type MemberAvailability,
   type MusicActivity,
   type RoomMember,
+  type ToolboxToolStatus,
   type SceneReaction,
   type WeatherDayPhase,
   type WeatherSceneKind,
@@ -24,7 +25,7 @@ import {
 } from "@private-voice/shared";
 import { TeamIsland } from "../../src/renderer/src/components/room/TeamIsland";
 import { CollectionDialog } from "../../src/renderer/src/components/room/RoomOverlays";
-import { DailyRoomReportModal } from "../../src/renderer/src/components/status/DailyRoomReportModal";
+import { SharedOverlays } from "../../src/renderer/src/pages/SharedOverlays";
 import { AppShell } from "../../src/renderer/src/components/layout/AppShell";
 import { TopStatusBar } from "../../src/renderer/src/components/layout/TopStatusBar";
 import { ToastRegion } from "../../src/renderer/src/components/layout/ToastRegion";
@@ -294,6 +295,7 @@ const messages: ChatMessage[] = [
 ];
 const personalAlmanacFixture = new URLSearchParams(location.search).has("personalAlmanac");
 const dialogFixture = new URLSearchParams(location.search).has("dialogs");
+const recapStabilityFixture = new URLSearchParams(location.search).has("recapStability");
 const scrollEdgesFixture = new URLSearchParams(location.search).has("scrollEdges");
 if (scrollEdgesFixture) {
   for (let i = 0; i < 28; i++) {
@@ -360,8 +362,60 @@ if (personalAlmanacFixture || dialogFixture) {
     setPersonalFixtureAccount("new-account", true),
   );
 }
+let fixtureToolboxStatus: ToolboxToolStatus = {
+  availability: "not-installed",
+  installerVersion: "0.3.0",
+};
+if (new URLSearchParams(location.search).has("toolbox")) {
+  useSettingsStore.setState({
+    settings: { isRiftKitAutoLaunchEnabled: false } as AppSettings,
+    saveSettings: async (partial) => {
+      const settings = { ...useSettingsStore.getState().settings, ...partial } as AppSettings;
+      useSettingsStore.setState({ settings });
+      return settings;
+    },
+  });
+  window.addEventListener("fixture-toolbox-release", () => {
+    fixtureToolboxStatus = {
+      ...fixtureToolboxStatus,
+      update: { phase: "available", latestVersion: "0.6.0" },
+    };
+  });
+}
 Object.defineProperty(window, "desktopApi", {
   value: {
+    toolbox: {
+      status: async () => fixtureToolboxStatus,
+      install: async () => {
+        fixtureToolboxStatus = {
+          ...fixtureToolboxStatus,
+          installation: { phase: "download", percent: 43 },
+        };
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return (fixtureToolboxStatus = {
+          availability: "installed",
+          installerVersion: "0.3.0",
+          installedVersion: "0.3.0",
+          canUninstall: true,
+        });
+      },
+      open: async (_id: string, theme: string) => {
+        document.documentElement.dataset.fixtureToolboxTheme = theme;
+        return (fixtureToolboxStatus = {
+          ...fixtureToolboxStatus,
+          availability: "connected",
+          update: { phase: "available", latestVersion: "0.5.0" },
+        });
+      },
+      update: async () =>
+        (fixtureToolboxStatus = {
+          ...fixtureToolboxStatus,
+          installedVersion: "0.5.0",
+          update: undefined,
+        }),
+      uninstall: async () =>
+        (fixtureToolboxStatus = { availability: "not-installed", installerVersion: "0.5.0" }),
+    },
     account: {
       updateProfile: async (request: AccountProfileUpdateRequest) => {
         const snapshot = useAccountStore.getState().snapshot;
@@ -458,7 +512,19 @@ useRoomStore.getState().setChronicle({
   state: { sessionId: "room-life", participants: ["local", "friend"], entries: [] },
 });
 const archiveToday = getRoomChronicleDate();
-useDailyRoomReportStore.setState({ reports: { main: [report] } });
+useDailyRoomReportStore.setState({
+  reports: { main: [recapStabilityFixture ? { ...report, commentary: undefined } : report] },
+  loaded: { main: true },
+});
+if (recapStabilityFixture) {
+  window.addEventListener("fixture-refresh-room-recap", () => {
+    useRoomStore.getState().setRoom({ connectionState: RoomConnectionState.WaitingSnapshot });
+    useDailyRoomReportStore.setState({ reports: { main: [report] } });
+  });
+  window.addEventListener("fixture-room-ready", () => {
+    useRoomStore.getState().setRoom({ connectionState: RoomConnectionState.Connected });
+  });
+}
 const chronicle: RoomChronicleClient | undefined = new URLSearchParams(location.search).has(
   "almanac",
 )
@@ -508,6 +574,7 @@ const chronicle: RoomChronicleClient | undefined = new URLSearchParams(location.
                 advice: {
                   good: "开打前对一遍麦，「左边有人」四个字都得听全",
                   avoid: "麦里只剩半句话，还得队友猜下半句",
+                  game: "英雄联盟",
                   sourceDate: archiveYesterday,
                 },
               }),
@@ -535,7 +602,39 @@ if (dialogFixture)
         : [{ id: "today", at: Date.now(), text: "今天先检查了语音。" }],
     },
   });
-useAppStore.setState({ currentPage: "room" });
+if (new URLSearchParams(location.search).has("matchTimeline")) {
+  const startedAt = Date.parse(archiveToday + "T05:10:00+08:00");
+  chronicle?.receiveHistory({
+    type: "chronicle_history",
+    roomId: "main",
+    date: archiveToday,
+    entries: [
+      { id: "before-start", at: startedAt - 60_000, text: "等人进房再排。" },
+      { id: "during-match", at: startedAt + 300_000, text: "队友在聊这局的阵容。" },
+    ],
+    gameMatches: [
+      {
+        gameName: "英雄联盟",
+        mode: "排位赛",
+        startedAt,
+        observedAt: startedAt + 1000,
+        participantNicknames: ["我", "朋友"],
+        sameMatch: true,
+        results: [{ nickname: "我", outcome: "win", endedAt: startedAt + 1200_000 }],
+      },
+    ],
+  });
+  chronicle?.receiveHistory({
+    type: "chronicle_history",
+    roomId: "main",
+    date: archiveToday,
+    entries: [{ id: "after-match", at: startedAt + 1210_000, text: "商量下一局玩什么。" }],
+  });
+}
+useAppStore.setState({
+  currentPage: "room",
+  ...(recapStabilityFixture ? { bootstrapPhase: "ready" } : {}),
+});
 
 useWeatherStore.setState({
   refresh: async () => ({
@@ -753,7 +852,6 @@ function Fixture() {
     return () => window.removeEventListener("fixture:seat-cues", showCues);
   }, []);
   const [cabinetOpen, setCabinetOpen] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
   const [gameLibraryOpen, setGameLibraryOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [knocks, setKnocks] = useState<ChatMessage[]>([]);
@@ -993,7 +1091,7 @@ function Fixture() {
           </div>
         </div>
       </main>
-      <ToastRegion />
+      {recapStabilityFixture ? <SharedOverlays /> : <ToastRegion />}
       <CollectionDialog
         isOpen={cabinetOpen}
         reduceMotion
@@ -1016,10 +1114,6 @@ function Fixture() {
               }
             : undefined
         }
-        onOpenReport={() => {
-          setCabinetOpen(false);
-          setReportOpen(true);
-        }}
         onDraftChange={() => undefined}
         onSave={() => undefined}
         onOpenItem={() => undefined}
@@ -1027,13 +1121,6 @@ function Fixture() {
         onRemoveItem={() => undefined}
         onClose={() => setCabinetOpen(false)}
       />
-      {reportOpen && (
-        <DailyRoomReportModal
-          report={report}
-          title="房间回顾"
-          onClose={() => setReportOpen(false)}
-        />
-      )}
       {personalAlmanacFixture || dialogFixture ? (
         <>
           {fixtureAccountSettings ? (

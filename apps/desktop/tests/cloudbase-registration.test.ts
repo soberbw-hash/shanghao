@@ -95,6 +95,7 @@ test("verified signup preserves the chosen username and display name and reads C
     calls.map((call) => call.method),
     ["getVerification", "verify", "signUp"],
   );
+  assert.deepEqual(calls[0]?.input, { phone_number: "+86 13800000000", target: "ANY" });
   assert.deepEqual(calls[2]?.input, {
     phone_number: "+86 13800000000",
     verification_code: registration.verificationCode,

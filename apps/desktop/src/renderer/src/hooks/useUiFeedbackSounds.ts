@@ -84,6 +84,7 @@ export const useUiFeedbackSounds = (enabled = true): void => {
       if (
         !(target instanceof HTMLButtonElement) ||
         target.disabled ||
+        target.closest('[aria-disabled="true"]') ||
         target.dataset.uiSound === "handled"
       )
         return;

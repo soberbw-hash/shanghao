@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence } from "framer-motion";
 import { useShallow } from "zustand/react/shallow";
 import { selectOverlaySettings } from "../features/settings/settingsProjection";
 import {
@@ -47,6 +46,11 @@ export const SharedOverlays = () => {
   const [welcomeQueueReady, setWelcomeQueueReady] = useState(false);
   const roomEntryRef = useRef<string | undefined>(undefined);
   const [roomEntry, setRoomEntry] = useState<{ roomId: string; yesterdayDate: string }>();
+  const recapShownFor = useRef<typeof roomEntry>(undefined);
+  const [presentedRecap, setPresentedRecap] = useState<{
+    entry: NonNullable<typeof roomEntry>;
+    report: DailyRoomReport;
+  }>();
   useEffect(
     () =>
       window.desktopApi.app.onRecordingNotice?.((notice, openImmediately) => {
@@ -102,6 +106,7 @@ export const SharedOverlays = () => {
     if (currentPage !== "room") {
       roomEntryRef.current = undefined;
       setRoomEntry(undefined);
+      setPresentedRecap(undefined);
       return;
     }
     if (roomEntryRef.current === roomId) return;
@@ -126,28 +131,39 @@ export const SharedOverlays = () => {
       roomState === RoomConnectionState.Degraded),
   );
 
+  useEffect(() => {
+    if (!showDailyReport || !roomEntry || !yesterdayReport || recapShownFor.current === roomEntry)
+      return;
+    recapShownFor.current = roomEntry;
+    setPresentedRecap({ entry: roomEntry, report: yesterdayReport });
+  }, [roomEntry, showDailyReport, yesterdayReport]);
+
+  const activeRecap =
+    currentPage === "room" && presentedRecap?.entry === roomEntry && roomEntry?.roomId === roomId
+      ? presentedRecap
+      : undefined;
+
   return (
     <>
       <ToastRegion />
       <VoiceReplayLibraryOverlay />
       {bootstrapPhase === "ready" && !updatePending ? <ReleaseNotesModal /> : null}
-      <AnimatePresence mode="wait">
-        {showDailyReport && yesterdayReport ? (
-          <DailyRoomReportModal
-            key={`${roomId}-${yesterdayDate}`}
-            report={yesterdayReport}
-            roomName={roomName}
-            onClose={() =>
-              void saveSettings({
-                lastDailyRoomReportSeen: {
-                  ...settings?.lastDailyRoomReportSeen,
-                  [roomId]: yesterdayDate,
-                },
-              })
-            }
-          />
-        ) : null}
-      </AnimatePresence>
+      {activeRecap ? (
+        <DailyRoomReportModal
+          key={`${roomId}-${yesterdayDate}`}
+          report={yesterdayReport ?? activeRecap.report}
+          roomName={roomName}
+          onClose={() => {
+            setPresentedRecap(undefined);
+            void saveSettings({
+              lastDailyRoomReportSeen: {
+                ...settings?.lastDailyRoomReportSeen,
+                [roomId]: yesterdayDate,
+              },
+            });
+          }}
+        />
+      ) : null}
       {bootstrapPhase === "ready" ? <UpdateModal /> : null}
       {isSafeMode && bootstrapPhase === "ready" ? (
         <SafeModeBanner

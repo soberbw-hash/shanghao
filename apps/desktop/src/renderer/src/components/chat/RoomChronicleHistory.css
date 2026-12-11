@@ -63,7 +63,6 @@
   align-items: start;
   gap: 12px;
   width: 100%;
-  border-bottom: 1px solid var(--dialog-border);
   padding: 13px 8px;
   text-align: left;
 }
@@ -71,6 +70,7 @@
 .chronicle-history-days button {
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
+  border-bottom: 1px solid var(--dialog-border);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -81,9 +81,45 @@
 }
 
 .chronicle-history-timeline li {
-  grid-template-columns: 4.5em minmax(0, 1fr);
+  --timeline-time-width: 46px;
+  --timeline-point-y: 24px;
+  --timeline-rail-x: calc(8px + var(--timeline-time-width) + 10px);
+  position: relative;
+  grid-template-columns: var(--timeline-time-width) minmax(0, 1fr);
+  column-gap: 25px;
   font-size: 14px;
   line-height: 1.65;
+}
+
+.chronicle-history-timeline li::before,
+.chronicle-history-timeline li::after {
+  position: absolute;
+  inset-inline-start: var(--timeline-rail-x);
+  content: "";
+}
+
+.chronicle-history-timeline li::before {
+  inset-block: 0;
+  width: 1px;
+  background: var(--dialog-border);
+}
+
+.chronicle-history-timeline li:first-child::before {
+  inset-block-start: var(--timeline-point-y);
+}
+
+.chronicle-history-timeline li:last-child::before {
+  inset-block-end: calc(100% - var(--timeline-point-y));
+}
+
+.chronicle-history-timeline li::after {
+  inset-block-start: var(--timeline-point-y);
+  width: 7px;
+  height: 7px;
+  translate: calc(-50% + 0.5px) -50%;
+  border: 1px solid var(--dialog-accent);
+  border-radius: 50%;
+  background: var(--dialog-surface);
 }
 
 .chronicle-history-timeline p {
@@ -101,18 +137,29 @@
   color: var(--dialog-muted);
 }
 
-.chronicle-history-matches {
-  margin-top: 24px;
+.chronicle-history-timeline li[data-entry-kind="match"] {
+  --timeline-point-y: 17px;
+  padding-block: 7px;
+  font-size: 12px;
 }
 
-.chronicle-history-matches h3 {
+.chronicle-history-timeline li[data-entry-kind="match"]::after {
+  background: var(--dialog-accent);
+}
+
+.chronicle-history-match {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--dialog-muted);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.chronicle-history-match svg {
+  flex: none;
+  align-self: center;
   color: var(--dialog-accent);
-  font-size: 14px;
-  font-weight: 650;
 }
 
 .chronicle-history-empty {

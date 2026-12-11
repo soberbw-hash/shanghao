@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   MICROPHONE_PROCESSING_SAMPLE_RATE,
+  type AppSettings,
   type LowCutFrequency,
   type MicEqualizerGains,
 } from "@private-voice/shared";
@@ -18,6 +19,7 @@ interface UseMicTestOptions {
   outputDeviceId?: string;
   echoCancellation?: boolean;
   noiseSuppression?: boolean;
+  noiseSuppressionStrength?: AppSettings["noiseSuppressionStrength"];
   autoGainControl?: boolean;
   voiceEnhancement?: boolean;
   monitorMode?: "processed" | "raw";
@@ -54,6 +56,7 @@ export const useMicTest = ({
   outputDeviceId,
   echoCancellation = true,
   noiseSuppression = true,
+  noiseSuppressionStrength = "auto",
   autoGainControl = true,
   voiceEnhancement = true,
   equalizerGains = [],
@@ -203,6 +206,7 @@ export const useMicTest = ({
         ) as MicEqualizerGains,
         lowCutFrequency,
         isNoiseSuppressionEnabled: noiseSuppression,
+        noiseSuppressionStrength,
         isVoiceEnhancementEnabled: voiceEnhancement,
       });
       if (session !== recordingSessionRef.current) {
@@ -287,6 +291,7 @@ export const useMicTest = ({
     outputDeviceId,
     lowCutFrequency,
     noiseSuppression,
+    noiseSuppressionStrength,
     recordStream,
     releaseCapture,
     startMeter,

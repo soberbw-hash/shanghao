@@ -19,6 +19,7 @@ import { cn } from "@private-voice/ui";
 
 import { AppDialog } from "../base/AppDialog";
 import { Button } from "../base/Button";
+import { DailyRoomReportContent } from "../status/DailyRoomReportModal";
 import { CollectionLinkPreview } from "./CollectionLinkPreview";
 import { RoomGameLibrary } from "./RoomGameLibraryDialog";
 export { ScreenSourcePicker } from "./ScreenSourcePicker";
@@ -29,6 +30,7 @@ interface CollectionDialogProps {
   draft: string;
   isSaving: boolean;
   items: RoomCollectionItem[];
+  roomName?: string;
   reports?: DailyRoomReport[];
   onOpenGameLibrary?: () => void;
   gameLibrary?: {
@@ -36,7 +38,6 @@ interface CollectionDialogProps {
     loadGames: () => Promise<RoomGameLibraryEntry[] | undefined>;
     onBack: () => void;
   };
-  onOpenReport?: (report: DailyRoomReport) => void;
   onDraftChange: (value: string) => void;
   onSave: () => void;
   onOpenItem: (content: string) => void;
@@ -53,10 +54,10 @@ export const CollectionDialog = ({
   draft,
   isSaving,
   items,
+  roomName,
   reports,
   onOpenGameLibrary,
   gameLibrary,
-  onOpenReport,
   onDraftChange,
   onSave,
   onOpenItem,
@@ -68,21 +69,41 @@ export const CollectionDialog = ({
   const [visibleItemCount, setVisibleItemCount] = useState(COLLECTION_RENDER_BATCH_SIZE);
   const visibleItems = orderedItems.slice(0, visibleItemCount);
   const recentReports = reports?.slice(0, 3);
+  const [selectedReport, setSelectedReport] = useState<DailyRoomReport>();
+  const report =
+    selectedReport && (reports?.find(({ date }) => date === selectedReport.date) ?? selectedReport);
+  const backFromReport = () => setSelectedReport(undefined);
 
   useEffect(() => {
     if (isOpen) setVisibleItemCount(COLLECTION_RENDER_BATCH_SIZE);
+    else setSelectedReport(undefined);
   }, [isOpen]);
 
   return (
     <AppDialog
       open={isOpen}
-      onDismiss={gameLibrary?.onBack ?? onClose}
+      onDismiss={gameLibrary?.onBack ?? (report ? backFromReport : onClose)}
       reduceMotion={reduceMotion}
       className={cn("collection-modal-panel", gameLibrary && "room-game-library")}
-      aria-labelledby={gameLibrary ? "room-game-library-title" : "collection-modal-title"}
+      aria-labelledby={
+        gameLibrary
+          ? "room-game-library-title"
+          : report
+            ? "collection-report-title"
+            : "collection-modal-title"
+      }
     >
       {gameLibrary ? (
         <RoomGameLibrary {...gameLibrary} reports={reports ?? []} />
+      ) : report ? (
+        <DailyRoomReportContent
+          report={report}
+          roomName={roomName}
+          title="房间回顾"
+          titleId="collection-report-title"
+          onBack={backFromReport}
+          onClose={onClose}
+        />
       ) : (
         <>
           <header className="collection-modal-header">
@@ -132,11 +153,11 @@ export const CollectionDialog = ({
                 </button>
               </div>
             ) : null}
-            {recentReports?.length && onOpenReport ? (
+            {recentReports?.length ? (
               <section className="room-memory-reports" aria-label="最近回顾">
                 <h3>最近回顾</h3>
                 {recentReports.map((report) => (
-                  <button key={report.date} type="button" onClick={() => onOpenReport(report)}>
+                  <button key={report.date} type="button" onClick={() => setSelectedReport(report)}>
                     <CalendarDays size={16} aria-hidden="true" />
                     <time dateTime={report.date}>{report.date}</time>
                     <span>

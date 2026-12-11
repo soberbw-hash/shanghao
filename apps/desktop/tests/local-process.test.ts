@@ -17,3 +17,17 @@ test("long child process output retains bounded tails", async () => {
   assert.equal(result.stderr.length, 64 * 1024);
   assert.ok(result.stderr.endsWith("ERR"));
 });
+
+test("an early stdin close preserves the child process exit and error", async () => {
+  await assert.rejects(
+    runLocalProcess(
+      process.execPath,
+      ["-e", "process.stderr.write('closed early');process.exit(17)"],
+      {
+        input: "x".repeat(4 * 1024 * 1024),
+        timeoutMs: 10_000,
+      },
+    ),
+    /ai_runtime_exit_17: closed early/,
+  );
+});

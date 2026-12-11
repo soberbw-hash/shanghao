@@ -85,7 +85,6 @@ function AdviceRows({
           </div>
         ))}
       </dl>
-      {room.game ? <small className="room-almanac-game">《{room.game}》</small> : null}
     </>
   );
 }
