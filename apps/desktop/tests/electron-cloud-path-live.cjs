@@ -113,7 +113,11 @@ app
               await fs.readFile(path.join(appData, profile, "account-login.bin")),
               appData,
             );
-            const login = clear && JSON.parse(clear);
+            const saved = clear && JSON.parse(clear);
+            const login =
+              saved?.version === 2
+                ? saved.logins.find((item) => item.profile?.userId === session.userId)
+                : saved;
             if (!login?.identifier || !login?.password) continue;
             if (!login.profile?.userId) continue;
             let writes = 0;

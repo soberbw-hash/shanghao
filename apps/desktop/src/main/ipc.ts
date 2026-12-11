@@ -6,6 +6,7 @@ import { registerChronicleArchiveIpc } from "./chronicle-archive-ipc";
 import { aiModelConfigurationUsage } from "./ai-model-configuration-usage";
 import { registerAiTextProviderIpc } from "./ai-model-configuration-ipc";
 import { registerRoomCapabilitiesIpc } from "./room-capabilities-ipc";
+import { registerToolboxIpc } from "./toolbox-ipc";
 import { reconcileRecordingMemories } from "./recording-memory-recovery";
 import {
   app,
@@ -18,6 +19,7 @@ import {
   session,
   shell,
   type BrowserWindow,
+  type IpcMainInvokeEvent,
   type OpenDialogOptions,
 } from "electron";
 import path from "node:path";
@@ -281,6 +283,14 @@ export const registerIpcHandlers = ({
   huggingFaceAccess,
   consumePendingDeepLink,
 }: MainProcessServices) => {
+  const toolbox = registerToolboxIpc(getMainWindow, () => aiModels.shouldDeferBackgroundDownload());
+  const syncToolbox = () =>
+    toolbox.sync(
+      accounts.getSnapshot(),
+      gameDetection.getSnapshot(),
+      settingsStore.getSnapshot().isRiftKitAutoLaunchEnabled === true,
+    );
+  void syncToolbox();
   registerRoomCapabilitiesIpc(
     getMainWindow,
     signalingClient,
@@ -313,12 +323,15 @@ export const registerIpcHandlers = ({
     sendToWindow(getMainWindow(), IPC_CHANNELS.signaling.event, payload);
   });
   accounts.on("change", (snapshot: AccountSnapshot) => {
+    void syncToolbox();
     sendToWindow(getMainWindow(), IPC_CHANNELS.account.changed, snapshot);
   });
   updates.onStatus((status: UpdateStatus) => {
     sendToWindow(getMainWindow(), IPC_CHANNELS.updates.status, status);
   });
+  app.once("will-quit", updates.startBackgroundChecks());
   gameDetection.onDetected((snapshot) => {
+    void syncToolbox();
     sendToWindow(getMainWindow(), IPC_CHANNELS.games.detected, snapshot);
   });
   aiModels.onStatus((snapshot) => {
@@ -616,9 +629,31 @@ export const registerIpcHandlers = ({
   ipcMain.handle(IPC_CHANNELS.account.getSnapshot, async (): Promise<AccountSnapshot> =>
     accounts.getSnapshot(),
   );
-  ipcMain.handle(IPC_CHANNELS.account.getRememberedLogin, async () =>
-    accounts.getRememberedLogin(),
+  const requireAccountPickerSender = (event: IpcMainInvokeEvent) => {
+    if (
+      event.sender !== getMainWindow()?.webContents ||
+      event.senderFrame !== event.sender.mainFrame
+    )
+      throw new Error("account_invalid_request");
+  };
+  ipcMain.handle(IPC_CHANNELS.account.listSavedAccounts, async (event) => {
+    requireAccountPickerSender(event);
+    return accounts.listSavedAccounts();
+  });
+  ipcMain.handle(
+    IPC_CHANNELS.account.loginSavedAccount,
+    async (event, id: string, rememberMe: boolean) => {
+      requireAccountPickerSender(event);
+      return accounts.loginSavedAccount(
+        requireString(id, 64, "saved_account_id"),
+        rememberMe !== false,
+      );
+    },
   );
+  ipcMain.handle(IPC_CHANNELS.account.forgetSavedAccount, async (event, id: string) => {
+    requireAccountPickerSender(event);
+    await accounts.forgetSavedAccount(requireString(id, 64, "saved_account_id"));
+  });
   ipcMain.handle(
     IPC_CHANNELS.account.configureCloudBase,
     async (_event, config?: CloudBaseClientConfig): Promise<void> => {
@@ -692,9 +727,11 @@ export const registerIpcHandlers = ({
       return accounts.updateAvatar({ accountAvatarPresetId: request.accountAvatarPresetId });
     },
   );
-  ipcMain.handle(IPC_CHANNELS.account.logout, async (): Promise<AccountSnapshot> =>
-    accounts.logout(),
-  );
+  ipcMain.handle(IPC_CHANNELS.account.logout, async (): Promise<AccountSnapshot> => {
+    const snapshot = await accounts.logout();
+    await syncToolbox();
+    return snapshot;
+  });
   ipcMain.handle(IPC_CHANNELS.account.personalAlmanac, (_event, request) =>
     accounts.personalAlmanac(request),
   );
@@ -717,6 +754,7 @@ export const registerIpcHandlers = ({
         return aiModelConfigurationUsage.changeSettings(partial, async () => {
           const previousSettings = settingsStore.getSnapshot();
           const settings = await settingsStore.save(partial);
+          if (Object.hasOwn(partial, "isRiftKitAutoLaunchEnabled")) void syncToolbox();
           if (partial.aiProcessingMode) aiModels.setProcessingMode(settings.aiProcessingMode);
           if (partial.aiAsrModel) aiModels.setActiveAsrModel(settings.aiAsrModel);
           if (typeof partial.isGameDetectionEnabled === "boolean") {
@@ -748,6 +786,7 @@ export const registerIpcHandlers = ({
     serializeSettingsMutation(() =>
       aiModelConfigurationUsage.change(async () => {
         const settings = await settingsStore.reset();
+        void syncToolbox();
         aiModels.setProcessingMode(settings.aiProcessingMode);
         aiModels.setActiveAsrModel(settings.aiAsrModel);
         await gameDetection.setEnabled(settings.isGameDetectionEnabled);
@@ -817,6 +856,7 @@ export const registerIpcHandlers = ({
         micEqualizerGains: settings.micEqualizerGains,
         isVoiceEnhancementEnabled: settings.isVoiceEnhancementEnabled,
         isNoiseSuppressionEnabled: settings.isNoiseSuppressionEnabled,
+        noiseSuppressionStrength: settings.noiseSuppressionStrength,
         isEchoCancellationEnabled: settings.isEchoCancellationEnabled,
         isAutoGainControlEnabled: settings.isAutoGainControlEnabled,
         isPushToTalkEnabled: settings.isPushToTalkEnabled,

@@ -12,6 +12,8 @@ const musicApplications: Readonly<Record<string, string>> = {
   "sodamusic.exe": "汽水音乐",
   "qishui.exe": "汽水音乐",
   "qishuimusic.exe": "汽水音乐",
+  "microsoft.media.player.exe": "Windows 媒体播放器",
+  "wmplayer.exe": "Windows Media Player 旧版",
 };
 
 export const musicApplicationName = (processName: string): string | undefined =>

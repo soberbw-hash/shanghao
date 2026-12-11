@@ -119,6 +119,7 @@ const noop = () => {};
 function Fixture() {
   useBackgroundAudioBalance();
   const [settings, setSettings] = useState(false);
+  const [balanceFriends, setBalanceFriends] = useState(true);
   return (
     <main className="room-page" style={{ height: "100vh", padding: 24 }}>
       <button id="fixture-switch-page" onClick={() => setSettings((value) => !value)}>
@@ -138,6 +139,8 @@ function Fixture() {
             onVolumePreview={noop}
             onVolumeCommit={noop}
             onReset={noop}
+            loudnessBalanceEnabled={balanceFriends}
+            onLoudnessBalanceChange={setBalanceFriends}
           />
         </div>
       )}

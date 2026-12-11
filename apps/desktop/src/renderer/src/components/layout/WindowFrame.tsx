@@ -5,8 +5,11 @@ import { APP_NAME } from "@private-voice/shared";
 
 import { BrandMark } from "../brand/BrandMark";
 import { desktopApi } from "../../utils/desktopApi";
+import { useAppStore } from "../../store/appStore";
+import { ToolboxButton } from "../toolbox/ToolboxButton";
 
 export const WindowFrame = () => {
+  const onHome = useAppStore((state) => state.currentPage === "home");
   return (
     <div className="window-frame drag-region flex items-center justify-between px-4 py-2.5">
       <div className="window-brand flex items-center gap-3">
@@ -19,6 +22,7 @@ export const WindowFrame = () => {
         </div>
       </div>
       <div className="window-right no-drag flex items-center gap-3">
+        {onHome && <ToolboxButton />}
         <div className="window-actions flex items-center gap-2">
           <IconButton onClick={() => void desktopApi.window.minimize()} aria-label="最小化窗口">
             <Minus className="h-4 w-4" />

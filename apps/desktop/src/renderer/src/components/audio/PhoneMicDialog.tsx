@@ -7,6 +7,8 @@ import {
   type PhoneMicState,
 } from "../../features/audio/phoneMicSource";
 import { useSettingsStore } from "../../store/settingsStore";
+import { AppDialog } from "../base/AppDialog";
+import { DialogCloseButton } from "../base/DialogCloseButton";
 
 interface PhoneMicDialogProps {
   open: boolean;
@@ -97,7 +99,6 @@ export const PhoneMicDialog = ({
     };
   }, [open, state.mode]);
 
-  if (!open) return null;
   const connect = (mode: PhoneMicMode, selectedSerial?: string) => {
     if (!relayUrl && mode !== "usb") {
       setState({
@@ -119,163 +120,155 @@ export const PhoneMicDialog = ({
   };
   const metrics = state.metrics;
   return (
-    <div
-      className="phone-mic-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <AppDialog
+      open={open}
+      onDismiss={onClose}
+      className="phone-mic-dialog"
+      aria-label="使用手机麦克风"
+      data-audio-control-root
     >
-      <section
-        className="phone-mic-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label="使用手机麦克风"
-      >
-        <header>
-          <div>
-            <small>SHANGHAO · 上号</small>
-            <h2>使用手机麦克风</h2>
-          </div>
-          <button type="button" aria-label="关闭" onClick={onClose}>
-            ×
+      <header>
+        <div>
+          <small>SHANGHAO · 上号</small>
+          <h2>使用手机麦克风</h2>
+        </div>
+        <DialogCloseButton label="关闭手机麦克风" onClick={onClose} />
+      </header>
+      <nav className="phone-mic-tabs" aria-label="连接方式">
+        {(["web", "usb"] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            className={(state.mode === "wifi" ? "web" : state.mode) === mode ? "is-active" : ""}
+            onClick={() => connect(mode)}
+          >
+            {mode === "usb" ? "USB" : "扫码连接"}
           </button>
-        </header>
-        <nav className="phone-mic-tabs" aria-label="连接方式">
-          {(["web", "usb"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className={(state.mode === "wifi" ? "web" : state.mode) === mode ? "is-active" : ""}
-              onClick={() => connect(mode)}
-            >
-              {mode === "usb" ? "USB" : "扫码连接"}
-            </button>
-          ))}
-        </nav>
-        {state.mode === "usb" ? (
-          <div className="phone-mic-usb-options">
-            <p className="phone-mic-hint">
-              Android 请开启 USB 调试并连接电脑。iPhone 请使用扫码连接。
-            </p>
-            {usbDevices.length > 1 ? (
-              <select
-                aria-label="Android USB 设备"
-                value={usbSerial}
-                onChange={(event) => setUsbSerial(event.target.value)}
-              >
-                {usbDevices.map((device) => (
-                  <option key={device.serial} value={device.serial}>
-                    {device.label}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            {usbDevices.length > 1 ? (
-              <button type="button" onClick={() => connect("usb", usbSerial)}>
-                连接所选设备
-              </button>
-            ) : null}
-          </div>
-        ) : (
+        ))}
+      </nav>
+      {state.mode === "usb" ? (
+        <div className="phone-mic-usb-options">
           <p className="phone-mic-hint">
-            手机打开浏览器扫码即可，无需安装应用。连接路径由 WebRTC 自动选择。
+            Android 请开启 USB 调试并连接电脑。iPhone 请使用扫码连接。
           </p>
+          {usbDevices.length > 1 ? (
+            <select
+              aria-label="Android USB 设备"
+              value={usbSerial}
+              onChange={(event) => setUsbSerial(event.target.value)}
+            >
+              {usbDevices.map((device) => (
+                <option key={device.serial} value={device.serial}>
+                  {device.label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {usbDevices.length > 1 ? (
+            <button type="button" onClick={() => connect("usb", usbSerial)}>
+              连接所选设备
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="phone-mic-hint">
+          手机打开浏览器扫码即可，无需安装应用。连接路径由 WebRTC 自动选择。
+        </p>
+      )}
+      <div className="phone-mic-pairing">
+        {qrDataUrl ? (
+          <img src={qrDataUrl} alt="手机麦克风配对二维码" />
+        ) : (
+          <div className="phone-mic-qr-placeholder">
+            {state.phase === "recovering"
+              ? "等待原手机恢复连接"
+              : state.status === "error"
+                ? "暂时无法生成配对码"
+                : relayUrl || state.mode === "usb"
+                  ? "正在生成二维码…"
+                  : "请先设置中继服务器"}
+          </div>
         )}
-        <div className="phone-mic-pairing">
-          {qrDataUrl ? (
-            <img src={qrDataUrl} alt="手机麦克风配对二维码" />
-          ) : (
-            <div className="phone-mic-qr-placeholder">
-              {state.phase === "recovering"
-                ? "等待原手机恢复连接"
+        <p className={`phone-mic-status is-${state.status}`}>
+          <i />
+          {state.status === "streaming"
+            ? "正在传输"
+            : state.status === "connected"
+              ? state.phase === "recovering"
+                ? "等待手机恢复音频"
+                : "手机已连接，正在协商音频"
+              : state.status === "pairing"
+                ? state.phase === "authorizing"
+                  ? "正在验证账号"
+                  : state.phase === "connecting"
+                    ? "正在连接配对服务"
+                    : "等待手机扫码连接"
                 : state.status === "error"
-                  ? "暂时无法生成配对码"
-                  : relayUrl || state.mode === "usb"
-                    ? "正在生成二维码…"
-                    : "请先设置中继服务器"}
-            </div>
-          )}
-          <p className={`phone-mic-status is-${state.status}`}>
-            <i />
-            {state.status === "streaming"
-              ? "正在传输"
-              : state.status === "connected"
-                ? state.phase === "recovering"
-                  ? "等待手机恢复音频"
-                  : "手机已连接，正在协商音频"
-                : state.status === "pairing"
-                  ? state.phase === "authorizing"
-                    ? "正在验证账号"
-                    : state.phase === "connecting"
-                      ? "正在连接配对服务"
-                      : "等待手机扫码连接"
-                  : state.status === "error"
-                    ? "连接失败"
-                    : "未连接"}
-          </p>
-        </div>
-        {state.error ? (
-          <p className="phone-mic-error" role="alert">
-            {state.error}
-          </p>
-        ) : null}
-        <div className="phone-mic-signal">
-          <span>连接方式</span>
-          <strong>
-            {state.mode === "usb"
-              ? "USB"
-              : metrics.connectionType === "lan"
-                ? "局域网直连"
-                : metrics.connectionType === "p2p"
-                  ? "P2P 直连"
-                  : metrics.connectionType === "turn"
-                    ? "TURN 中继"
-                    : "检测中"}
-          </strong>
-          <span>信号质量</span>
-          <strong>{metrics.quality}</strong>
-          <span>延迟</span>
-          <strong>
-            {metrics.latencyMs === undefined ? "—" : `${Math.round(metrics.latencyMs)} ms`}
-          </strong>
-        </div>
-        <div className="phone-mic-actions">
-          <button type="button" onClick={() => setAdvanced((value) => !value)}>
-            {advanced ? "收起详情" : "高级详情"}
+                  ? "连接失败"
+                  : "未连接"}
+        </p>
+      </div>
+      {state.error ? (
+        <p className="phone-mic-error" role="alert">
+          {state.error}
+        </p>
+      ) : null}
+      <div className="phone-mic-signal">
+        <span>连接方式</span>
+        <strong>
+          {state.mode === "usb"
+            ? "USB"
+            : metrics.connectionType === "lan"
+              ? "局域网直连"
+              : metrics.connectionType === "p2p"
+                ? "P2P 直连"
+                : metrics.connectionType === "turn"
+                  ? "TURN 中继"
+                  : "检测中"}
+        </strong>
+        <span>信号质量</span>
+        <strong>{metrics.quality}</strong>
+        <span>延迟</span>
+        <strong>
+          {metrics.latencyMs === undefined ? "—" : `${Math.round(metrics.latencyMs)} ms`}
+        </strong>
+      </div>
+      <div className="phone-mic-actions">
+        <button type="button" onClick={() => setAdvanced((value) => !value)}>
+          {advanced ? "收起详情" : "高级详情"}
+        </button>
+        {state.status === "error" ||
+        state.status === "disconnected" ||
+        state.phase === "recovering" ? (
+          <button type="button" onClick={() => connect(state.mode, usbSerial)}>
+            重试连接
           </button>
-          {state.status === "error" ||
-          state.status === "disconnected" ||
-          state.phase === "recovering" ? (
-            <button type="button" onClick={() => connect(state.mode, usbSerial)}>
-              重试连接
-            </button>
-          ) : (
-            <button type="button" onClick={() => void onDisconnect()}>
-              断开连接
-            </button>
-          )}
-        </div>
-        {advanced ? (
-          <dl className="phone-mic-debug">
-            <dt>模式</dt>
-            <dd>{state.mode === "usb" ? "USB" : "扫码连接"}</dd>
-            <dt>编解码</dt>
-            <dd>{state.mode === "usb" ? "PCM / USB" : "WebRTC / Opus"}</dd>
-            <dt>ICE 路径</dt>
-            <dd>{metrics.connectionType?.toUpperCase() ?? "—"}</dd>
-            <dt>Selected candidate pair</dt>
-            <dd>{metrics.selectedCandidatePairId ?? "—"}</dd>
-            <dt>抖动</dt>
-            <dd>{metrics.jitterMs?.toFixed(1) ?? "—"} ms</dd>
-            <dt>丢包</dt>
-            <dd>{metrics.packetLossPercent?.toFixed(2) ?? "—"}%</dd>
-            <dt>码率</dt>
-            <dd>{metrics.bitrateKbps?.toFixed(0) ?? "—"} kbps</dd>
-            <dt>接收包</dt>
-            <dd>{metrics.packetsReceived ?? "—"}</dd>
-          </dl>
-        ) : null}
-      </section>
-    </div>
+        ) : (
+          <button type="button" onClick={() => void onDisconnect()}>
+            断开连接
+          </button>
+        )}
+      </div>
+      {advanced ? (
+        <dl className="phone-mic-debug">
+          <dt>模式</dt>
+          <dd>{state.mode === "usb" ? "USB" : "扫码连接"}</dd>
+          <dt>编解码</dt>
+          <dd>{state.mode === "usb" ? "PCM / USB" : "WebRTC / Opus"}</dd>
+          <dt>ICE 路径</dt>
+          <dd>{metrics.connectionType?.toUpperCase() ?? "—"}</dd>
+          <dt>Selected candidate pair</dt>
+          <dd>{metrics.selectedCandidatePairId ?? "—"}</dd>
+          <dt>抖动</dt>
+          <dd>{metrics.jitterMs?.toFixed(1) ?? "—"} ms</dd>
+          <dt>丢包</dt>
+          <dd>{metrics.packetLossPercent?.toFixed(2) ?? "—"}%</dd>
+          <dt>码率</dt>
+          <dd>{metrics.bitrateKbps?.toFixed(0) ?? "—"} kbps</dd>
+          <dt>接收包</dt>
+          <dd>{metrics.packetsReceived ?? "—"}</dd>
+        </dl>
+      ) : null}
+    </AppDialog>
   );
 };

@@ -1,4 +1,4 @@
-import { gameSessionLabel, type RoomMember } from "@private-voice/shared";
+import { gameSessionLabel, leagueModeLabel, type RoomMember } from "@private-voice/shared";
 import { AudioLines, DoorOpen, Gamepad2, LogOut, Phone, Utensils } from "lucide-react";
 
 import { memberAvailabilityPresentation } from "../../features/room/memberAvailability";
@@ -22,12 +22,19 @@ export const SceneCharacterLabel = ({
   const isSpeaking = !showAvailability && status.tone === "speaking";
   const gameName = showAvailability ? undefined : member.gameName;
   const session = gameName === "英雄联盟" ? member.gameSession : undefined;
-  const gamePhase =
+  const modeLabel = leagueModeLabel(session?.mode);
+  const phase =
     session &&
     gameSessionLabel({ phase: session.phase, mode: session.mode, source: session.source });
-  const gameLabel = gamePhase
-    ? `${(session?.phase === "in-game" && member.gameChampionName) || gameName} · ${gamePhase}`
-    : gameName;
+  const gamePhase =
+    phase && session?.mode && modeLabel ? phase.replace(session.mode, modeLabel) : phase;
+  const gameLabel = session
+    ? [session.phase === "in-game" ? member.gameChampionName : undefined, gamePhase]
+        .filter(Boolean)
+        .join(" · ")
+    : gameName === "英雄联盟"
+      ? "游戏中"
+      : gameName;
   const detail = showConnectionState ? status.label : (availability?.label ?? gameLabel);
   const DetailIcon = showConnectionState
     ? status.icon
@@ -38,7 +45,12 @@ export const SceneCharacterLabel = ({
   return (
     <div
       className={`room-character-label${showAvailability ? " is-availability-name" : ""}`}
-      title={[member.nickname, detail, isSpeaking ? "正在说话" : undefined]
+      title={[
+        member.nickname,
+        session ? gameName : undefined,
+        detail,
+        isSpeaking ? "正在说话" : undefined,
+      ]
         .filter(Boolean)
         .join(" · ")}
     >

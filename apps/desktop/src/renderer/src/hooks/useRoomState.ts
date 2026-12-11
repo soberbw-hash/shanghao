@@ -30,6 +30,7 @@ import { readGreetingTarget, readTossTarget } from "../features/voice-scene/room
 import { rememberRoomDirectory } from "../features/room/usePrivateRoomDirectory";
 
 import type { ProcessedMicrophoneStream } from "../features/audio/microphoneProcessor";
+import type { MicrophoneProcessingPatch } from "../features/audio/microphoneSettingsTransaction";
 import { createRoomMicrophoneProcessor } from "../features/audio/roomMicrophoneProcessor";
 import { acquireAudioSource, releaseAcquiredAudioSource } from "../features/audio/audioSource";
 import { createListenOnlyMicrophone } from "../features/audio/listenOnlyMicrophone";
@@ -928,7 +929,15 @@ export const useRoomState = () => {
 
   const replaceInputDevice = (
     preferredInputDeviceId?: string,
-    { reuseCapture = false, initial = false }: { reuseCapture?: boolean; initial?: boolean } = {},
+    {
+      reuseCapture = false,
+      initial = false,
+      processingPatch,
+    }: {
+      reuseCapture?: boolean;
+      initial?: boolean;
+      processingPatch?: MicrophoneProcessingPatch;
+    } = {},
   ) => {
     const client = activeClientRef.current;
     const generation = roomSessionOwnership.current();
@@ -941,6 +950,27 @@ export const useRoomState = () => {
       if (!client || !ownsSwitch() || !currentSettings) {
         return false;
       }
+      const sameInput =
+        (preferredInputDeviceId || "default") === (activeInputSourceId || "default");
+      const processor = activeProcessedMicrophone;
+      if (
+        sameInput &&
+        processor &&
+        processingPatch &&
+        Object.keys(processingPatch).length === 1 &&
+        processor.inputStream?.getAudioTracks().some((track) => track.readyState === "live") &&
+        processor.stream.getAudioTracks().some((track) => track.readyState === "live")
+      ) {
+        if (processingPatch.isVoiceEnhancementEnabled !== undefined) {
+          const applied = await processor.setVoiceEnhancement(
+            currentSettings.isVoiceEnhancementEnabled,
+          );
+          return applied && ownsSwitch() && activeProcessedMicrophone === processor;
+        }
+        if (processingPatch.noiseSuppressionStrength !== undefined) {
+          return processor.setNoiseSuppressionStrength(currentSettings.noiseSuppressionStrength);
+        }
+      }
       roomSessionOwnership.record(
         initial ? "microphone_acquire_started" : "device_switch_started",
         generation,
@@ -950,7 +980,6 @@ export const useRoomState = () => {
       let pendingProcessor: ProcessedMicrophoneStream | undefined;
       try {
         const selectedInputId = preferredInputDeviceId;
-        const sameInput = (selectedInputId || "default") === (activeInputSourceId || "default");
         const acquiredSource = await acquireAudioSource(
           selectedInputId,
           {

@@ -18,6 +18,7 @@ interface AccountStoreState {
   errorCode?: string;
   hydrate: () => Promise<AccountSnapshot>;
   login: (request: AccountLoginRequest) => Promise<AccountSnapshot>;
+  loginSavedAccount: (id: string, rememberMe: boolean) => Promise<AccountSnapshot>;
   register: (request: AccountRegisterRequest) => Promise<AccountSnapshot>;
   requestVerificationCode: (phone: string) => Promise<void>;
   requestPasswordReset: (request: AccountPasswordResetRequest) => Promise<void>;
@@ -76,36 +77,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
           set({ snapshot, errorCode: undefined });
         });
         try {
-          let snapshot = await window.desktopApi.account.getSnapshot();
-          if (revision !== accountRevision) return commit(snapshot);
-          // One fallback per startup, only after session recovery has definitively failed.
-          // A network outage must not trigger password retries or erase saved credentials.
-          if (
-            snapshot.status === "signed_out" &&
-            snapshot.configured &&
-            (!snapshot.message || snapshot.message === "account_session_expired")
-          ) {
-            const remembered = await window.desktopApi.account
-              .getRememberedLogin()
-              .catch(() => undefined);
-            if (revision !== accountRevision) return commit(snapshot);
-            if (remembered) {
-              try {
-                snapshot = await window.desktopApi.account.login({
-                  identifier: remembered.identifier,
-                  password: remembered.password,
-                  rememberMe: true,
-                });
-              } catch (error) {
-                const latest = await window.desktopApi.account.getSnapshot().catch(() => snapshot);
-                snapshot =
-                  latest.status === "signed_in"
-                    ? latest
-                    : { ...latest, message: accountErrorCode(error) };
-              }
-            }
-          }
-          return commit(snapshot);
+          return commit(await window.desktopApi.account.getSnapshot());
         } catch (error) {
           const errorCode = accountErrorCode(error);
           const snapshot: AccountSnapshot = {
@@ -122,6 +94,8 @@ export const useAccountStore = create<AccountStoreState>((set, get) => {
       return hydration;
     },
     login: (request) => run(() => window.desktopApi.account.login(request)),
+    loginSavedAccount: (id, rememberMe) =>
+      run(() => window.desktopApi.account.loginSavedAccount(id, rememberMe)),
     register: async (request) => {
       const snapshot = await run(() => window.desktopApi.account.register(request));
       if (snapshot.status === "signed_in") set({ signIntroUserId: snapshot.profile?.userId });

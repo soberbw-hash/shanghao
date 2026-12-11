@@ -64,7 +64,7 @@ import type { LocalWeatherRequest, LocalWeatherSnapshot } from "./weather.types"
 import type {
   AccountAvatarUpdateRequest,
   AccountLoginRequest,
-  AccountRememberedLogin,
+  SavedAccount,
   AccountPasswordResetRequest,
   AccountProfileUpdateRequest,
   AccountRegisterRequest,
@@ -286,6 +286,7 @@ export interface GameDetectionSnapshot {
 }
 
 export interface DesktopApi {
+  toolbox?: import("./toolbox.types").ToolboxApi;
   backgroundAudio?: import("./background-audio.types").BackgroundAudioApi;
   recordingRecycle?: {
     list: () => Promise<import("./recording.types").RecordingRecycleItem[]>;
@@ -521,7 +522,9 @@ export interface DesktopApi {
   };
   account: {
     getSnapshot: () => Promise<AccountSnapshot>;
-    getRememberedLogin: () => Promise<AccountRememberedLogin | undefined>;
+    listSavedAccounts: () => Promise<SavedAccount[]>;
+    loginSavedAccount: (id: string, rememberMe: boolean) => Promise<AccountSnapshot>;
+    forgetSavedAccount: (id: string) => Promise<void>;
     configureCloudBase: (config?: CloudBaseClientConfig) => Promise<void>;
     login: (request: AccountLoginRequest) => Promise<AccountSnapshot>;
     register: (request: AccountRegisterRequest) => Promise<AccountSnapshot>;

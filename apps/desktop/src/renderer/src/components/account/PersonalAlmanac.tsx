@@ -200,7 +200,7 @@ export function DailyFortune({
             {starSign ? "编辑生日" : "填写生日"}
           </button>
         ) : null}
-        {line && luckyNumber !== undefined ? (
+        {!onEdit && line && luckyNumber !== undefined ? (
           <button
             type="button"
             className="personal-almanac-copy"

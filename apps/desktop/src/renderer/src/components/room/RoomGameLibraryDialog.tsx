@@ -110,12 +110,23 @@ export function RoomGameLibrary({
               <ul className="room-game-library-grid">
                 {games.map(({ name, firstPlayedDate, lastPlayedDate }) => (
                   <li key={name} className="room-game-library-card">
-                    <img
-                      src={getGameMonitorArtwork(name)}
-                      alt=""
-                      loading="lazy"
-                      draggable={false}
-                    />
+                    <div className="room-game-library-artwork">
+                      <img
+                        src={getGameMonitorArtwork(name)}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        draggable={false}
+                        onLoad={({ currentTarget: image }) => {
+                          void image.decode().then(
+                            () => {
+                              image.dataset.decoded = "";
+                            },
+                            () => undefined,
+                          );
+                        }}
+                      />
+                    </div>
                     <div className="room-game-library-card-copy">
                       <strong title={name}>{name}</strong>
                       <time dateTime={lastPlayedDate} title={`最早记录 ${firstPlayedDate}`}>

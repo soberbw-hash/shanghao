@@ -46,6 +46,8 @@ export interface ProcessedMicrophoneStream {
   ) => () => void;
   setSendVolume: (volume: number) => void;
   getSendVolume: () => number;
+  setVoiceEnhancement: (enabled: boolean) => Promise<boolean>;
+  setNoiseSuppressionStrength: (strength: AppSettings["noiseSuppressionStrength"]) => boolean;
   dispose: () => void;
 }
 
@@ -71,6 +73,11 @@ export const DEEPFILTER_BASE_SUPPRESSION_LEVEL = 34;
 export const DEEPFILTER_SPEECH_SUPPRESSION_LEVEL = 24;
 export const SPEECH_RAW_MIX = 0.12;
 export const SPEECH_PROCESSED_MIX = 0.88;
+const ROOM_SUPPRESSION_PROFILES = {
+  auto: { noise: 42, speech: 27, raw: 0.08 },
+  low: { noise: 27, speech: 20, raw: SPEECH_RAW_MIX },
+  strong: { noise: 54, speech: 36, raw: 0.04 },
+} as const;
 // The pinned DeepFilter worklet delays both room suppression levels by 1,952
 // samples at 48 kHz, including its frame buffering in 128-sample render blocks.
 export const DEEPFILTER_RAW_ALIGNMENT_SAMPLES = 1_952;
@@ -234,6 +241,9 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
     this.candidateSince = 0;
     this.modeHoldUntil = 0;
     this.previousSuppression = 34;
+    this.noiseSuppression = 34;
+    this.speechSuppression = 24;
+    this.speechRawMix = ${SPEECH_RAW_MIX};
     this.frames = 0;
     this.squareTotal = 0;
     this.processedSquareTotal = 0;
@@ -253,6 +263,11 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
       if (!message) return;
       if (message.type === "remote-level") {
         this.remoteLevel = Number.isFinite(message.level) ? Math.max(0, message.level) : 0;
+      } else if (message.type === "suppression-profile") {
+        this.noiseSuppression = message.noise;
+        this.speechSuppression = message.speech;
+        this.speechRawMix = message.raw;
+        this.previousSuppression = message.noise;
       } else if (message.type === "mix") {
         this.adaptiveMix = message.adaptive === true;
         this.warmupFrames = this.adaptiveMix ? ${DEEPFILTER_WARMUP_FRAMES} : 0;
@@ -377,7 +392,7 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
         ? Math.max(0, Math.min(1, covariance / Math.sqrt(Math.max(1e-9, micVariance * remoteVariance))))
         : 0;
       const mode = this.classify(rms, speechProbability, this.remoteLevel, echoCorrelation, now);
-      const targetSuppression = mode === "near_speech" || mode === "double_talk" ? 24 : 34;
+      const targetSuppression = mode === "near_speech" || mode === "double_talk" ? this.speechSuppression : this.noiseSuppression;
       if (this.adaptiveMix && this.warmupFrames === 0) {
         const remoteActive = this.remoteLevel >= 0.018;
         const echoRisk = remoteActive && echoCorrelation >= 0.38;
@@ -393,7 +408,7 @@ class ShangHaoMicrophoneProtection extends AudioWorkletProcessor {
         const protectingDropout = this.dropoutWindows === 2;
         const rawTarget = echoRisk ? 0
           : protectingDropout ? (remoteActive ? 0.18 : 0.29)
-          : mode === "near_speech" && !remoteActive ? ${SPEECH_RAW_MIX}
+          : mode === "near_speech" && !remoteActive ? this.speechRawMix
           : mode === "double_talk" ? 0.08 : 0;
         if (rawTarget !== this.rawTarget) {
           const timeConstant = echoRisk || (protectingDropout && rawTarget > this.rawTarget)
@@ -606,13 +621,9 @@ const connectMicrophoneLowCut = (
 };
 
 interface CommunicationVoiceShaper {
-  output: AudioNode;
-  mudCut?: BiquadFilterNode;
-  clarity?: BiquadFilterNode;
-  worklet?: AudioWorkletNode;
-  processedGain?: GainNode;
-  bypassGain?: GainNode;
-  merge?: GainNode;
+  mudCut: BiquadFilterNode;
+  clarity: BiquadFilterNode;
+  worklet: AudioWorkletNode;
 }
 
 const createVoiceShaperWorkletNode = async (context: AudioContext): Promise<AudioWorkletNode> => {
@@ -635,17 +646,17 @@ const createVoiceShaperWorkletNode = async (context: AudioContext): Promise<Audi
 const connectCommunicationVoiceShaper = async (
   context: AudioContext,
   source: AudioNode,
-  enabled: boolean,
+  processedGain: GainNode,
+  isDisposed: () => boolean,
   onDiagnostics: (diagnostics: {
     averageProcessingMs: number;
     maxProcessingMs: number;
     overruns: number;
   }) => void,
   onRuntimeFailure: () => void,
-): Promise<CommunicationVoiceShaper> => {
-  if (!enabled) return { output: source };
-
+): Promise<CommunicationVoiceShaper | undefined> => {
   const worklet = await createVoiceShaperWorkletNode(context);
+  if (isDisposed()) return undefined;
   const mudCut = context.createBiquadFilter();
   mudCut.type = "peaking";
   mudCut.frequency.value = 240;
@@ -656,19 +667,10 @@ const connectCommunicationVoiceShaper = async (
   clarity.frequency.value = 2_200;
   clarity.Q.value = 0.75;
   clarity.gain.value = 1.2;
-  const processedGain = context.createGain();
-  const bypassGain = context.createGain();
-  const merge = context.createGain();
-  processedGain.gain.value = 1;
-  bypassGain.gain.value = 0;
-
   source.connect(mudCut);
   mudCut.connect(clarity);
   clarity.connect(worklet);
   worklet.connect(processedGain);
-  processedGain.connect(merge);
-  source.connect(bypassGain);
-  bypassGain.connect(merge);
 
   worklet.port.onmessage = (event: MessageEvent) => {
     if (event.data?.type !== "diagnostics") return;
@@ -680,11 +682,10 @@ const connectCommunicationVoiceShaper = async (
   };
   worklet.onprocessorerror = () => {
     worklet.onprocessorerror = null;
-    crossfade(context, processedGain, bypassGain);
     onRuntimeFailure();
   };
 
-  return { output: merge, mudCut, clarity, worklet, processedGain, bypassGain, merge };
+  return { mudCut, clarity, worklet };
 };
 
 export const createProcessedMicrophoneStream = async (
@@ -694,6 +695,7 @@ export const createProcessedMicrophoneStream = async (
     | "micEqualizerGains"
     | "lowCutFrequency"
     | "isNoiseSuppressionEnabled"
+    | "noiseSuppressionStrength"
     | "isVoiceEnhancementEnabled"
   > & {
     microphoneSendVolume?: number;
@@ -703,6 +705,7 @@ export const createProcessedMicrophoneStream = async (
   },
 ): Promise<ProcessedMicrophoneStream> => {
   const userGains = normalizeEqualizerGains(settings.micEqualizerGains);
+  const suppression = ROOM_SUPPRESSION_PROFILES[settings.noiseSuppressionStrength ?? "auto"];
   const processorDiagnostics: ProcessedMicrophoneStream["processorDiagnostics"] = {
     noiseProcessor: settings.isNoiseSuppressionEnabled ? "deepfilter_loading" : "bypass",
     speechProtection: "inactive",
@@ -712,16 +715,14 @@ export const createProcessedMicrophoneStream = async (
     remoteEchoDetected: false,
     speechProbability: 0,
     remoteReferenceLevel: 0,
-    currentSuppressionLevel: settings.isNoiseSuppressionEnabled
-      ? DEEPFILTER_BASE_SUPPRESSION_LEVEL
-      : undefined,
+    currentSuppressionLevel: settings.isNoiseSuppressionEnabled ? suppression.noise : undefined,
     rawProcessedMix: settings.isNoiseSuppressionEnabled
       ? { raw: 0, processed: 1 }
       : { raw: 1, processed: 0 },
     processorOverruns: 0,
     averageProcessingMs: 0,
     maxProcessingMs: 0,
-    voiceEnhancementProcessor: settings.isVoiceEnhancementEnabled ? "dsp_active" : "bypass",
+    voiceEnhancementProcessor: "bypass",
     voiceEnhancementAverageProcessingMs: 0,
     voiceEnhancementMaxProcessingMs: 0,
     voiceEnhancementOverruns: 0,
@@ -780,36 +781,63 @@ export const createProcessedMicrophoneStream = async (
     source.connect(rawInputAnalyser);
     rawInputAnalyser.connect(rawInputMonitorSilence);
     rawInputMonitorSilence.connect(blendBus);
-    let voiceShaper: CommunicationVoiceShaper = { output: blendBus };
-    if (settings.isVoiceEnhancementEnabled) {
-      try {
-        voiceShaper = await connectCommunicationVoiceShaper(
-          context,
-          blendBus,
-          true,
-          (diagnostics) => {
-            if (disposed) return;
-            processorDiagnostics.voiceEnhancementAverageProcessingMs =
-              diagnostics.averageProcessingMs;
-            processorDiagnostics.voiceEnhancementMaxProcessingMs = diagnostics.maxProcessingMs;
-            processorDiagnostics.voiceEnhancementOverruns = diagnostics.overruns;
-            publishDiagnostics();
-          },
-          () => {
-            if (disposed) return;
-            processorDiagnostics.voiceEnhancementProcessor = "dsp_unavailable";
-            publishDiagnostics(true);
-            announceVoiceEnhancementUnavailable("processor_runtime_error");
-          },
-        );
-      } catch (error) {
-        processorDiagnostics.voiceEnhancementProcessor = "dsp_unavailable";
-        announceVoiceEnhancementUnavailable(
-          error instanceof Error ? error.message : "processor_initialization_failed",
-        );
+    const voiceOutput = context.createGain();
+    const voiceWetGain = context.createGain();
+    const voiceDryGain = context.createGain();
+    voiceWetGain.gain.value = 0;
+    blendBus.connect(voiceDryGain);
+    voiceDryGain.connect(voiceOutput);
+    voiceWetGain.connect(voiceOutput);
+    let voiceShaper: CommunicationVoiceShaper | undefined;
+    let voiceUnavailable = false;
+    const setVoiceEnhancement = async (enabled: boolean): Promise<boolean> => {
+      if (disposed) return false;
+      if (enabled && !voiceShaper && !voiceUnavailable) {
+        try {
+          voiceShaper = await connectCommunicationVoiceShaper(
+            context,
+            blendBus,
+            voiceWetGain,
+            () => disposed,
+            (diagnostics) => {
+              if (disposed) return;
+              processorDiagnostics.voiceEnhancementAverageProcessingMs =
+                diagnostics.averageProcessingMs;
+              processorDiagnostics.voiceEnhancementMaxProcessingMs = diagnostics.maxProcessingMs;
+              processorDiagnostics.voiceEnhancementOverruns = diagnostics.overruns;
+              publishDiagnostics();
+            },
+            () => {
+              if (disposed) return;
+              voiceUnavailable = true;
+              crossfade(context, voiceWetGain, voiceDryGain);
+              if (processorDiagnostics.voiceEnhancementProcessor !== "dsp_active") return;
+              processorDiagnostics.voiceEnhancementProcessor = "dsp_unavailable";
+              publishDiagnostics(true);
+              announceVoiceEnhancementUnavailable("processor_runtime_error");
+            },
+          );
+        } catch (error) {
+          if (disposed) return false;
+          processorDiagnostics.voiceEnhancementProcessor = "dsp_unavailable";
+          publishDiagnostics(true);
+          announceVoiceEnhancementUnavailable(
+            error instanceof Error ? error.message : "processor_initialization_failed",
+          );
+          return false;
+        }
       }
-    }
-    const equalized = connectMicrophoneEqualizer(context, voiceShaper.output, userGains, "off");
+      if (disposed || (enabled && (!voiceShaper || voiceUnavailable))) return false;
+      const next = enabled ? "dsp_active" : "bypass";
+      if (processorDiagnostics.voiceEnhancementProcessor === next) return true;
+      if (enabled) crossfade(context, voiceDryGain, voiceWetGain);
+      else crossfade(context, voiceWetGain, voiceDryGain);
+      processorDiagnostics.voiceEnhancementProcessor = next;
+      publishDiagnostics(true);
+      return true;
+    };
+    if (settings.isVoiceEnhancementEnabled) await setVoiceEnhancement(true);
+    const equalized = connectMicrophoneEqualizer(context, voiceOutput, userGains, "off");
     equalized.connect(outputGain);
     const rawGain = context.createGain();
     rawGain.gain.value = 1;
@@ -827,8 +855,8 @@ export const createProcessedMicrophoneStream = async (
     let processedGain: GainNode | undefined;
     let protectionWorklet: AudioWorkletNode | undefined;
     let protectionMonitorSilence: GainNode | undefined;
-    let currentSuppressionLevel = DEEPFILTER_BASE_SUPPRESSION_LEVEL;
-    let lastAppliedSuppressionLevel = DEEPFILTER_BASE_SUPPRESSION_LEVEL;
+    let currentSuppressionLevel: number = suppression.noise;
+    let lastAppliedSuppressionLevel: number = suppression.noise;
     const rawInputSamples = new Float32Array(rawInputAnalyser.fftSize);
     let overloadFrames = 0;
     let recoveryFrames = 0;
@@ -887,6 +915,9 @@ export const createProcessedMicrophoneStream = async (
     {
       try {
         protectionWorklet = await createProtectionWorkletNode(context);
+        if (settings.isNoiseSuppressionEnabled) {
+          protectionWorklet.port.postMessage({ type: "suppression-profile", ...suppression });
+        }
         rawGain.connect(protectionWorklet, 0, 0);
         if (settings.isNoiseSuppressionEnabled) protectionWorklet.connect(blendBus);
         // A disabled send Track may stop pulling its destination. Keep only the
@@ -979,7 +1010,6 @@ export const createProcessedMicrophoneStream = async (
           activeProcessor = processor;
           processedGain = gain;
           processorDiagnostics.noiseProcessor = "deepfilter_active";
-          currentSuppressionLevel = DEEPFILTER_BASE_SUPPRESSION_LEVEL;
           lastAppliedSuppressionLevel = Math.round(currentSuppressionLevel);
           processor.core.setSuppressionLevel(lastAppliedSuppressionLevel);
           if (protectionWorklet) {
@@ -1026,6 +1056,26 @@ export const createProcessedMicrophoneStream = async (
         outputGain.gain.setTargetAtTime(normalized, now, 0.018);
       },
       getSendVolume: () => outputGain.gain.value,
+      setVoiceEnhancement,
+      setNoiseSuppressionStrength: (strength) => {
+        if (disposed) return false;
+        const profile = ROOM_SUPPRESSION_PROFILES[strength ?? "auto"];
+        currentSuppressionLevel = profile.noise;
+        if (protectionWorklet) {
+          protectionWorklet.port.postMessage({ type: "suppression-profile", ...profile });
+        } else if (activeProcessor && processorDiagnostics.noiseProcessor === "deepfilter_active") {
+          try {
+            activeProcessor.core.setSuppressionLevel(profile.noise);
+            lastAppliedSuppressionLevel = profile.noise;
+            processorDiagnostics.currentSuppressionLevel = profile.noise;
+            publishDiagnostics(true);
+          } catch {
+            fallbackToRaw("suppression_update_failed");
+            return false;
+          }
+        }
+        return true;
+      },
       dispose: () => {
         disposed = true;
         removeInputLossListener?.();
@@ -1049,16 +1099,16 @@ export const createProcessedMicrophoneStream = async (
         rawInputAnalyser.disconnect();
         rawInputMonitorSilence.disconnect();
         blendBus.disconnect();
-        if (voiceShaper.worklet) {
+        if (voiceShaper) {
           voiceShaper.worklet.onprocessorerror = null;
           voiceShaper.worklet.port.onmessage = null;
         }
-        voiceShaper.mudCut?.disconnect();
-        voiceShaper.clarity?.disconnect();
-        voiceShaper.worklet?.disconnect();
-        voiceShaper.processedGain?.disconnect();
-        voiceShaper.bypassGain?.disconnect();
-        voiceShaper.merge?.disconnect();
+        voiceShaper?.mudCut.disconnect();
+        voiceShaper?.clarity.disconnect();
+        voiceShaper?.worklet.disconnect();
+        voiceWetGain.disconnect();
+        voiceDryGain.disconnect();
+        voiceOutput.disconnect();
         outputGain.disconnect();
         outputLimiter.disconnect();
         if (settings.stopInputOnDispose !== false) {

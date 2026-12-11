@@ -1,0 +1,163 @@
+.account-login-summary {
+  position: relative;
+  min-width: 0;
+  z-index: 1;
+}
+
+.account-remembered-identity {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 6px 9px;
+  border: 1px solid rgba(151, 183, 220, 0.46);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.62);
+  cursor: pointer;
+  list-style: none;
+}
+
+.account-remembered-identity::-webkit-details-marker {
+  display: none;
+}
+
+.account-remembered-identity > strong {
+  flex: 1;
+  font-size: 13px;
+  color: #405776;
+}
+
+.account-remembered-identity[aria-disabled="true"] {
+  cursor: default;
+}
+
+.account-remembered-identity:hover:not([aria-disabled="true"]),
+.account-login-summary[open] .account-remembered-identity {
+  border-color: #80a6d7;
+  background: #f9fcff;
+}
+
+.account-remembered-avatar {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 11px;
+  color: #3e75c6;
+  background: #e8f2ff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.account-remembered-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.account-remembered-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.account-remembered-copy strong,
+.account-remembered-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-remembered-copy strong {
+  color: #314158;
+  font-size: 13px;
+}
+
+.account-remembered-copy small {
+  color: #8494aa;
+  font-size: 10px;
+}
+
+.account-saved-chevron {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: #4a6385;
+}
+
+.account-login-summary[open] .account-saved-chevron {
+  rotate: 180deg;
+}
+
+.account-saved-menu {
+  position: absolute;
+  inset: calc(100% + 6px) 0 auto;
+  padding: 5px;
+  border: 1px solid #b7cce6;
+  border-radius: 15px;
+  color: #314158;
+  background: #f7fbff;
+  box-shadow: 0 10px 24px rgba(48, 79, 119, 0.19);
+}
+
+.account-saved-menu ul {
+  max-height: min(196px, 30dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.account-saved-menu li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 10px;
+}
+
+.account-saved-option,
+.account-saved-new,
+.account-saved-forget {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border-radius: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-saved-option {
+  flex: 1;
+  min-height: 42px;
+  padding: 4px 8px;
+}
+
+.account-saved-option .account-remembered-avatar {
+  width: 29px;
+  height: 29px;
+  border-radius: 8px;
+}
+
+.account-saved-option[aria-pressed="true"],
+.account-saved-menu button:hover:enabled {
+  background: #e5effb;
+}
+
+.account-saved-forget {
+  min-width: 30px;
+  min-height: 32px;
+  justify-content: center;
+  color: #596f8d;
+}
+
+.account-saved-new {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  color: #285d9e;
+  font-size: 12px;
+  font-weight: 650;
+}

@@ -238,6 +238,7 @@ export interface DailyRoomGameMatch {
   observedAt: number;
   participantNicknames: string[];
   sameMatch: boolean;
+  results?: (import("./game-session.types").LeagueMatchResult & { nickname: string })[];
 }
 
 export interface DailyRoomReport {

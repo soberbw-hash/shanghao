@@ -78,6 +78,7 @@ export interface CloudBaseVerification {
 }
 
 const PHONE_PATTERN = /^\+[1-9]\d{7,14}$/;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RESERVED_USERNAMES = new Set([
   "admin",
   "administrator",
@@ -147,7 +148,7 @@ export class CloudBaseAccountClient {
   async requestVerificationCode(phoneInput: string): Promise<void> {
     const phoneNumber = normalizeCloudBasePhone(phoneInput);
     try {
-      const result = await this.auth.getVerification({ phone_number: phoneNumber });
+      const result = await this.auth.getVerification({ phone_number: phoneNumber, target: "ANY" });
       assertCloudBaseAuthSuccess(result);
       const verificationId = result.verification_id?.trim();
       if (!verificationId) throw new Error("verification_id_missing");
@@ -261,12 +262,13 @@ export class CloudBaseAccountClient {
     newPassword?: string,
   ): Promise<void> {
     const identifier = identifierInput.trim();
-    const target = /^1\d{10}$/.test(identifier) ? normalizeCloudBasePhone(identifier) : identifier;
-    if (!target || target.length > 254) {
-      throw new AccountDesktopError("account_invalid_request");
-    }
+    const isEmail = identifier.includes("@");
+    if (isEmail && (!EMAIL_PATTERN.test(identifier) || identifier.length > 254))
+      throw new AccountDesktopError("account_email_invalid");
+    const target = isEmail ? identifier.toLowerCase() : normalizeCloudBasePhone(identifier);
+    const completing = verificationCode !== undefined || newPassword !== undefined;
     try {
-      if (verificationCode !== undefined || newPassword !== undefined) {
+      if (completing) {
         const pending = this.passwordReset;
         if (!pending || pending.target !== target || pending.expiresAt <= Date.now()) {
           throw new AccountDesktopError("account_verification_expired");
@@ -291,11 +293,9 @@ export class CloudBaseAccountClient {
         this.passwordReset = undefined;
         return;
       }
-      this.passwordReset = undefined;
       const result = await this.auth.resetPasswordForEmail(target);
       assertCloudBaseAuthSuccess(result);
-      if (!result.data?.updateUser)
-        throw new AccountDesktopError("account_verification_send_failed");
+      if (!result.data?.updateUser) throw new Error("reset_challenge_missing");
       this.passwordReset = {
         target,
         expiresAt: Date.now() + 10 * 60_000,
@@ -303,7 +303,12 @@ export class CloudBaseAccountClient {
       };
     } catch (error) {
       if (error instanceof AccountDesktopError) throw error;
-      throw this.mapError(error, "account_network_error", "password_reset");
+      if (completing) throw this.mapError(error, "account_request_failed", "password_reset");
+      throw this.mapError(
+        error,
+        "account_verification_send_failed",
+        isEmail ? "send_reset_email" : "send_reset_sms",
+      );
     }
   }
 
@@ -370,7 +375,8 @@ export class CloudBaseAccountClient {
     session: PersistedAccountSession;
   }> {
     const user = await this.requireUser();
-    return { profile: this.toProfile(user), session: await this.getSession() };
+    const profile = this.toProfile(user);
+    return { profile, session: { ...(await this.getSession()), userId: profile.userId } };
   }
 
   private async requireUser(): Promise<CloudBaseUser> {
@@ -435,6 +441,7 @@ export class CloudBaseAccountClient {
       fields.error_code,
       fields.errorCode,
       fields.category,
+      fields.status,
       fields.error_description,
       fields.message,
       typeof error === "string" ? error : undefined,
@@ -442,25 +449,28 @@ export class CloudBaseAccountClient {
       .filter((value): value is string => typeof value === "string")
       .join(" ")
       .toLowerCase();
+    const sendingCode =
+      stage === "send_code" || stage === "send_reset_sms" || stage === "send_reset_email";
     let code = fallback;
     if (error instanceof AccountDesktopError) code = error.code;
+    else if (/captcha/.test(detail)) code = "account_verification_challenge_required";
     else if (
       /network|fetch failed|failed to fetch|econn|enotfound|etimedout|timeout/.test(detail)
     ) {
-      code = /verification|otp/.test(detail)
-        ? "account_verification_expired"
-        : "account_network_error";
+      code = "account_network_error";
     } else if (/resource_exhausted|rate.limit|too.many|too.frequent/.test(detail)) {
-      code = stage === "send_code" ? "account_verification_rate_limited" : "account_rate_limited";
+      code = sendingCode ? "account_verification_rate_limited" : "account_rate_limited";
     } else if (
-      stage === "send_code" &&
-      /unimplemented|sms.{0,24}(not.?configured|disabled|unavailable)|provider.{0,24}(not.?configured|disabled|unavailable)|template.{0,24}(not.?approved|invalid|missing)/.test(
+      sendingCode &&
+      /unimplemented|provider_not_enabled|login_method_disabled|login_type_disabled|(?:sms|email|provider).{0,24}(not.?configured|disabled|unavailable)|(?:template|signature).{0,24}(not.?approved|invalid|missing)/.test(
         detail,
       )
     ) {
-      code = "account_sms_channel_unavailable";
-    } else if (/captcha/.test(detail)) code = "account_verification_challenge_required";
-    else if (
+      code =
+        stage === "send_reset_email"
+          ? "account_email_channel_unavailable"
+          : "account_sms_channel_unavailable";
+    } else if (
       /permission_denied|provider_not_enabled|login_method_disabled|invalid_client|invalid_api_key|unauthorized_client|service_error|server_error|temporarily_unavailable/.test(
         detail,
       )
@@ -469,8 +479,8 @@ export class CloudBaseAccountClient {
     } else if (
       /invalid_username_or_password|invalid_credentials|wrong_password|user_not_found/.test(detail)
     ) {
-      code = "account_invalid_credentials";
-    } else if (/verification|otp/.test(detail) && !/missing/.test(detail)) {
+      code = sendingCode ? fallback : "account_invalid_credentials";
+    } else if (!sendingCode && /verification|otp/.test(detail) && !/missing/.test(detail)) {
       code = /expired/.test(detail)
         ? "account_verification_expired"
         : "account_verification_invalid";

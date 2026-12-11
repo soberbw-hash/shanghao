@@ -1307,7 +1307,7 @@ export class SignalingServer extends EventEmitter {
     // to start, change or clear the persisted game session.
     if (
       !isTemporaryRoomSessionId(message.roomId) &&
-      (message.gameName !== undefined || gameSession?.phase === "in-game")
+      (message.gameName !== undefined || gameSession)
     ) {
       const member = room.peers.getPeer(message.peerId);
       const identity = member?.profileId || message.peerId;
@@ -1316,15 +1316,7 @@ export class SignalingServer extends EventEmitter {
       void this.dailyRoomReports.then((store) => {
         if (message.gameName !== undefined)
           store.recordGame(message.roomId, identity, nickname, normalizedGameName, now);
-        if (gameSession?.phase === "in-game")
-          store.recordLeagueMatch(
-            message.roomId,
-            identity,
-            nickname,
-            gameSession,
-            message.gameMatchKey,
-            now,
-          );
+        if (gameSession) this.chronicle.recordMatch(message, gameSession, identity, nickname, now);
       });
     }
     const needsAvatarSnapshot =

@@ -1,9 +1,11 @@
 import {
   isGameMatchKey,
+  isLeagueMatchResult,
   LEAGUE_MODES,
   type DailyRoomGameMatch,
   type GameSessionActivity,
   type LeagueMode,
+  type LeagueMatchResult,
 } from "@private-voice/shared";
 
 const MAX_GAME_AGE = 12 * 3600_000;
@@ -17,6 +19,7 @@ export type GameMatchObservation = {
   startedAt?: number;
   mode?: LeagueMode;
   matchKey?: string;
+  result?: LeagueMatchResult;
 };
 
 const time = (value: unknown): value is number =>
@@ -40,6 +43,13 @@ export function readGameMatchObservation(value: unknown): GameMatchObservation |
       : undefined;
   const matchKey = isGameMatchKey(input.matchKey) ? input.matchKey : undefined;
   if (!startedAt && !matchKey) return undefined;
+  const result =
+    startedAt !== undefined &&
+    isLeagueMatchResult(input.result) &&
+    input.result.endedAt >= startedAt &&
+    input.result.endedAt - startedAt <= MAX_GAME_AGE
+      ? { outcome: input.result.outcome, endedAt: input.result.endedAt }
+      : undefined;
   return {
     identityId: input.identityId.slice(0, 160),
     nickname: input.nickname.trim().slice(0, 32) || "朋友",
@@ -47,6 +57,7 @@ export function readGameMatchObservation(value: unknown): GameMatchObservation |
     startedAt,
     matchKey,
     mode: input.mode && LEAGUE_MODES.includes(input.mode) ? input.mode : undefined,
+    ...(result ? { result } : {}),
   };
 }
 
@@ -56,16 +67,21 @@ export function observeLeagueMatch(
   session: GameSessionActivity,
   matchKey: string | undefined,
   observedAt: number,
+  result?: LeagueMatchResult,
 ) {
-  if (session.source !== "league" || session.phase !== "in-game") return undefined;
-  return readGameMatchObservation({
+  if (session.source !== "league") return undefined;
+  const observation = readGameMatchObservation({
     identityId,
     nickname,
     observedAt,
     startedAt: session.startedAt,
     mode: session.mode,
     matchKey,
+    result: result && result.endedAt <= observedAt + CLOCK_TOLERANCE ? result : undefined,
   });
+  return session.phase === "in-game" || (session.phase === "post-game" && observation?.result)
+    ? observation
+    : undefined;
 }
 
 const closeStarts = (a: GameMatchObservation, b: GameMatchObservation) =>
@@ -93,14 +109,17 @@ export function upsertGameMatchObservation(
   const startedAt = previous.startedAt ?? incoming.startedAt;
   const matchKey = previous.matchKey ?? incoming.matchKey;
   const mode = previous.mode ?? incoming.mode;
+  const result = previous.result ?? incoming.result;
   if (
     startedAt === previous.startedAt &&
     matchKey === previous.matchKey &&
     mode === previous.mode &&
+    result === previous.result &&
     incoming.nickname === previous.nickname
   )
     return false;
   Object.assign(previous, { startedAt, matchKey, mode, nickname: incoming.nickname });
+  if (result) previous.result = result;
   return true;
 }
 
@@ -126,6 +145,9 @@ export function summarizeGameMatches(
       const members = [...new Map(group.map((row) => [row.identityId, row])).values()];
       const starts = group.flatMap((row) => (row.startedAt === undefined ? [] : [row.startedAt]));
       const mode = group.find((row) => row.mode)?.mode;
+      const results = members.flatMap((row) =>
+        row.result ? [{ ...row.result, nickname: row.nickname }] : [],
+      );
       return {
         gameName: "英雄联盟",
         mode: group.every((row) => !row.mode || row.mode === mode) ? mode : undefined,
@@ -133,6 +155,7 @@ export function summarizeGameMatches(
         observedAt: Math.min(...group.map((row) => row.observedAt)),
         participantNicknames: members.map((row) => row.nickname),
         sameMatch: members.length >= 2,
+        ...(results.length ? { results } : {}),
       };
     })
     .sort((a, b) => startOrObservation(a) - startOrObservation(b));
@@ -145,17 +168,22 @@ const beijingTime = new Intl.DateTimeFormat("sv-SE", {
 });
 
 export const gameMatchPromptRules =
-  "对局资料使用北京时间。只有 sameMatch 为 true 才能确认这些成员在同一局。其余只记录个人开打，无需给同局另加标签。开打时间缺失时不能把检测时间当开打时间，也不要据此推断输赢或谁同队。近期开打时间可以用于安排建议，建议要与已发生的事实区分开。";
+  "对局资料使用北京时间。只有 sameMatch 为 true 才能确认这些成员在同一局，同局合并叙述，不同局各自叙述。results 只代表列出的玩家，缺少结果时不要推断输赢，任何情况下都不要推断谁同队。开打时间缺失时不要把检测时间当开打时间。近期开打时间可用于安排建议，建议要与已发生的事实区分开。";
 
 export function gameMatchesForPrompt(matches: readonly DailyRoomGameMatch[]) {
   return matches.map(
-    ({ gameName, mode, startedAt, observedAt, participantNicknames, sameMatch }) => ({
+    ({ gameName, mode, startedAt, observedAt, participantNicknames, sameMatch, results }) => ({
       gameName,
       mode,
       startedAt: startedAt === undefined ? undefined : beijingTime.format(startedAt),
       detectedAt: startedAt === undefined ? beijingTime.format(observedAt) : undefined,
       participantNicknames,
       sameMatch,
+      results: results?.map(({ nickname, outcome, endedAt }) => ({
+        nickname,
+        outcome,
+        endedAt: beijingTime.format(endedAt),
+      })),
     }),
   );
 }

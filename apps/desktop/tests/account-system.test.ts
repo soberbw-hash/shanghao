@@ -432,7 +432,7 @@ test("registration form stays compact and scrollable in a short window", async (
   );
 });
 
-test("remembered login uses Electron secure storage and only explicit logout clears it", async () => {
+test("saved account selection keeps passwords in Electron main and survives logout", async () => {
   const accountPage = await readFile(
     new URL("../src/renderer/src/pages/AccountPage.tsx", import.meta.url),
     "utf8",
@@ -446,19 +446,17 @@ test("remembered login uses Electron secure storage and only explicit logout cle
     "utf8",
   );
 
-  assert.match(accountPage, /getRememberedLogin\(\)/);
-  assert.match(accountPage, /setPassword\(\(current\) => current \|\| remembered\.password\)/);
+  assert.match(accountPage, /listSavedAccounts\(\)/);
+  assert.match(accountPage, /loginSavedAccount\(selectedAccount\.id, rememberMe\)/);
+  assert.doesNotMatch(accountPage, /(?:remembered|selectedAccount)\.password/);
   assert.match(accountPage, /AccountLoginSummary/);
   assert.match(accountPage, /return <HomePage \/>/);
   assert.doesNotMatch(accountPage, /automaticEntryIdentity=/);
   assert.match(sessionStore, /safeStorage\.encryptStringAsync/);
   assert.match(sessionStore, /account-login\.bin/);
-  assert.match(accountService, /async logout\(\)[\s\S]*clearRememberedLogin\(\)/);
-  const clearSessionBody = accountService.match(
-    /private async clearSession\(\)[\s\S]*?\n {2}\}/,
-  )?.[0];
-  assert.ok(clearSessionBody);
-  assert.doesNotMatch(clearSessionBody, /clearRememberedLogin\(\)/);
+  const logout = accountService.match(/async logout\(\)[\s\S]*?\n {2}\}/)?.[0];
+  assert.match(logout ?? "", /clearSession\(\)/);
+  assert.doesNotMatch(logout ?? "", /removeRemembered|forgetSaved/);
 });
 
 test("login keeps sound settings in the card header and explains temporary guest access", async () => {
@@ -512,7 +510,7 @@ test("old account servers are identified before credentials can be submitted", a
 
   assert.match(desktopService, /response\.status === 404[\s\S]*account_server_upgrade_required/);
   assert.match(accountPage, /accountServiceReady = snapshot\.configured/);
-  assert.match(accountPage, /isBusy \|\| !accountServiceReady/);
+  assert.match(accountPage, /isBusy \|\| forgettingAccount \|\| !accountServiceReady/);
   assert.match(messages, /当前房间服务器还是旧版本/);
   assert.match(messages, /未启用账号开发测试连接/);
 });

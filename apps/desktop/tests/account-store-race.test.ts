@@ -44,7 +44,6 @@ function fixture() {
             return () => undefined;
           },
           getSnapshot: () => pending,
-          getRememberedLogin: async () => undefined,
           login: () => pending,
         },
       },

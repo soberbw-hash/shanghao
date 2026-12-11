@@ -12,6 +12,7 @@ export const createRoomMicrophoneProcessor = (
     micEqualizerGains: settings?.micEqualizerGains ?? [0, 0, 0, 0, 0],
     lowCutFrequency: settings?.lowCutFrequency ?? "75",
     isNoiseSuppressionEnabled: settings?.isNoiseSuppressionEnabled ?? true,
+    noiseSuppressionStrength: settings?.noiseSuppressionStrength ?? "auto",
     isVoiceEnhancementEnabled: settings?.isVoiceEnhancementEnabled ?? true,
     microphoneSendVolume: settings?.microphoneSendVolume ?? 1,
     getRemoteReferenceLevel: () => getRemoteAudioMixer().getRemoteReferenceLevel(),

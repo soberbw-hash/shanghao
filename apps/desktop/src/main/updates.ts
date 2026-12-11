@@ -120,6 +120,8 @@ const parsePolicy = (releaseNotes?: string): UpdatePolicy => {
 };
 
 export class UpdateService {
+  private checking?: Promise<UpdateCheckResult>;
+  private lastCheckAt = 0;
   private lastResult?: UpdateCheckResult;
   private cachedRelease?: { release: GitHubReleaseResponse; etag?: string; checkedAt: number };
   private statusListener?: (status: UpdateStatus) => void;
@@ -188,7 +190,29 @@ export class UpdateService {
     this.deferBackgroundDownload = guard;
   }
 
-  async check(): Promise<UpdateCheckResult> {
+  startBackgroundChecks(): () => void {
+    const check = () => {
+      if (Date.now() - this.lastCheckAt > 60_000) void this.check().catch(() => undefined);
+    };
+    const startup = setTimeout(check, 8000);
+    const repeat = setInterval(check, 30 * 60_000);
+    startup.unref();
+    repeat.unref();
+    return () => {
+      clearTimeout(startup);
+      clearInterval(repeat);
+    };
+  }
+
+  check(): Promise<UpdateCheckResult> {
+    this.checking ??= this.checkRelease().finally(() => {
+      this.lastCheckAt = Date.now();
+      this.checking = undefined;
+    });
+    return this.checking;
+  }
+
+  private async checkRelease(): Promise<UpdateCheckResult> {
     if (!this.downloadStarted && !this.downloadedVersion) {
       this.emit({ phase: "checking", message: "正在检查更新…" });
     }

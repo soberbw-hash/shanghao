@@ -923,7 +923,6 @@ html:not(.is-app-window-focused) .window-frame {
   .audio-control-popover,
   .member-audio-popover,
   .account-audio-menu,
-  .phone-mic-dialog,
   dialog.island-panel
 ) {
   background: var(--sg-overlay-surface) !important;
@@ -931,7 +930,7 @@ html:not(.is-app-window-focused) .window-frame {
   -webkit-backdrop-filter: blur(24px) saturate(134%) !important;
 }
 
-:where(.modal-scrim, .update-modal-backdrop, .donation-modal-backdrop, .phone-mic-backdrop) {
+:where(.modal-scrim, .update-modal-backdrop, .donation-modal-backdrop) {
   background-color: var(--sg-overlay-tint) !important;
   backdrop-filter: blur(var(--sg-overlay-blur)) saturate(112%) !important;
   -webkit-backdrop-filter: blur(var(--sg-overlay-blur)) saturate(112%) !important;

@@ -85,6 +85,7 @@ export const defaultSettings: AppSettings = {
   isAiAutoOrganizeEnabled: true,
   isAiAutoUploadEnabled: false,
   isNoiseSuppressionEnabled: true,
+  noiseSuppressionStrength: "auto",
   isEchoCancellationEnabled: true,
   isAutoGainControlEnabled: true,
   isVoiceEnhancementEnabled: true,
@@ -99,6 +100,7 @@ export const defaultSettings: AppSettings = {
   soundVolume: 0.72,
   isSystemNotificationEnabled: true,
   isGameDetectionEnabled: true,
+  isRiftKitAutoLaunchEnabled: false,
   isDynamicWeatherEnabled: true,
   weatherLocationMode: "auto",
   weatherManualCity: "",
@@ -414,6 +416,7 @@ export const migrateSettings = (raw: RawSettings): MigrationResult => {
     soundVolume: normalizeNumber(raw.soundVolume, defaultSettings.soundVolume, 0, 1),
     isSystemNotificationEnabled: true,
     isGameDetectionEnabled: true,
+    isRiftKitAutoLaunchEnabled: raw.isRiftKitAutoLaunchEnabled === true,
     // Dynamic weather is always on; legacy opt-out values must not leave the
     // feature disabled after its user-facing switch is removed.
     isDynamicWeatherEnabled: true,
@@ -427,6 +430,10 @@ export const migrateSettings = (raw: RawSettings): MigrationResult => {
     lowCutFrequency: "75",
     micMonitorMode: "processed",
     isNoiseSuppressionEnabled: raw.isNoiseSuppressionEnabled !== false,
+    noiseSuppressionStrength:
+      raw.noiseSuppressionStrength === "low" || raw.noiseSuppressionStrength === "strong"
+        ? raw.noiseSuppressionStrength
+        : "auto",
     isEchoCancellationEnabled: raw.isEchoCancellationEnabled !== false,
     isAutoGainControlEnabled: raw.isAutoGainControlEnabled !== false,
     isVoiceEnhancementEnabled: raw.isVoiceEnhancementEnabled !== false,

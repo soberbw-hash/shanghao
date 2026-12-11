@@ -36,6 +36,7 @@ export const matchesRoomChronicleEntryDate = (at: number, date: string): boolean
   getRoomChronicleDate(at) === date || getShanghaiCalendarDate(at) === date;
 
 export interface RoomChronicleDay {
+  gameMatches?: import("./room.types").DailyRoomGameMatch[];
   date: string;
   entries: LocalChronicleEntry[];
 }

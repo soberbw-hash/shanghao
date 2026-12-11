@@ -5,13 +5,17 @@ interface SwitchProps {
   onChange: (nextValue: boolean) => void;
   ariaLabel?: string;
   isDisabled?: boolean;
+  isBusy?: boolean;
 }
 
-export const Switch = ({ isChecked, onChange, ariaLabel, isDisabled = false }: SwitchProps) => (
+export const Switch = ({ isChecked, onChange, ariaLabel, isDisabled, isBusy }: SwitchProps) => (
   <button
     type="button"
-    onClick={() => onChange(!isChecked)}
+    onClick={() => {
+      if (!isBusy) onChange(!isChecked);
+    }}
     disabled={isDisabled}
+    aria-disabled={isBusy || undefined}
     className={cn(
       "relative inline-flex h-7 w-12 items-center rounded-full border shadow-[inset_0_1px_2px_rgba(30,45,70,.08),0_2px_6px_rgba(63,102,160,.07)] transition-[background-color,border-color,box-shadow,opacity] duration-150 disabled:cursor-not-allowed disabled:opacity-50",
       "shanghao-switch",

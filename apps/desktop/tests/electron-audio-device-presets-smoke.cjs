@@ -9,13 +9,23 @@ app.disableHardwareAcceleration();
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 const deadline = setTimeout(() => app.exit(1), 30000);
 app.whenReady().then(async () => {
-  const view = new BrowserWindow({ show: false, width: 900, height: 700,
-    webPreferences: { backgroundThrottling: false, offscreen: true } });
+  const view = new BrowserWindow({
+    show: false,
+    width: 900,
+    height: 700,
+    webPreferences: { backgroundThrottling: false, offscreen: true },
+  });
   try {
     view.webContents.setAudioMuted(true);
     const file = path.resolve("tests/visual/audio-device-presets.html").replaceAll("\\", "/");
-    if (process.env.SHANGHAO_STATIC_FIXTURE) await view.loadFile(path.resolve("../../artifacts/native-ui/audio-device-presets.static.html"));
-    else await view.loadURL(`${process.env.SHANGHAO_TEST_ORIGIN ?? "http://127.0.0.1:5174"}/@fs/${file}`);
+    if (process.env.SHANGHAO_STATIC_FIXTURE)
+      await view.loadFile(
+        path.resolve("../../artifacts/native-ui/audio-device-presets.static.html"),
+      );
+    else
+      await view.loadURL(
+        `${process.env.SHANGHAO_TEST_ORIGIN ?? "http://127.0.0.1:5174"}/@fs/${file}`,
+      );
     const result = await view.webContents.executeJavaScript(`(async () => {
       const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
       const check=(ok,reason)=>{if(!ok)throw Error(reason)};
@@ -43,6 +53,21 @@ app.whenReady().then(async () => {
       check(rows.length===2,'two profiles missing');
       check(document.querySelectorAll('.audio-presets-dialog select').length===4,'device selectors missing');
       check(!document.querySelector('.audio-presets-dialog .shortcut-input-wrap'),'shortcut still occupies the dialog');
+      const themedDialog=document.querySelector('.audio-presets-dialog:modal');
+      const scene=document.createElement('div');
+      scene.className='room-environment';scene.hidden=true;document.body.append(scene);
+      scene.dataset.light='day';
+      const daySurface=getComputedStyle(themedDialog).backgroundColor;
+      const daySelect=getComputedStyle(rows[0].querySelector('select')).backgroundColor;
+      const dayBackdrop=getComputedStyle(themedDialog,'::backdrop').backgroundColor;
+      check(getComputedStyle(themedDialog).colorScheme==='light','day scene did not use the light audio preset dialog');
+      for(const light of ['night','rain-night']){
+        scene.dataset.light=light;
+        check(getComputedStyle(themedDialog).colorScheme==='dark'&&getComputedStyle(themedDialog).backgroundColor!==daySurface,'night scene did not darken the audio preset dialog');
+        check(getComputedStyle(rows[0].querySelector('select')).backgroundColor!==daySelect,'audio preset fields remained light');
+        check(getComputedStyle(themedDialog,'::backdrop').backgroundColor!==dayBackdrop&&getComputedStyle(themedDialog,'::backdrop').backdropFilter.includes('blur('),'night preset backdrop did not use shared dark blur');
+      }
+      scene.remove();
       fixture.markMissing(); await wait(50);
       const count=fixture.switches;
       rows[1].querySelector('.audio-preset-switch').click(); await wait(500);
@@ -108,11 +133,12 @@ app.whenReady().then(async () => {
       check(cards[1].classList.contains('is-active')&&!cards[0].classList.contains('is-active'),'second card did not become the sole active card');
       return {ok:true,switches:count,gateWasClosed:fixture.gateWasClosed,roomChangeSafe:true,profileSave:true,draftDevices:true,clickableCards:true,doubleSaveGuard:true,settingsShortcut:true,menuPreserved:true,outputRoute:fixture.route()};
     })()`);
-    const geometry=[];
+    const geometry = [];
     for (const width of [900, 520, 360]) {
       view.setSize(width, 740);
-      await new Promise(resolve=>setTimeout(resolve,100));
-      geometry.push(await view.webContents.executeJavaScript(`(() => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      geometry.push(
+        await view.webContents.executeJavaScript(`(() => {
         const dialog=document.querySelector('.audio-presets-dialog'), cards=[...document.querySelectorAll('.audio-preset-row')];
         if(dialog.scrollWidth>dialog.clientWidth+1) throw Error('dialog horizontal overflow');
         for(const card of cards) for(const control of card.querySelectorAll('input,select')) {
@@ -120,13 +146,20 @@ app.whenReady().then(async () => {
           if(c.left<b.left||c.right>b.right+1)throw Error('device control escaped its card');
         }
         return {width:innerWidth,height:dialog.getBoundingClientRect().height,columns:cards[0].getBoundingClientRect().top===cards[1].getBoundingClientRect().top?2:1};
-      })()`));
+      })()`),
+      );
     }
-    view.setSize(900,740);await new Promise(resolve=>setTimeout(resolve,100));
-    const screenshot=path.join(os.tmpdir(),"shanghao-audio-device-presets.png");
-    await fs.writeFile(screenshot,(await view.webContents.capturePage()).toPNG());
+    view.setSize(900, 740);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const screenshot = path.join(os.tmpdir(), "shanghao-audio-device-presets.png");
+    await fs.writeFile(screenshot, (await view.webContents.capturePage()).toPNG());
     await view.webContents.executeJavaScript("window.audioPresetFixture.close()");
-    console.log(JSON.stringify({...result,geometry,screenshot}));
-    clearTimeout(deadline);app.exit(0);
-  } catch(error) { console.error(String(error));clearTimeout(deadline);app.exit(1); }
+    console.log(JSON.stringify({ ...result, geometry, screenshot }));
+    clearTimeout(deadline);
+    app.exit(0);
+  } catch (error) {
+    console.error(String(error));
+    clearTimeout(deadline);
+    app.exit(1);
+  }
 });

@@ -37,7 +37,28 @@ export interface DetectedGameSessionActivity extends GameSessionActivity {
   /** Local detection only. Transport it separately from the legacy public presence object. */
   matchKey?: string;
   championName?: string;
+  matchResult?: LeagueMatchResult;
 }
+
+export interface LeagueMatchResult {
+  outcome: "win" | "loss";
+  endedAt: number;
+}
+
+export function isLeagueMatchResult(value: unknown): value is LeagueMatchResult {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const result = value as Partial<LeagueMatchResult>;
+  return (
+    (result.outcome === "win" || result.outcome === "loss") &&
+    typeof result.endedAt === "number" &&
+    Number.isSafeInteger(result.endedAt) &&
+    result.endedAt > 0 &&
+    result.endedAt < 1e14
+  );
+}
+
+export const leagueModeLabel = (mode?: LeagueMode) =>
+  mode === "排位赛" ? "单双排" : mode === "灵活排位" ? "灵活组排" : mode;
 
 export const isLeagueChampionName = (value: unknown): value is string =>
   typeof value === "string" && /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .’'·&-]{0,31}$/u.test(value);

@@ -20,7 +20,10 @@
   --dialog-shadow: 0 20px 60px rgb(21 47 79 / 25%);
 }
 
-:root:has(.team-island:is(.weather-room-phase-night, .weather-room-default.ambient-night))
+:root:has(
+    .room-environment[data-light$="night"],
+    .team-island:is(.weather-room-phase-night, .weather-room-default.ambient-night)
+  )
   .app-dialog {
   color-scheme: dark;
   --dialog-scrim: rgb(8 15 30 / 45%);

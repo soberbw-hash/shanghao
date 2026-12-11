@@ -27,6 +27,8 @@ export async function createListenOnlyMicrophone(): Promise<ProcessedMicrophoneS
     onDiagnostics: () => () => undefined,
     setSendVolume: () => undefined,
     getSendVolume: () => 0,
+    setVoiceEnhancement: async () => false,
+    setNoiseSuppressionStrength: () => false,
     dispose: () => {
       if (disposed) return;
       disposed = true;

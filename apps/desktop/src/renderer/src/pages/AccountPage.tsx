@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Check, Eye, EyeOff, LoaderCircle, LockKeyhole, Smartphone, UserRound } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
-import type { AccountAvatarPresetId, AccountProfile } from "@private-voice/shared";
+import type { AccountAvatarPresetId, SavedAccount } from "@private-voice/shared";
 
 import {
   CLOUDBASE_USERNAME_MESSAGE,
@@ -14,7 +14,7 @@ import { BrandMark } from "../components/brand/BrandMark";
 import { AccountAudioControl } from "../components/account/AccountAudioControl";
 import { AccountLoginSummary } from "../components/account/AccountLoginSummary";
 import { ACCOUNT_AVATAR_PRESETS } from "../features/account/accountAvatarPresets";
-import { accountErrorMessage } from "../features/account/accountMessages";
+import { accountErrorCode, accountErrorMessage } from "../features/account/accountMessages";
 import { playUiSound } from "../features/audio/uiSound";
 import { motionCurve, motionDuration, motionSpring } from "../features/motion/motionSystem";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
@@ -44,6 +44,7 @@ export const AccountPage = () => {
   const isBusy = useAccountStore((state) => state.isBusy);
   const errorCode = useAccountStore((state) => state.errorCode);
   const login = useAccountStore((state) => state.login);
+  const loginSavedAccount = useAccountStore((state) => state.loginSavedAccount);
   const register = useAccountStore((state) => state.register);
   const requestVerificationCode = useAccountStore((state) => state.requestVerificationCode);
   const requestPasswordReset = useAccountStore((state) => state.requestPasswordReset);
@@ -61,8 +62,11 @@ export const AccountPage = () => {
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(true);
-  const [rememberedIdentifier, setRememberedIdentifier] = useState("");
-  const [rememberedProfile, setRememberedProfile] = useState<AccountProfile>();
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
+  const [savedAccountId, setSavedAccountId] = useState<string>();
+  const [forgettingAccount, setForgettingAccount] = useState(false);
+  const loginEdited = useRef(false);
+  const identifierInput = useRef<HTMLInputElement>(null);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isResetOpen, setIsResetOpen] = useState(false);
@@ -79,24 +83,39 @@ export const AccountPage = () => {
   >();
   const [localError, setLocalError] = useState<string>();
   const accountServiceReady = snapshot.configured && snapshot.status !== "unavailable";
+  const selectedAccount = savedAccounts.find((account) => account.id === savedAccountId);
 
   useEffect(() => {
+    if (snapshot.status === "signed_in" || snapshot.status === "guest") {
+      loginEdited.current = false;
+      setMode("login");
+      setIsResetOpen(false);
+      setSavedAccounts([]);
+      setSavedAccountId(undefined);
+      setIdentifier("");
+      setPassword("");
+      setShowPassword(false);
+      setRememberMe(true);
+      return;
+    }
+    if (snapshot.status === "loading" || !snapshot.configured) return;
     let active = true;
     void window.desktopApi.account
-      .getRememberedLogin()
-      .then((remembered) => {
-        if (!active || !remembered) return;
-        setIdentifier((current) => current || remembered.identifier);
-        setPassword((current) => current || remembered.password);
-        setRememberedIdentifier(remembered.identifier);
-        setRememberedProfile(remembered.profile);
-        setRememberMe(true);
+      .listSavedAccounts()
+      .then((accounts) => {
+        if (!active) return;
+        setSavedAccounts(accounts);
+        const latest = accounts[0];
+        if (!loginEdited.current && latest) {
+          setSavedAccountId(latest.id);
+          setIdentifier(latest.identifier);
+        }
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, []);
+  }, [snapshot.configured, snapshot.status]);
 
   useEffect(() => {
     if (resetCountdown <= 0) return;
@@ -124,8 +143,8 @@ export const AccountPage = () => {
       : "手机号验证后即可创建账号，昵称以后可以修改。";
 
   const canSubmit = useMemo(() => {
-    if (isBusy || !accountServiceReady) return false;
-    if (mode === "login") return Boolean(identifier.trim() && password);
+    if (isBusy || forgettingAccount || !accountServiceReady) return false;
+    if (mode === "login") return Boolean(identifier.trim() && (password || selectedAccount));
     return Boolean(
       phone.trim() &&
       /^\d{6}$/.test(verificationCode.trim()) &&
@@ -137,12 +156,14 @@ export const AccountPage = () => {
   }, [
     accountServiceReady,
     confirmPassword,
+    forgettingAccount,
     identifier,
     isBusy,
     mode,
     password,
     phone,
     selectedAvatarPresetId,
+    selectedAccount,
     username,
     verificationCode,
   ]);
@@ -154,11 +175,39 @@ export const AccountPage = () => {
     setResetPassword("");
     setResetConfirmation("");
     if (next === mode) return;
+    setPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
     clearError();
     setLocalError(undefined);
     setModeDirection(accountModeOrder[next] >= accountModeOrder[mode] ? 1 : -1);
     setMode(next);
     playUiSound("settings-section");
+  };
+
+  const selectSavedAccount = (account?: SavedAccount) => {
+    loginEdited.current = true;
+    setSavedAccountId(account?.id);
+    setIdentifier(account?.identifier ?? "");
+    setPassword("");
+    setShowPassword(false);
+    setRememberMe(true);
+    setLocalError(undefined);
+    clearError();
+    if (!account) identifierInput.current?.focus();
+  };
+
+  const forgetSavedAccount = async (id: string) => {
+    setForgettingAccount(true);
+    try {
+      await window.desktopApi.account.forgetSavedAccount(id);
+      setSavedAccounts((accounts) => accounts.filter((account) => account.id !== id));
+      if (savedAccountId === id) selectSavedAccount();
+    } catch (error) {
+      setLocalError(accountErrorMessage(error));
+    } finally {
+      setForgettingAccount(false);
+    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -168,10 +217,12 @@ export const AccountPage = () => {
       else await submitPasswordReset();
       return;
     }
+    if (!canSubmit) return;
     setLocalError(undefined);
     try {
       if (mode === "login") {
-        await login({ identifier: identifier.trim(), password, rememberMe });
+        if (selectedAccount && !password) await loginSavedAccount(selectedAccount.id, rememberMe);
+        else await login({ identifier: identifier.trim(), password, rememberMe });
         playUiSound("account-success");
         return;
       }
@@ -207,7 +258,19 @@ export const AccountPage = () => {
       await saveSettings({ accountAvatarPresetId: preset.id });
       playUiSound("account-success");
     } catch (error) {
-      if (!useAccountStore.getState().errorCode) {
+      if (
+        mode === "login" &&
+        selectedAccount &&
+        !password &&
+        [
+          "account_invalid_credentials",
+          "account_session_expired",
+          "account_saved_login_unavailable",
+        ].includes(accountErrorCode(error))
+      ) {
+        setSavedAccountId(undefined);
+        setLocalError("保存的登录信息已失效，请输入当前密码。");
+      } else if (!useAccountStore.getState().errorCode) {
         setLocalError(accountErrorMessage(error));
       }
       playUiSound("process-error");
@@ -232,7 +295,9 @@ export const AccountPage = () => {
       setResetCode("");
       setResetCountdown(60);
       setResetNotice(
-        "验证码已发送，请在下方填写验证码和新密码。若邮件提供的是链接，请按邮件提示操作。",
+        target.includes("@")
+          ? "请查收注册邮箱的验证码，包括垃圾邮件。若邮件提供的是链接，请按邮件提示操作。"
+          : "发送请求已提交，请查收短信。收到后填写验证码和新密码。",
       );
     } catch {
       // The store keeps the provider error in the shared account error area.
@@ -270,6 +335,7 @@ export const AccountPage = () => {
         newPassword: resetPassword,
       });
       setIdentifier(resetIdentifier.trim());
+      setSavedAccountId(undefined);
       setPassword("");
       setResetCode("");
       setResetPassword("");
@@ -364,11 +430,11 @@ export const AccountPage = () => {
           >
             {mode === "login" && !isResetOpen ? (
               <AccountLoginSummary
-                profile={rememberedProfile}
-                identifier={identifier}
-                isRemembered={
-                  Boolean(rememberedIdentifier) && rememberedIdentifier === identifier.trim()
-                }
+                accounts={savedAccounts}
+                selected={selectedAccount}
+                disabled={isBusy || forgettingAccount}
+                onSelect={selectSavedAccount}
+                onForget={(id) => void forgetSavedAccount(id)}
               />
             ) : null}
 
@@ -378,10 +444,19 @@ export const AccountPage = () => {
                 <div>
                   <UserRound />
                   <input
+                    ref={identifierInput}
                     autoFocus
                     autoComplete="username"
+                    disabled={isBusy || forgettingAccount}
                     value={identifier}
-                    onChange={(event) => setIdentifier(event.target.value)}
+                    onChange={(event) => {
+                      loginEdited.current = true;
+                      if (selectedAccount) setPassword("");
+                      setSavedAccountId(undefined);
+                      setIdentifier(event.target.value);
+                      setLocalError(undefined);
+                      clearError();
+                    }}
                     placeholder="输入账号或手机号"
                   />
                 </div>
@@ -530,6 +605,7 @@ export const AccountPage = () => {
                         }
                         void requestVerificationCode(phone.trim())
                           .then(() => {
+                            setVerificationCode("");
                             setVerificationCountdown(60);
                             playUiSound("account-success");
                           })
@@ -592,15 +668,22 @@ export const AccountPage = () => {
                   <LockKeyhole />
                   <input
                     autoComplete="current-password"
+                    disabled={isBusy || forgettingAccount}
                     type={showPassword ? "text" : "password"}
                     value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="输入密码"
+                    onChange={(event) => {
+                      loginEdited.current = true;
+                      setPassword(event.target.value);
+                      setLocalError(undefined);
+                      clearError();
+                    }}
+                    placeholder={selectedAccount ? "已记住密码，可直接登录" : "输入密码"}
                   />
                   <button
                     type="button"
                     className="account-password-toggle"
                     onClick={() => setShowPassword((current) => !current)}
+                    disabled={Boolean(selectedAccount && !password)}
                     aria-label={showPassword ? "隐藏密码" : "显示密码"}
                   >
                     {showPassword ? <EyeOff /> : <Eye />}
@@ -616,6 +699,7 @@ export const AccountPage = () => {
                     <label className="account-remember-me">
                       <input
                         type="checkbox"
+                        disabled={isBusy || forgettingAccount}
                         checked={rememberMe}
                         onChange={(event) => setRememberMe(event.target.checked)}
                       />

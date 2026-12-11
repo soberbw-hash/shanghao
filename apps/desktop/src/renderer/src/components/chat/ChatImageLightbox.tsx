@@ -1,7 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { gsap } from "gsap";
-import { motionDuration, motionEase } from "../../features/motion/motionSystem";
 import { preloadChatImage } from "../../features/chat/chatImagePreload";
 import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 import { AppDialog, DialogPending } from "../base/AppDialog";
@@ -14,7 +12,6 @@ interface ChatImageLightboxProps {
   kind?: "image" | "avatar";
   index?: number;
   total?: number;
-  direction?: -1 | 0 | 1;
   originElement: HTMLButtonElement | null;
   reduceMotion?: boolean;
   onNavigate?: (offset: -1 | 1) => void;
@@ -22,27 +19,59 @@ interface ChatImageLightboxProps {
   onClosed: () => void;
 }
 
-const getSpatialTransform = (source: DOMRect, image: HTMLImageElement) => {
-  const target = image.getBoundingClientRect();
-  const aspect = image.naturalWidth / image.naturalHeight;
-  const width = Math.min(target.width, target.height * aspect);
-  const height = width / aspect;
-  return {
-    x: source.left + source.width / 2 - target.left - target.width / 2,
-    y: source.top + source.height / 2 - target.top - target.height / 2,
-    scale: Math.max(
-      0.04,
-      Math.min(source.width / Math.max(width, 1), source.height / Math.max(height, 1)),
-    ),
-  };
-};
+function DecodedPreview({
+  image,
+  kind,
+  onCopy,
+}: Pick<ChatImageLightboxProps, "image" | "kind" | "onCopy">) {
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const isAvatar = kind === "avatar";
+  return (
+    <>
+      {status === "failed" ? (
+        <div className="chat-image-preview-loading" role="alert">
+          <strong>{isAvatar ? "头像无法打开" : "图片无法打开"}</strong>
+        </div>
+      ) : status === "loading" ? (
+        <div className="chat-image-preview-loading">
+          <DialogPending label={isAvatar ? "正在打开头像…" : "正在打开图片…"} />
+        </div>
+      ) : null}
+      <img
+        src={image.dataUrl}
+        alt={image.fileName || (isAvatar ? "头像预览" : "图片预览")}
+        width={image.width}
+        height={image.height}
+        decoding="async"
+        data-decoded={status === "ready" || undefined}
+        className={status === "ready" ? "app-dialog-reveal" : undefined}
+        draggable={false}
+        onLoad={({ currentTarget: element }) => {
+          void element.decode().then(
+            () => {
+              if (element.isConnected) setStatus("ready");
+            },
+            () => {
+              if (element.isConnected) setStatus("failed");
+            },
+          );
+        }}
+        onError={() => setStatus("failed")}
+        onContextMenu={(event) => {
+          if (!onCopy) return;
+          event.preventDefault();
+          onCopy(image.dataUrl);
+        }}
+      />
+    </>
+  );
+}
 
 export function ChatImageLightbox({
   image,
   kind = "image",
   index = 0,
   total = 1,
-  direction = 0,
   originElement,
   reduceMotion,
   onNavigate,
@@ -51,14 +80,8 @@ export function ChatImageLightbox({
 }: ChatImageLightboxProps) {
   const [open, setOpen] = useState(true);
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const imageRef = useRef<HTMLImageElement>(null);
   const initialOriginRef = useRef(originElement);
-  const didRevealImageRef = useRef(false);
-  const [readyImageUrl, setReadyImageUrl] = useState<string>();
-  const [failedImageUrl, setFailedImageUrl] = useState<string>();
   const reduced = usePrefersReducedMotion(reduceMotion);
-  const isImageReady = readyImageUrl === image.dataUrl;
-  const isImageFailed = failedImageUrl === image.dataUrl;
   const label = kind === "avatar" ? "头像预览" : "图片预览";
   const hasNavigation = total > 1 && Boolean(onNavigate);
   const aspect =
@@ -107,41 +130,6 @@ export function ChatImageLightbox({
     return () => dialog.removeEventListener("wheel", handleWheel);
   }, [open, hasNavigation, onNavigate]);
 
-  useLayoutEffect(() => {
-    const element = imageRef.current;
-    if (!open || !element || !isImageReady) return;
-    const initialReveal = !didRevealImageRef.current;
-    const origin = initialOriginRef.current;
-    didRevealImageRef.current = true;
-    if (reduced) {
-      gsap.set(element, { opacity: 1, x: 0, y: 0, scale: 1 });
-      return;
-    }
-    const source = initialReveal && origin?.isConnected ? origin.getBoundingClientRect() : null;
-    const from = source
-      ? { ...getSpatialTransform(source, element), opacity: 0.72 }
-      : { x: direction * 20, y: 0, scale: 1, opacity: 0 };
-    const reveal = gsap.fromTo(element, from, {
-      x: 0,
-      y: 0,
-      scale: 1,
-      opacity: 1,
-      duration: initialReveal ? motionDuration.relaxed : motionDuration.normal,
-      ease: motionEase.spatial,
-    });
-    return () => {
-      reveal.kill();
-    };
-  }, [open, isImageReady, image.dataUrl, direction, reduced]);
-
-  const markImageReady = (element: HTMLImageElement) => {
-    const finish = () => {
-      if (imageRef.current === element) setReadyImageUrl(image.dataUrl);
-    };
-    if (typeof element.decode !== "function") finish();
-    else void element.decode().then(finish, finish);
-  };
-
   const close = () => {
     setOpen(false);
   };
@@ -178,33 +166,7 @@ export function ChatImageLightbox({
           label={`关闭${label}`}
           onClick={close}
         />
-        {isImageFailed ? (
-          <div className="chat-image-preview-loading" role="alert">
-            <strong>{kind === "avatar" ? "头像无法打开" : "图片无法打开"}</strong>
-          </div>
-        ) : !isImageReady ? (
-          <div className="chat-image-preview-loading">
-            <DialogPending label={kind === "avatar" ? "正在打开头像…" : "正在打开图片…"} />
-          </div>
-        ) : null}
-        <img
-          ref={imageRef}
-          key={image.dataUrl}
-          src={image.dataUrl}
-          alt={image.fileName || label}
-          width={image.width}
-          height={image.height}
-          decoding="async"
-          style={{ opacity: 0 }}
-          draggable={false}
-          onLoad={(event) => markImageReady(event.currentTarget)}
-          onError={() => setFailedImageUrl(image.dataUrl)}
-          onContextMenu={(event) => {
-            if (!onCopy) return;
-            event.preventDefault();
-            onCopy(image.dataUrl);
-          }}
-        />
+        <DecodedPreview key={image.dataUrl} image={image} kind={kind} onCopy={onCopy} />
       </div>
       {hasNavigation ? (
         <>

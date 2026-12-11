@@ -1,4 +1,5 @@
 import { readFile, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 import { safeStorage } from "electron";
@@ -18,6 +19,12 @@ export interface PersistedAccountSession {
   tokenType: string;
   /** Identifies the auth provider so a migration never restores a stale token. */
   provider?: "cloudbase" | "supabase";
+  userId?: string;
+}
+
+interface SavedLogin extends AccountRememberedLogin {
+  id: string;
+  scope?: string;
 }
 
 const isPersistedSession = (value: unknown): value is PersistedAccountSession => {
@@ -33,7 +40,9 @@ const isPersistedSession = (value: unknown): value is PersistedAccountSession =>
     typeof candidate.expiresAt === "number" &&
     Number.isFinite(candidate.expiresAt) &&
     typeof candidate.tokenType === "string" &&
-    candidate.tokenType.length <= 32
+    candidate.tokenType.length <= 32 &&
+    (candidate.userId === undefined ||
+      (typeof candidate.userId === "string" && candidate.userId.length <= 128))
   );
 };
 
@@ -82,13 +91,19 @@ const rememberedProfile = (value: unknown): AccountProfile | undefined => {
 export class AccountSessionStore {
   private readonly filePath: string;
   private readonly rememberedLoginFilePath: string;
+  private sessionWrites: Promise<void> = Promise.resolve();
+  private loginWrites: Promise<void> = Promise.resolve();
 
   constructor(userDataDirectory: string) {
     this.filePath = path.join(userDataDirectory, "account-session.bin");
     this.rememberedLoginFilePath = path.join(userDataDirectory, "account-login.bin");
   }
 
-  async read(): Promise<PersistedAccountSession | undefined> {
+  read(): Promise<PersistedAccountSession | undefined> {
+    return this.withSessionFile(() => this.readSessionFile());
+  }
+
+  private async readSessionFile(): Promise<PersistedAccountSession | undefined> {
     let encrypted: Buffer;
     try {
       encrypted = await readFile(this.filePath);
@@ -101,7 +116,7 @@ export class AccountSessionStore {
       const decrypted = await safeStorage.decryptStringAsync(encrypted);
       const parsed = JSON.parse(decrypted.result) as unknown;
       if (!isPersistedSession(parsed)) throw new Error("invalid_account_session_shape");
-      if (decrypted.shouldReEncrypt) await this.write(parsed);
+      if (decrypted.shouldReEncrypt) await this.writeSessionFile(parsed);
       return parsed;
     } catch {
       // A transient OS key-store failure must not erase recoverable encrypted bytes.
@@ -109,7 +124,11 @@ export class AccountSessionStore {
     }
   }
 
-  async write(session: PersistedAccountSession): Promise<void> {
+  write(session: PersistedAccountSession): Promise<void> {
+    return this.withSessionFile(() => this.writeSessionFile(session));
+  }
+
+  private async writeSessionFile(session: PersistedAccountSession): Promise<void> {
     if (!isPersistedSession(session)) throw new Error("invalid_account_session_shape");
     if (!(await safeStorage.isAsyncEncryptionAvailable())) {
       throw new Error("account_secure_storage_unavailable");
@@ -118,44 +137,130 @@ export class AccountSessionStore {
     await writePrivateFileAtomically(this.filePath, encrypted);
   }
 
-  async clear(): Promise<void> {
-    await rm(this.filePath, { force: true });
+  clear(): Promise<void> {
+    return this.withSessionFile(() => rm(this.filePath, { force: true }));
   }
 
-  async readRememberedLogin(): Promise<AccountRememberedLogin | undefined> {
+  private withSessionFile<T>(operation: () => Promise<T>): Promise<T> {
+    const task = this.sessionWrites.then(operation);
+    this.sessionWrites = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
+
+  async readRememberedLogins(): Promise<SavedLogin[]> {
+    await this.loginWrites;
+    const { logins, shouldReEncrypt } = await this.readLoginFile();
+    if (shouldReEncrypt) await this.updateLoginFile((current) => current).catch(() => undefined);
+    return logins;
+  }
+
+  async readRememberedLogin(userId?: string, scope?: string): Promise<SavedLogin | undefined> {
+    return (await this.readRememberedLogins()).find(
+      (login) =>
+        (!userId || login.profile?.userId === userId) && (!login.scope || login.scope === scope),
+    );
+  }
+
+  async writeRememberedLogin(login: AccountRememberedLogin, scope?: string): Promise<void> {
+    if (!isRememberedLogin(login)) throw new Error("invalid_account_login_shape");
+    await this.updateLoginFile((logins) => {
+      const existing = logins.find((item) => this.matchesLogin(item, login, scope));
+      return [
+        { ...login, id: existing?.id ?? randomUUID(), scope },
+        ...logins.filter((item) => !this.matchesLogin(item, login, scope)),
+      ];
+    });
+  }
+
+  async removeRememberedLogin(id: string, scope?: string): Promise<void> {
+    await this.updateLoginFile((logins) =>
+      logins.filter((login) => login.id !== id || (login.scope && login.scope !== scope)),
+    );
+  }
+
+  async removeRememberedAccount(login: AccountRememberedLogin, scope?: string): Promise<void> {
+    await this.updateLoginFile((logins) =>
+      logins.filter((item) => !this.matchesLogin(item, login, scope)),
+    );
+  }
+
+  async updateRememberedProfile(profile: AccountProfile, scope?: string): Promise<void> {
+    await this.updateLoginFile((logins) =>
+      logins.map((login) =>
+        login.profile?.userId === profile.userId && (!login.scope || login.scope === scope)
+          ? { ...login, profile }
+          : login,
+      ),
+    );
+  }
+
+  private matchesLogin(item: SavedLogin, login: AccountRememberedLogin, scope?: string): boolean {
+    if (item.scope && item.scope !== scope) return false;
+    if (item.profile && login.profile) return item.profile.userId === login.profile.userId;
+    return item.identifier === login.identifier;
+  }
+
+  private async readLoginFile(): Promise<{ logins: SavedLogin[]; shouldReEncrypt: boolean }> {
     let encrypted: Buffer;
     try {
       encrypted = await readFile(this.rememberedLoginFilePath);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { logins: [], shouldReEncrypt: false };
       throw error;
     }
-
     try {
-      const decrypted = await safeStorage.decryptStringAsync(encrypted);
-      const parsed = JSON.parse(decrypted.result) as unknown;
-      if (!isRememberedLogin(parsed)) throw new Error("invalid_account_login_shape");
-      parsed.profile = rememberedProfile(parsed.profile);
-      if (decrypted.shouldReEncrypt) await this.writeRememberedLogin(parsed);
-      return parsed;
-    } catch {
-      // Keep the encrypted login for a later successful decrypt or explicit logout.
-      return undefined;
+      const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(encrypted);
+      const parsed = JSON.parse(result) as { version?: unknown; logins?: unknown };
+      // Read the single-account format without changing it until the first successful write.
+      if (parsed?.version === undefined && isRememberedLogin(parsed)) {
+        return {
+          logins: [{ ...parsed, id: "legacy", profile: rememberedProfile(parsed.profile) }],
+          shouldReEncrypt,
+        };
+      }
+      if (parsed?.version !== 2 || !Array.isArray(parsed.logins))
+        throw new Error("invalid_account_login_shape");
+      const logins = parsed.logins.map((login: SavedLogin) => {
+        if (
+          !isRememberedLogin(login) ||
+          typeof login.id !== "string" ||
+          !login.id ||
+          (login.scope !== undefined && typeof login.scope !== "string")
+        )
+          throw new Error("invalid_account_login_shape");
+        return { ...login, profile: rememberedProfile(login.profile) };
+      });
+      return { logins, shouldReEncrypt };
+    } catch (error) {
+      throw new Error("account_secure_storage_unavailable", { cause: error });
     }
   }
 
-  async writeRememberedLogin(login: AccountRememberedLogin): Promise<void> {
-    if (!isRememberedLogin(login)) throw new Error("invalid_account_login_shape");
-    if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-      throw new Error("account_secure_storage_unavailable");
-    }
-    const encrypted = await safeStorage.encryptStringAsync(
-      JSON.stringify({ ...login, profile: rememberedProfile(login.profile) }),
-    );
-    await writePrivateFileAtomically(this.rememberedLoginFilePath, encrypted);
-  }
-
-  async clearRememberedLogin(): Promise<void> {
-    await rm(this.rememberedLoginFilePath, { force: true });
+  private updateLoginFile(update: (logins: SavedLogin[]) => SavedLogin[]): Promise<void> {
+    const task = this.loginWrites.then(async () => {
+      const { logins: before, shouldReEncrypt } = await this.readLoginFile();
+      const logins = update(before);
+      if (
+        !shouldReEncrypt &&
+        before.length === logins.length &&
+        before.every((login, index) => login === logins[index])
+      )
+        return;
+      if (!(await safeStorage.isAsyncEncryptionAvailable()))
+        throw new Error("account_secure_storage_unavailable");
+      const encrypted = await safeStorage.encryptStringAsync(
+        JSON.stringify({
+          version: 2,
+          logins: logins.map((login) => ({ ...login, profile: rememberedProfile(login.profile) })),
+        }),
+      );
+      await writePrivateFileAtomically(this.rememberedLoginFilePath, encrypted);
+    });
+    this.loginWrites = task.catch(() => undefined);
+    return task;
   }
 }

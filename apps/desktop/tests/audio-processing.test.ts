@@ -193,13 +193,22 @@ test("microphone protection analyzes the same 512 samples at any worklet block s
   const samples = Float32Array.from({ length: 1_024 }, (_, index) =>
     index < 512 ? 0.04 * Math.sin((2 * Math.PI * 1_000 * index) / 48_000) : 0,
   );
-  const runBlocks = (blockSize: number): Array<{ rms: number; protectionActive: boolean }> => {
-    const messages: Array<{ type: string; rms: number; protectionActive: boolean }> = [];
+  type ProtectionMessage = {
+    type: string;
+    rms: number;
+    protectionActive: boolean;
+    targetSuppression: number;
+  };
+  const runBlocks = (
+    blockSize: number,
+    profile?: { noise: number; speech: number; raw: number },
+  ) => {
+    const messages: ProtectionMessage[] = [];
     let processorClass: unknown;
     class MockAudioWorkletProcessor {
       port = {
         onmessage: (_event: unknown) => undefined,
-        postMessage: (message: { type: string; rms: number; protectionActive: boolean }) => {
+        postMessage: (message: ProtectionMessage) => {
           messages.push(message);
         },
       };
@@ -219,8 +228,10 @@ test("microphone protection analyzes the same 512 samples at any worklet block s
       processorClass as new () => {
         process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean;
         frames: number;
+        port: { onmessage: (event: { data: unknown }) => void };
       }
     )();
+    if (profile) processor.port.onmessage({ data: { type: "suppression-profile", ...profile } });
     for (let offset = 0; offset < samples.length; offset += blockSize) {
       const input = samples.subarray(offset, Math.min(samples.length, offset + blockSize));
       context.currentTime = offset / 48_000;
@@ -244,6 +255,13 @@ test("microphone protection analyzes the same 512 samples at any worklet block s
       actual.map((message) => message.protectionActive),
       expected.map((message) => message.protectionActive),
     );
+  }
+  for (const profile of [
+    { noise: 27, speech: 20, raw: 0.12 },
+    { noise: 42, speech: 27, raw: 0.08 },
+    { noise: 54, speech: 36, raw: 0.04 },
+  ]) {
+    assert.equal(runBlocks(128, profile)[1]?.targetSuppression, profile.noise);
   }
 });
 

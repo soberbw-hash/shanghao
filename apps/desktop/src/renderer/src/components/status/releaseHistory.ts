@@ -13,6 +13,7 @@ import { RELEASE_3424 } from "./release3424";
 import { RELEASE_3425 } from "./release3425";
 import { RELEASE_350 } from "./release350";
 import { RELEASE_351 } from "./release351";
+import { RELEASE_352 } from "./release352";
 import { RELEASE_343 } from "./release343";
 import { RELEASE_344 } from "./release344";
 import { RELEASE_345 } from "./release345";
@@ -93,6 +94,7 @@ const HISTORICAL_RELEASE_EVIDENCE: readonly HistoricalReleaseEvidence[] = [
 ];
 
 export const RELEASE_HISTORY: readonly ReleaseHistoryEntry[] = [
+  RELEASE_352,
   RELEASE_351,
   RELEASE_350,
   RELEASE_3425,

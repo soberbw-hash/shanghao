@@ -1,0 +1,149 @@
+.toolbox-trigger {
+  white-space: nowrap;
+}
+
+.toolbox-trigger-label {
+  position: relative;
+}
+
+.toolbox-notice {
+  position: absolute;
+  inset-block-start: -2px;
+  inset-inline-end: -7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f45f72;
+}
+
+.toolbox-dialog {
+  --dialog-width: 520px;
+  padding: 18px;
+}
+
+.toolbox-header,
+.toolbox-card-row,
+.toolbox-app,
+.toolbox-actions {
+  display: flex;
+  align-items: center;
+}
+
+.toolbox-header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.toolbox-header h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+}
+
+.toolbox-list {
+  display: grid;
+  gap: 10px;
+}
+
+.toolbox-card {
+  padding: 12px;
+  border: 1px solid var(--dialog-border);
+  border-radius: 15px;
+  background: var(--dialog-section);
+}
+
+.toolbox-card-row {
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.toolbox-app {
+  gap: 10px;
+  padding: 0;
+  text-align: left;
+  border-radius: 9px;
+}
+
+.toolbox-app img {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 11px;
+}
+
+.toolbox-app strong,
+.toolbox-app small {
+  display: block;
+}
+
+.toolbox-app strong {
+  margin-bottom: 3px;
+  font-size: 15px;
+}
+
+.toolbox-app small,
+.toolbox-card-state {
+  color: var(--dialog-muted);
+  font-size: 12px;
+}
+
+.toolbox-actions {
+  display: grid;
+  grid-template-columns: 64px 58px;
+  justify-content: end;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.toolbox-uninstall {
+  grid-column: 2;
+  padding-inline: 4px;
+}
+
+.toolbox-primary {
+  grid-column: 1;
+  padding-inline: 4px;
+}
+
+.toolbox-card-state {
+  display: grid;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  margin-top: 6px;
+  line-height: 1.4;
+}
+
+.toolbox-card-state[data-update] {
+  color: var(--dialog-accent);
+}
+
+.toolbox-card-state progress {
+  width: 100%;
+  height: 4px;
+  accent-color: var(--dialog-accent);
+}
+
+.toolbox-preference {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 12px;
+}
+
+.toolbox-preference strong,
+.toolbox-preference small {
+  display: block;
+}
+
+.toolbox-preference strong {
+  font-size: 13px;
+}
+
+.toolbox-preference small {
+  margin-top: 3px;
+  color: var(--dialog-muted);
+  font-size: 12px;
+}
