@@ -48,7 +48,7 @@
     "sherpa-onnx-node": "2.0.3",
     "uiohook-napi": "1.5.5",
     "uisfx": "0.4.0",
-    "ws": "8.21.3",
+    "ws": "8.23.0",
     "zustand": "5.0.14"
   },
   "devDependencies": {
