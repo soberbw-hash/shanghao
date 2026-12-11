@@ -41,6 +41,7 @@ export const runLocalProcess = async (
     }
     let stdout = "";
     let stderr = "";
+    let inputError: Error | undefined;
     let terminationReason: "paused" | "timeout" | undefined;
     let terminationFallback: NodeJS.Timeout | undefined;
     const terminate = (reason: "paused" | "timeout") => {
@@ -63,7 +64,13 @@ export const runLocalProcess = async (
     child.stderr.on("data", (value: string) => {
       stderr = appendTail(stderr, value, MAX_STDERR_CHARS);
     });
-    child.stdin.end(options.input ?? "");
+    // Programs using -nostdin can close the pipe before the parent writes.
+    // Wait for the exit status so an early close cannot hide the child's error.
+    child.stdin.on("error", (error) => {
+      inputError = error;
+    });
+    if (options.input) child.stdin.end(options.input);
+    else child.stdin.end();
     child.on("error", (error) => {
       clearTimeout(timeout);
       options.signal?.removeEventListener("abort", abort);
@@ -78,6 +85,8 @@ export const runLocalProcess = async (
         return reject(new Error("ai_task_paused"));
       if (terminationReason === "timeout") return reject(new Error("ai_runtime_timeout"));
       if (code !== 0) return reject(new Error(`ai_runtime_exit_${code}: ${stderr.slice(-500)}`));
+      if (options.input && inputError)
+        return reject(new Error("ai_runtime_stdin_failed", { cause: inputError }));
       resolve({ stdout, stderr });
     });
   });
