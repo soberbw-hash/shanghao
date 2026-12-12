@@ -10,9 +10,11 @@
 
 [上号官网](https://soberbw-hash.github.io/shanghao/) · [下载 Windows 版本](https://soberbw-hash.github.io/shanghao/download/) · [最近版本更新](#最近版本更新) · [完整更新历史](./CHANGELOG.md)
 
-![上号 3.5.2 房间，展示工位、游戏状态、聊天和工具箱入口](./docs/assets/releases/v3.5.2/release-room.png)
+![上号 3.5.2 房间，展示工位、游戏状态、聊天和工具箱入口](./docs/assets/releases/v3.5.2/release-room-4k.png)
 
-<sub>本文截图使用对应发布版本的界面与隔离演示数据。</sub>
+<sub>房间全景以 3840 × 2160 截取。本文配图使用对应发布版本的界面与隔离演示数据。</sub>
+
+[查看房间 4K 原图](./docs/assets/releases/v3.5.2/release-room-4k.png)
 
 ## 好友房间与开黑
 
@@ -27,7 +29,7 @@
 
 从底栏麦克风菜单可切换自由麦或按键说话、做三秒体检、选择输入设备。常用的麦克风和扬声器可以保存成两套配置。手机可以扫码作为电脑的输入设备，支持的 Android 连接也可使用 USB。
 
-![上号 3.5.2 的麦克风面板，含语音处理、说话模式和输入设备](./docs/assets/releases/v3.5.2/release-microphone.png)
+![上号 3.5.2 的麦克风面板，含语音处理、说话模式和输入设备](./docs/assets/releases/v3.5.2/release-microphone-detail.png)
 
 ## 纪事、回顾与本地录音
 
@@ -35,9 +37,9 @@
 - **昨日回顾与回忆库。** 进房时的昨日回顾、回忆库里的最近回顾只展示房间概况。想找某个时间点或某场对局，可以打开历史纪事。
 - **录音库。** 在「设置 → 录音库」回听、收藏和截取精彩片段，查看文字稿、摘要和时间标记。原始录音保存在本机，可按需把整理后的摘要分享给对应房间。
 
-![历史纪事把对局和聊天摘要排在同一条时间线上](./docs/assets/releases/v3.5.2/release-chronicle-timeline.png)
+![历史纪事把对局和聊天摘要排在同一条时间线上](./docs/assets/releases/v3.5.2/release-chronicle-timeline-4k.png)
 
-![录音库的播放、时间标记、摘要、文字稿和精彩片段](./docs/assets/releases/v3.5.2/release-recordings.png)
+![录音库的播放、时间标记、摘要、文字稿和精彩片段](./docs/assets/releases/v3.5.2/release-recordings-4k.png)
 
 房间可以启用实时纪事和 AI 问答。录音转录可使用云端服务或按需安装的本地模型，具体可用项取决于设置与服务配置。房间记忆按房间保存，可补充成员称呼和习惯供房间内的整理功能参考。
 
@@ -45,7 +47,7 @@
 
 在首页或房间右上角打开「工具箱」，安装或打开英雄联盟国服助手「峡谷工具箱」。峡谷工具箱可以独立运行和更新。打开「自动打开工具」后，检测到英雄联盟时，上号会按当前账号会话启动助手。
 
-![峡谷工具箱的更新、卸载与自动打开设置](./docs/assets/releases/v3.5.2/release-toolbox.png)
+![峡谷工具箱的更新、卸载与自动打开设置](./docs/assets/releases/v3.5.2/release-toolbox-4k.png)
 
 登录时勾选「记住密码」，之后可从本机账号列表选择已经记住的账号，也可移除单条记录。登录凭据由本机安全存储管理。
 
